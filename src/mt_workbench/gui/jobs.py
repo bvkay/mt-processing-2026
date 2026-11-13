@@ -178,6 +178,11 @@ class JobRunner(QObject):
             self._process.waitForFinished(3000)
 
     @property
+    def cancelled(self) -> bool:
+        """True after Cancel or Reset queue, until Run queue or `run_now` starts a job again."""
+        return self._cancelled
+
+    @property
     def running(self) -> bool:
         """True while a job's process is running."""
         return self._process is not None

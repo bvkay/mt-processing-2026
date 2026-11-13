@@ -474,6 +474,7 @@ class MetadataTab(QWidget):
         self._applied: list[tuple[str, set, bool]] = []
         # the derived sites and time stacks the finished rebuilds left with the old samples, and their commands
         self._stale: tuple[list[str], list[str]] = ([], [])
+        self._stopped = False  # Cancel or Reset queue ended the rebuilds of the Save
         self._saved_tip = ""  # the status label's tooltip after the Save that started them
         self._wanted = None  # (selection, remote) to select again when its site's rebuild ends
         self._recorded: dict[str, dict | None] = {}  # site -> `recorded_swaps` of its archive, read once per fill
@@ -870,7 +871,7 @@ class MetadataTab(QWidget):
                          tip="\n".join(lines))
             return True
         self._apply, self._apply_yaml, self._applied = list(jobs), self.state.survey_yaml, []
-        self._stale = ([], [])
+        self._stale, self._stopped = ([], []), False
         self._saved_tip = "\n".join(lines)
         self._advance()
         self._reselect(selection, remote)
@@ -1005,9 +1006,33 @@ class MetadataTab(QWidget):
             self._stale[1].extend(commands)
         else:
             logger.info(f"{site}: the {self._what(keys)} is saved in survey.yaml and not in the data")
+        if self.state.runner.cancelled:
+            self._stop_apply()
         if self._apply:
             QTimer.singleShot(0, self._advance)  # after the runner has started any job of its own queue
             return
+        self._report_end()
+
+    def _stop_apply(self) -> None:
+        """End the rebuilds of a Save after Cancel or Reset queue: the sites still waiting are not built.
+
+        Their rows are read again, so their swap boxes show the marks of
+        what the file and the data hold, and a window waiting for its
+        site's rebuild is selected again.
+        """
+        self._stopped = True
+        dropped, self._apply = self._apply, []
+        self._applied.extend((site, keys, False) for site, keys in dropped)
+        if dropped:
+            logger.info(f"Save survey.yaml: stopped, not built again: {', '.join(site for site, _keys in dropped)}")
+        for site, _keys in dropped:
+            self._refresh_archive_cells(site)
+        wanted, self._wanted = self._wanted, None
+        if wanted is not None and self.state.selection is None:
+            self._reselect(*wanted)
+
+    def _report_end(self) -> None:
+        """Show the status line after the last rebuild of a Save, with the commands of what it left old."""
         text, failed = self._end_line()
         tip = "\n".join(["to build again from the new data:", *self._stale[1]]) if self._stale[1] else ""
         self._status(text, BAD_COLOUR if failed else None, tip)
@@ -1031,9 +1056,13 @@ class MetadataTab(QWidget):
                          f"{'the site' if len(done) == 1 else 'the sites'} again for new results.")
         elif done:
             words.append(f"{', '.join(s for s, _keys in done)}: applied.")
+        their = "its" if len(failed) == 1 else "their"
+        if failed and self._stopped:
+            words.append(f"{', '.join(failed)}: stopped, the change is saved but not in {their} data.")
+        elif failed:
+            words.append(f"{', '.join(failed)}: the change is saved but not in {their} data, and the console strip "
+                         f"says why.")
         if failed:
-            words.append(f"{', '.join(failed)}: the change is saved but not in {'its' if len(failed) == 1 else 'their'}"
-                         f" data, and the console strip says why.")
             words.append(self._try_again(failed))
         names = self._stale[0]
         if names:
@@ -1272,7 +1301,9 @@ class MetadataTab(QWidget):
         so unsaved edits of the table are kept. A job that failed emits
         `State.archive_changed` here (the Time Series tab emits it after one
         that ended well), so the window drops what it held of the site. Any
-        job's end lets the next rebuild of a Save start (`_advance`).
+        job's end lets the next rebuild of a Save start (`_advance`), except
+        a job ended by Cancel or Reset queue, which ends the Save's
+        rebuilds (`_stop_apply`).
         """
         metadata_edit.handle_new_survey_finished(self, self.state, index, ok)
         job = self.state.runner.jobs[index] if 0 <= index < len(self.state.runner.jobs) else None
@@ -1291,7 +1322,10 @@ class MetadataTab(QWidget):
                          f"could not rebuild {site}.h5: the console strip says why", None if ok else BAD_COLOUR)
             QTimer.singleShot(0, self._advance)
             return
-        if self.applying():
+        if self.applying() and self._applying is None and self.state.runner.cancelled:
+            self._stop_apply()  # the job a Save's rebuild was waiting for was cancelled
+            self._report_end()
+        elif self.applying():
             QTimer.singleShot(0, self._advance)
         if job is None or not ok or not metadata_edit.is_new_survey_job(job) \
                 or not job.label.startswith(metadata_edit.ADD_SITES):

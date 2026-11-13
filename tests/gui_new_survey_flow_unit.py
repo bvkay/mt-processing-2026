@@ -115,7 +115,10 @@ This test fails if:
   Save of S01 and S02 that both end well, the last line does not name
   S01's derived site S01L and its time stack STK_A, or its tooltip lacks
   their commands; a failed rebuild that left no archive does not send the
-  student to Build MTH5 on the Time Series tab;
+  student to Build MTH5 on the Time Series tab; Cancel or Reset queue
+  during S01's rebuild (two sites saved) is followed by a rebuild of S02,
+  or the line does not say that both are stopped and not in their data;
+  another survey opened during S01's rebuild has S02 built after it;
 - a Save with a swap pending at an archived site while a job runs, or with
   the site's raw data folder not found, writes the file, starts a job, or
   drops the edit from the table, or its red line does not say what to do;
@@ -985,6 +988,58 @@ def test_apply_report(app, window, check) -> None:
                     "gone: select it on the Time Series tab and press Build MTH5.", repr(status))
 
 
+def test_apply_cancel(app, window, check) -> None:
+    """Cancel and Reset queue during a Save's first rebuild end the Save's rebuilds; another survey drops them too."""
+    path = archived_survey()
+    window.open_survey(path)
+    pump(app)
+    tab, state = window.metadata_tab, window.state
+    runner = state.runner
+    real_command = tab.rebuild_command
+    tab.rebuild_command = lambda site: [sys.executable, "-c", "import time; time.sleep(60)"]
+    RUN_INGESTS[0] = True
+    try:
+        for stop, key in (("Cancel", "swap_e"), ("Reset queue", "swap_h")):
+            for site in ("S01", "S02"):
+                find(tab.table, site, key).setCheckState(Qt.Checked)
+            n_jobs = len(runner.jobs)
+            tab.save()
+            wait_for(app, lambda: runner.running, 30)
+            if stop == "Cancel":
+                runner.cancel()
+            else:
+                runner.reset()
+            pump(app, 1.0)
+            started = [job.label for job in runner.jobs[n_jobs if stop == "Cancel" else 0:]]
+            status = tab.status_label.text()
+            check(f"{stop} during S01's rebuild starts no rebuild of S02 and says both are not in their data",
+                  not runner.running and not tab.applying() and "rebuild MTH5 S02" not in started
+                  and status == "S01, S02: stopped, the change is saved but not in their data. Select each site and "
+                                "press Rebuild archive to try again.",
+                  f"running {runner.running}, jobs {started}, {status!r}")
+    finally:
+        tab.rebuild_command = real_command
+        RUN_INGESTS[0] = False
+        if runner.running:
+            runner.cancel()
+    # another survey opened during S01's rebuild: S02 is not built in it, and the first survey's S02 waits for nothing
+    path = archived_survey()
+    window.open_survey(path)
+    pump(app)
+    for site in ("S01", "S02"):
+        find(tab.table, site, "swap_e").setCheckState(Qt.Checked)
+    tab.save()
+    pump(app, 0.3)
+    other = make_wide()
+    window.open_survey(other)
+    pump(app)
+    end_rebuild(app, state, "S01")
+    pump(app, 0.3)
+    check("another survey opened during S01's rebuild: its end starts no rebuild of S02 and ends the Save's rebuilds",
+          [argv[3] for argv in INGESTS] == ["S01"] and not tab.applying(),
+          f"sites queued {[argv[3] for argv in INGESTS]}, applying {tab.applying()}")
+
+
 def test_apply_refused(app, window, check) -> None:
     """A Save that would build a site again is refused while a job runs, or with its raw data folder not found."""
     path = archived_survey(("S02",))
@@ -1560,7 +1615,8 @@ def main() -> int:
         BOXES.clear()
 
     for part in (test_form, test_add_sites, test_check, test_save_held, test_swaps, test_gain, test_swap_rows,
-                 test_rebuild, test_apply_chain, test_apply_report, test_apply_refused, test_apply_real, test_site_column):
+                 test_rebuild, test_apply_chain, test_apply_report, test_apply_cancel,
+                 test_apply_refused, test_apply_real, test_site_column):
         print(f"{part.__name__}:")
         BOXES.clear()
         ANSWERS.clear()
