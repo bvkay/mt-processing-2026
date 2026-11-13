@@ -38,7 +38,8 @@ processing queue) and shows "building <site>.h5 ..." while the console strip
 shows the script's log. When the job succeeds the site's row is refreshed
 (`SiteTree.refresh_site`) and expanded to its windows. An archive deleted on
 the Filter Data tab (`State.archive_changed`) returns the row to
-"no MTH5 yet".
+"no MTH5 yet", as does a site whose archive a job is building, until the
+job ends.
 
 @author: ben kay (ben@auscope.org.au)
 
@@ -46,8 +47,6 @@ the Filter Data tab (`State.archive_changed`) returns the row to
 """
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -58,6 +57,7 @@ from PySide6.QtWidgets import (
 )
 
 from mt_workbench.gui import channels, theme
+from mt_workbench.gui.jobs import INGEST_SCRIPT, ingested_site
 from mt_workbench.gui.plots import clear_layout, follow_visible_y, stack_plots
 from mt_workbench.gui.site_tree import SITE_ROLE, SiteTree
 
@@ -65,14 +65,6 @@ WINDOW_FMT = "%Y-%m-%d %H:%M"
 MIN_SPAN_SAMPLES = 20  # the narrowest x range the view can zoom to
 GOTO_HALF_SPAN_S = 5 * 60.0  # `goto_time` shows this much either side
 PICK_HINT = "pick a site in the tree, then one of its windows"
-INGEST_SCRIPT = "ingest_site.py"
-
-
-def ingested_site(argv) -> str | None:
-    """Return the site a job ingests with scripts/ingest_site.py (the argument after the survey.yaml), or None."""
-    names = [Path(str(a)).name for a in argv]
-    at = names.index(INGEST_SCRIPT) if INGEST_SCRIPT in names else -1
-    return str(argv[at + 2]) if 0 <= at < len(argv) - 2 else None
 
 
 class TimeSeriesTab(QWidget):

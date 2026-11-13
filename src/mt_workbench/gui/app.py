@@ -40,6 +40,13 @@ that builds it, carry on.
   archive's runs, which the Stacks tab's availability chart reads in and the
   Process tab's recipe picker judges a base recipe's members from.
 * `goto_time`: emitted by any tab to put the Time Series view on a moment.
+* `archive_changed`: emitted when a site's archive is built, replaced or
+  deleted. `State` itself emits it when a scripts/ingest_site.py job of a
+  site starts, and the Time Series and Metadata tabs when one ends. While
+  that job runs, `has_archive` answers False for its site, so no tab opens
+  the file the job is writing. On the signal the segment store drops what
+  it holds of the site and loads the selection again when the site is its
+  station or its remote (`_forget_archive`).
 
 `request_qc()` asks the store for the selection with the current remote and
 window ladder.
@@ -75,7 +82,7 @@ from mt_workbench.ingest import variant_path, variant_ready
 from mt_workbench.survey import OBSERVATORY, Survey
 from mt_workbench.gui.availability_model import RunsCache
 from mt_workbench.gui.console import ConsoleStrip, LoguruQtSink
-from mt_workbench.gui.jobs import JobRunner
+from mt_workbench.gui.jobs import JobRunner, ingested_site
 from mt_workbench.gui.masks_reader import MasksReader
 from mt_workbench.gui.reader import ArchiveLock
 from mt_workbench.gui.segment_store import SegmentStore
@@ -128,6 +135,9 @@ class State(QObject):
         self.masks_reader = MasksReader(self, self)
         self.spans = SpanCache()  # archive spans for every window bar, kept across survey reloads
         self.runs_cache = RunsCache()  # archive runs for the Stacks chart and the recipe picker, kept likewise
+        # a site whose archive a job is building has none until the job ends
+        self.runner.job_started.connect(self._job_started)
+        self.archive_changed.connect(self._forget_archive)
 
     # ------------------------------------------------------------ survey
 
@@ -298,9 +308,42 @@ class State(QObject):
         return None if d is None else d / f"{site}.h5"
 
     def has_archive(self, site: str) -> bool:
-        """True if the site's raw archive exists."""
+        """True if the site's raw archive exists and no running job is building it (`JobRunner.ingesting`).
+
+        scripts/ingest_site.py --force deletes the archive and writes the new
+        one at the same path, so the file is partial while its job runs and
+        a window that held it open would make the job fail.
+        """
         p = self.archive_path(site)
-        return bool(p and p.exists())
+        return bool(p and p.exists()) and self.runner.ingesting() != site
+
+    def _job_started(self, index: int) -> None:
+        """Emit `archive_changed` for the site a starting scripts/ingest_site.py job builds."""
+        site = ingested_site(self.runner.jobs[index].argv) if 0 <= index < len(self.runner.jobs) else None
+        if site:
+            self.archive_changed.emit(site)
+
+    def _forget_archive(self, site: str) -> None:
+        """Drop the segment store's data of a site whose archive changed, and load the selection again.
+
+        The store is cleared when it holds, runs or waits for a load of the
+        site as the station or the remote, or when the selection names it.
+        The selection is then requested again when its station has an
+        archive, so the tabs show the new samples; while a job builds that
+        archive, the request waits for the end of the job, which emits
+        `archive_changed` again.
+
+        Args:
+            site (str): The site whose archive was built, replaced or deleted.
+        """
+        store = self.segment_store
+        held = {name for p in (store.params, store._running, store._pending) if p for name in (p.station, p.remote)}
+        selected = self.selection is not None and site in (self.selection[0], self.remote)
+        if site not in held and not selected:
+            return
+        store.clear()
+        if selected and self.has_archive(self.selection[0]):
+            self.request_qc()
 
     def processing_archive(self, site: str, use_filters: bool = True) -> tuple[Path | None, bool]:
         """Return the archive processing would read for `site`.

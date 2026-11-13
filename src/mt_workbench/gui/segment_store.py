@@ -26,7 +26,9 @@ The worker opens archives in its load phase only, under
 never have a file open at the same time. The worker emits `loaded` once the
 files are closed and the store releases the lock from the GUI thread while
 the computation continues. A request made while the lock is held starts when
-it is released.
+it is released. A station with no archive, as `State.has_archive` answers
+while a job builds it, is not read: the request fails at once with a line
+that says so.
 
 The store also holds the ladder window the QC tabs share (`win_s`, `step_s`,
 `set_ladder`, `ladder_changed`): the base window and step passed to
@@ -197,6 +199,12 @@ class SegmentStore(QObject):
         """Start the requested run when no worker runs and the archive lock is free."""
         params = self._running
         if params is None or self._thread is not None or self.state.survey is None:
+            return
+        if not self.state.has_archive(params.station):  # a job is writing it, or it is gone
+            self._running = None
+            building = self.state.runner.ingesting() == params.station
+            self.qc_failed.emit(f"{params.station}: its archive is being built, wait for the job to end" if building
+                                else f"{params.station} has no archive")
             return
         lock = self.state.archive_lock
         if lock.busy and lock.holder is not self:

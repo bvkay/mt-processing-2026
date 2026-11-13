@@ -32,11 +32,19 @@ QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
 
 # loguru colours its console output; the log widget is plain text
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+INGEST_SCRIPT = "ingest_site.py"  # the script that builds a site's archive (Build MTH5, Rebuild archive)
 
 
 def strip_ansi(text: str) -> str:
     """Remove the ANSI colour escapes loguru writes, leaving plain text."""
     return ANSI_RE.sub("", text)
+
+
+def ingested_site(argv) -> str | None:
+    """Return the site a job ingests with scripts/ingest_site.py (the argument after the survey.yaml), or None."""
+    names = [Path(str(a)).name for a in argv]
+    at = names.index(INGEST_SCRIPT) if INGEST_SCRIPT in names else -1
+    return str(argv[at + 2]) if 0 <= at < len(argv) - 2 else None
 
 
 @dataclass
@@ -177,6 +185,11 @@ class JobRunner(QObject):
     def current_job(self) -> Job | None:
         """The running or last started job, or None."""
         return self.jobs[self._current] if 0 <= self._current < len(self.jobs) else None
+
+    def ingesting(self) -> str | None:
+        """Return the site whose archive the running job builds (scripts/ingest_site.py), None when there is none."""
+        job = self.current_job()
+        return ingested_site(job.argv) if self._process is not None and job is not None else None
 
     # ------------------------------------------------------- the machine
 
