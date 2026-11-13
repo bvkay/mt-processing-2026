@@ -102,6 +102,8 @@ This test fails if:
   (archived) starts other than exactly one job, `ingest_site.py
   <survey.yaml> S02 --force`, asks a question, or its status line is not
   "Saved. S02: applying the swap to its data ...";
+- the electric gain cell of a derived EDL row (S02L) can be edited, is not
+  greyed or does not name S02's row in its tooltip;
 - on an EDL row with an archive (S02), the electric gain tooltip does not
   say that an edit and Save survey.yaml build the site's data again, or a
   Save that changed the gain starts other than one rebuild of S02, or its
@@ -704,12 +706,19 @@ def test_gain(app, window, check) -> None:
     path = make_survey()
     text = path.read_bytes().decode("utf-8").replace("    elevation: 240.0\n", "    elevation: 240.0\n"
                                                      "    instrument: edl\n", 1)
+    text += "  S02L:\n    derived_from: S02\n    sample_rate: 1.0\n"
     path.write_bytes(text.encode("utf-8"))
     (path.parent / "work" / "mth5").mkdir(parents=True)
-    (path.parent / "work" / "mth5" / "S02.h5").write_bytes(b"")
+    for site in ("S02", "S02L"):
+        (path.parent / "work" / "mth5" / f"{site}.h5").write_bytes(b"")
     window.open_survey(path)
     pump(app)
     tab = window.metadata_tab
+    derived = find(tab.table, "S02L", metadata_edit.ELECTRIC_GAIN)
+    check("the electric gain of the derived EDL row S02L is greyed, cannot be edited and names S02's row",
+          not derived.flags() & Qt.ItemIsEditable and derived.foreground().color().name() == DISABLED
+          and derived.toolTip() == "S02L is derived from S02: its gain is set on S02's row",
+          f"flags {derived.flags()}, tooltip {derived.toolTip()!r}")
     cell = find(tab.table, "S02", metadata_edit.ELECTRIC_GAIN)
     tip = cell.toolTip()
     check("the electric gain tooltip of S02, which has an archive, says an edit and Save build the data again",

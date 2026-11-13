@@ -631,7 +631,8 @@ class MetadataTab(QWidget):
                     self._shown[(name, key)] = item.text()
                 elif key == metadata_edit.ELECTRIC_GAIN:  # the EDL electric chain's declared gain: EDL rows only
                     item = metadata_edit.electric_gain_cell(SortableItem, cfg.electric_gain,
-                                                            survey.instrument_of(name), self.state.has_archive(name))
+                                                            survey.instrument_of(name), self.state.has_archive(name),
+                                                            name, survey.parent_of(name))
                     if item.flags() & Qt.ItemIsEditable:
                         self._shown[(name, key)] = item.text()
                 elif key in SWAPS:  # a tick box: the site's merged value, false when unset

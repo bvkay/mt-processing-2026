@@ -78,24 +78,33 @@ ELECTRIC_GAIN_ARCHIVE_TIP = ("archive built with the gain shown: edit it and pre
 ELECTRIC_GAIN_NOT_EDL = "PR6-24 (EDL) sites only"
 
 
-def electric_gain_cell(item_class, gain, instrument: str, archived: bool):
+def electric_gain_cell(item_class, gain, instrument: str, archived: bool, site: str = "", parent: str | None = None):
     """Build a site's electric_gain cell.
 
     On an EDL row the cell is editable and shows the site's effective gain
     (default 1.0, no filter) to 10 significant digits; on any other row it
     is a read-only "-". When an archive exists the cell is greyed with
     `ELECTRIC_GAIN_ARCHIVE_TIP`: the archive holds the gain it was built
-    with, and a Save of a new gain builds it again.
+    with, and a Save of a new gain builds it again. On a derived row the
+    cell shows the gain greyed and read-only, with a tooltip naming the
+    parent's row, since the derived archive is made from the parent's.
 
     Args:
         item_class: Table item class.
         gain (float | None): The site's effective gain.
         instrument (str): The site's instrument key.
         archived (bool): Whether the site's archive exists.
+        site (str): The row's site, named in a derived row's tooltip.
+        parent (str | None): The site a derived row is made from, or None.
 
     Returns:
         The table item.
     """
+    if instrument == "edl" and parent:
+        item = item_class(f"{float(1.0 if gain is None else gain):.10g}")
+        item.setToolTip(f"{site} is derived from {parent}: its gain is set on {parent}'s row")
+        item.setForeground(QColor(DISABLED))
+        return item
     if instrument != "edl":
         item = item_class("-")
         item.setToolTip(ELECTRIC_GAIN_NOT_EDL)
