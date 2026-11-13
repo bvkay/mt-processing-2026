@@ -772,7 +772,9 @@ class MetadataTab(QWidget):
 
         The archive is read once per fill of the table (`_recorded_of`); a
         site without an archive, or whose archive does not open (its archive
-        cell is marked instead, `_archive_item`), gets no mark. A marked cell takes the notice colour as its background and a
+        cell is marked instead, `_archive_item`), gets no mark, and neither
+        does a site whose rebuild after a Save is still to come
+        (`_waiting`), since Rebuild archive is off until those rebuilds end. A marked cell takes the notice colour as its background and a
         tooltip from `SWAP_MARK_TIPS`, listed in `marks`; an unmarked one
         loses both.
 
@@ -784,7 +786,7 @@ class MetadataTab(QWidget):
             tips (dict | None): The tooltips by `ticked`; `SWAP_MARK_TIPS` when None.
             plain (str): The tooltip of the box when it is not marked.
         """
-        recorded = self._recorded_of(site)
+        recorded = None if site in self._waiting() else self._recorded_of(site)
         tip = (tips or SWAP_MARK_TIPS)[ticked]
         if recorded is not None and recorded[key] != ticked:
             item.setBackground(QColor(NOTICE_COLOUR))
@@ -932,6 +934,8 @@ class MetadataTab(QWidget):
         self._saved_tip = "\n".join(lines)
         site, keys = jobs[0]
         self._status(f"Saved. {site}: applying the {self._what(keys)} to its data ...", tip=self._saved_tip)
+        for waiting, _keys in jobs:  # the reopening marked them; no mark while their rebuild is to come
+            self._refresh_archive_cells(waiting)
         self._advance()
         self._reselect(selection, remote)
         return True
@@ -960,6 +964,11 @@ class MetadataTab(QWidget):
         self.state.set_selection(*selection)
         if remote and remote not in waiting:
             self.state.set_remote(remote)
+
+    def _waiting(self) -> set[str]:
+        """Return the sites of the open survey whose rebuild after a Save is still to come."""
+        same = self._apply_yaml is not None and self.state.survey_yaml == self._apply_yaml
+        return {site for site, _keys in self._apply} if same else set()
 
     def applying(self) -> bool:
         """Return whether a Save's rebuilds are running or waiting."""

@@ -122,7 +122,8 @@ This test fails if:
   exchange is not marked once S01 is ticked and saved, or S01H and its
   ingest_site.py --force command are not named after S01's rebuild; an
   archive file that does not open leaves its archive cell unmarked, or the
-  mark stays once the file opens;
+  mark stays once the file opens; a site whose rebuild waits behind
+  another's carries the mark that sends the student to Rebuild archive;
   Cancel or Reset queue
   during S01's rebuild (two sites saved) is followed by a rebuild of S02,
   or the line does not say that both are stopped and not in their data;
@@ -1078,6 +1079,30 @@ def test_apply_broken(app, window, check) -> None:
           ("S02", "archive") not in tab.marks and cell.toolTip() == "", f"marks {tab.marks}")
 
 
+def test_apply_waiting(app, window, check) -> None:
+    """A site whose rebuild waits behind another's carries no mark that sends the student to Rebuild archive."""
+    from mt_workbench.gui.tabs import metadata as metadata_module
+    real_read = metadata_module.recorded_swaps
+    metadata_module.recorded_swaps = lambda path, survey_name, site: {"swap_e": False, "swap_h": False}
+    try:
+        path = archived_survey()
+        window.open_survey(path)
+        pump(app)
+        tab, state = window.metadata_tab, window.state
+        for site in ("S01", "S02"):
+            find(tab.table, site, "swap_e").setCheckState(Qt.Checked)
+        tab.save()
+        pump(app, 0.3)
+        cell = find(tab.table, "S02", "swap_e")
+        check("while S01's rebuild runs, S02's box, ticked over unswapped data and waiting, has no mark",
+              [argv[3] for argv in INGESTS] == ["S01"] and ("S02", "swap_e") not in tab.marks
+              and cell.toolTip() == "", f"queued {[argv[3] for argv in INGESTS]}, marks {tab.marks}")
+        end_rebuild(app, state, "S01")
+        end_rebuild(app, state, "S02")
+    finally:
+        metadata_module.recorded_swaps = real_read
+
+
 def test_apply_cancel(app, window, check) -> None:
     """Cancel and Reset queue during a Save's first rebuild end the Save's rebuilds; another survey drops them too."""
     path = archived_survey()
@@ -1706,7 +1731,7 @@ def main() -> int:
 
     for part in (test_form, test_add_sites, test_check, test_save_held, test_swaps, test_gain, test_swap_rows,
                  test_rebuild, test_apply_chain, test_apply_report, test_apply_lock, test_apply_burst,
-                 test_apply_broken, test_apply_cancel,
+                 test_apply_broken, test_apply_waiting, test_apply_cancel,
                  test_apply_refused, test_apply_real, test_site_column):
         print(f"{part.__name__}:")
         BOXES.clear()
