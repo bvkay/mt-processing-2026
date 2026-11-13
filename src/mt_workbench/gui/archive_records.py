@@ -148,9 +148,10 @@ class ArchiveRecords:
             time and size are those it was read at, else the record read now.
 
         Raises:
-            OSError: If the archive does not open; nothing is kept then.
+            OSError: If the archive does not open; the failed read is not
+                kept.
             KeyError: If no survey group of the archive holds the station;
-                nothing is kept then.
+                the failed read is not kept.
         """
         key = (survey_name, site)
         stamp = RunsCache.stamp(path)
