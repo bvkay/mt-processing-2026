@@ -200,7 +200,26 @@ This test fails if:
   cell made current by a click, by the program or by the Left key lies
   partly under the fixed column; or a drag of the site column's header
   edge does not widen it, or leaves the fixed column and the table at
-  different widths.
+  different widths;
+- with real archives of S01 and S02 (`write_archive`; S02 records an
+  exchange of ex and ey that survey.yaml does not tick), counting each
+  opening of their files: opening the survey opens either archive other
+  than once; a second fill of the table, the reopening of a Save of S02's
+  swap equal to its data, or a refresh of S01's row opens one while no
+  file changed, or that Save starts a rebuild or leaves the mark; the dc
+  level cell (text, sort key, colour, tooltip) or a swap mark of S01 or
+  S02 differs from what `recorded_levels` and `recorded_swaps` read from
+  the same file; after a rebuild of S01 that wrote a new file its row
+  does not show the new dc level and swap_h mark, or the file was opened
+  other than once; an archive file that does not open is not marked, or
+  is not opened exactly once at each of two fills; a file read while a
+  window read holds it open is marked, or is not opened exactly once when
+  the lock is released;
+- drawn on screen, S02's marked Ex and Ey box is not in the notice colour
+  at a point right of its tick box with its row not selected, selected,
+  or selected with the focus elsewhere; the unmarked Hx and Hy box of the
+  selected row is not in the selection colour; or a click on the marked
+  box does not tick it.
 
 Mutations that must make it fail: Save put back on a rewrite of the whole
 `sites:` block with `yaml.safe_dump`, as before the writer (the comments
@@ -1688,6 +1707,221 @@ def test_site_column(app, window, check) -> None:
     window.hide()
 
 
+class Openings:
+    """Count the Metadata tab's openings of the HDF5 files of one folder, by file stem, while in a with block.
+
+    An opening through `h5py.File` counts when the Metadata tab's module
+    (gui/tabs/metadata.py) is on the call stack; the other tabs' reads of
+    the same files, such as the window bars' spans and the Stacks chart's
+    runs, are left out.
+    """
+
+    def __init__(self, folder: Path):
+        self.folder = folder.resolve()
+        self.stems: list[str] = []
+
+    def __enter__(self) -> "Openings":
+        import h5py
+        self._real = h5py.File
+        outer = self
+
+        class Counted(h5py.File):
+            def __init__(self, name, *args, **kwargs):
+                if isinstance(name, (str, Path)) and Path(name).resolve().parent == outer.folder \
+                        and outer.from_tab():
+                    outer.stems.append(Path(name).stem)
+                super().__init__(name, *args, **kwargs)
+
+        h5py.File = Counted
+        return self
+
+    def __exit__(self, *exc) -> None:
+        import h5py
+        h5py.File = self._real
+
+    @staticmethod
+    def from_tab() -> bool:
+        """Return whether the Metadata tab's module is on the call stack."""
+        frame = sys._getframe(1)
+        while frame is not None:
+            if Path(frame.f_code.co_filename).parts[-2:] == ("tabs", "metadata.py"):
+                return True
+            frame = frame.f_back
+        return False
+
+    def take(self) -> dict[str, int]:
+        """Return the openings by site since the last call, and start counting again."""
+        out = {stem: self.stems.count(stem) for stem in sorted(set(self.stems))}
+        self.stems.clear()
+        return out
+
+
+KEPT_COMMENTS = {
+    "S01": {"sr1000_0001": "dc level (median counts, rail %): hx +4.300e+07 0.10 ok, ex +2.000e+07 2.00 saturated?",
+            "sr1000_0002": "lemi423; dc level (median counts, rail %): hx +4.100e+07 0.10 ok, ex +2.100e+07 0.05 ok"},
+    "S02": {"sr1000_0001": "swap_e: ex and ey exchanged at ingest; dc level (median counts, rail %): "
+                           "ex +1.600e+09 0.00 open input?, hx +3.000e+07 0.10 ok"},
+}
+# the dc level cell each archive must give: text, sort key, text colour
+KEPT_CELLS = {"S01": ("hx ok 4.20e7, ex saturated? 2.00e7 in 1 of 2 runs", 1, NOTICE_COLOUR),
+              "S02": ("ex open input? 1.60e9, hx ok 3.00e7", 0, BAD_COLOUR)}
+
+
+def write_archive(path: Path, site: str, comments: dict) -> None:
+    """Write an archive of `site` in the survey "flow" whose runs carry `comments`, in place of any file there."""
+    import h5py
+    if path.exists():
+        path.unlink()
+    with h5py.File(path, "w") as f5:
+        station = f5.create_group(f"Experiment/Surveys/flow/Stations/{site}")
+        station.create_group("Transfer_Functions")
+        for run, text in comments.items():
+            station.create_group(run).attrs["comments"] = text
+
+
+def test_kept_records(app, window, check) -> None:
+    """Each archive is opened once per fill and kept while unchanged; the cells equal what the readers give."""
+    from mt_workbench.dclevel import counts_text, recorded_levels
+    from mt_workbench.ingest import recorded_swaps
+    path = archived_survey()
+    mth5 = path.parent / "work" / "mth5"
+    for site, comments in KEPT_COMMENTS.items():
+        write_archive(mth5 / f"{site}.h5", site, comments)
+    tab, state = window.metadata_tab, window.state
+    with Openings(mth5) as opened:
+        window.open_survey(path)
+        pump(app)
+        first = opened.take()
+        check("opening the survey fills the table with each archive opened once",
+              first == {"S01": 1, "S02": 1}, f"openings {first}")
+        tab.reload()
+        second = opened.take()
+        check("a second fill of the table, no file changed, opens no archive", second == {}, f"openings {second}")
+        # the cells against what recorded_levels and recorded_swaps read from the same files
+        wrong = []
+        for site in ("S01", "S02"):
+            archive = mth5 / f"{site}.h5"
+            item = find(tab.table, site, "dc level")
+            levels = recorded_levels(archive, "flow", site)
+            tip = ["raw DC level recorded at ingest, per run and channel:"] + [
+                f"{run} {row['channel']}: median {counts_text(row['median_counts'])} counts, rail "
+                f"{100 * row['rail_fraction']:.2f} %, {row['verdict']}" for run, rows in levels.items() for row in rows]
+            got = (item.text(), item.sort_key(), item.foreground().color().name(), item.toolTip())
+            want = (*KEPT_CELLS[site], "\n".join(tip))
+            if got != want:
+                wrong.append((site, got, want))
+            swaps = recorded_swaps(archive, "flow", site)
+            for key in ("swap_e", "swap_h"):
+                ticked = find(tab.table, site, key).checkState() == Qt.Checked
+                if ((site, key) in tab.marks) != (swaps[key] != ticked):
+                    wrong.append((site, key, swaps[key], ticked, sorted(tab.marks)))
+        check("the dc level cells (text, sort key, colour, tooltip) and the swap marks of S01 and S02 equal what "
+              "recorded_levels and recorded_swaps read", not wrong and ("S02", "swap_e") in tab.marks,
+              f"differences {wrong}, marks {sorted(tab.marks)}")
+        # a Save of a swap equal to what the archive records: no rebuild, and its reopening opens no archive
+        find(tab.table, "S02", "swap_e").setCheckState(Qt.Checked)
+        opened.take()
+        saved = tab.save()
+        pump(app, 0.3)
+        reopened = opened.take()
+        check("a Save of S02's swap equal to its data starts no rebuild, and its reopening opens no archive",
+              saved is True and INGESTS == [] and reopened == {} and ("S02", "swap_e") not in tab.marks,
+              f"save() {saved}, queued {[argv[3] for argv in INGESTS]}, openings {reopened}, marks {tab.marks}")
+        tab._refresh_archive_cells("S01")
+        refreshed = opened.take()
+        check("a refresh of S01's row, its file unchanged, opens no archive", refreshed == {},
+              f"openings {refreshed}")
+        # a rebuild: the row is read again from the new file, once
+        write_archive(mth5 / "S01.h5", "S01", {"sr1000_0001": "swap_h: hx and hy exchanged at ingest; dc level "
+                                                              "(median counts, rail %): hx +5.000e+07 0.10 ok"})
+        opened.take()
+        end_rebuild(app, state, "S01")
+        rebuilt = opened.take()
+        text = find(tab.table, "S01", "dc level").text()
+        check("after a rebuild of S01 its row shows the new file (dc level and swap_h mark), read once",
+              rebuilt.get("S01") == 1 and text == "hx ok 5.00e7" and ("S01", "swap_h") in tab.marks,
+              f"openings {rebuilt}, dc level {text!r}, marks {sorted(tab.marks)}")
+        # a file that does not open is tried again at every fill, once each time
+        (mth5 / "S02.h5").unlink()
+        (mth5 / "S02.h5").write_bytes(b"")
+        opened.take()
+        tab.reload()
+        broken = opened.take()
+        tab.reload()
+        again = opened.take()
+        check("an archive that does not open is marked, and read again, once, at each fill",
+              broken.get("S02") == 1 and again.get("S02") == 1 and ("S02", "archive") in tab.marks,
+              f"openings at the first fill {broken}, at the next {again}, marks {sorted(tab.marks)}")
+        # a read while a window read holds the file: neither kept nor marked, and read once at the lock's release
+        write_archive(mth5 / "S02.h5", "S02", KEPT_COMMENTS["S02"])
+        import h5py
+        lock, reader = state.archive_lock, object()
+        held = h5py.File(mth5 / "S02.h5", "r")
+        lock.acquire(reader)
+        try:
+            tab._refresh_archive_cells("S02")
+            during = ("S02", "archive") in tab.marks
+        finally:
+            held.close()
+            lock.release(reader)
+        opened.take()
+        pump(app, 0.3)
+        released = opened.take()
+        check("S02 read while a window read held it is not marked, and is read once when the lock is released",
+              not during and released.get("S02") == 1 and ("S02", "archive") not in tab.marks
+              and find(tab.table, "S02", "dc level").text() == KEPT_CELLS["S02"][0],
+              f"marked during {during}, openings at release {released}, marks {sorted(tab.marks)}")
+
+
+def test_mark_selected(app, window, check) -> None:
+    """A marked tick box keeps the notice colour while its row is selected; an unmarked one takes the selection."""
+    from PySide6.QtGui import QPalette
+    path = archived_survey()
+    mth5 = path.parent / "work" / "mth5"
+    for site, comments in KEPT_COMMENTS.items():
+        write_archive(mth5 / f"{site}.h5", site, comments)
+    window.resize(1400, 900)
+    window.show()
+    window.open_survey(path)
+    window.tabs.setCurrentWidget(window.metadata_tab)
+    pump(app, 0.5)
+    tab = window.metadata_tab
+    table = tab.table
+    row = next(r for r in range(table.rowCount()) if table.item(r, 0).text() == "S02")
+    table.scrollTo(table.model().index(row, COLUMNS.index("swap_e")))
+
+    def colours() -> tuple[str, str]:
+        pump(app, 0.2)
+        image = table.viewport().grab().toImage()
+        out = []
+        for key in ("swap_e", "swap_h"):  # a point right of the tick box, inside the cell
+            rect = table.visualRect(table.model().index(row, COLUMNS.index(key)))
+            out.append(image.pixelColor(rect.right() - 6, rect.center().y()).name())
+        return out[0], out[1]
+
+    table.clearSelection()
+    plain = colours()
+    window.state.set_site("S02")
+    table.setFocus()
+    selected = colours()
+    tab.path_edit.setFocus()
+    unfocused = colours()
+    highlight = {table.palette().color(group, QPalette.Highlight).name()
+                 for group in (QPalette.Active, QPalette.Inactive)}
+    # a click on the marked box ticks it off, as on any box
+    rect = table.visualRect(table.model().index(row, COLUMNS.index("swap_e")))
+    QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(rect.left() + 10, rect.center().y()))
+    pump(app, 0.2)
+    clicked = find(table, "S02", "swap_e").checkState()
+    check("S02's marked Ex and Ey box is in the notice colour with its row not selected, selected, and selected "
+          "with the focus elsewhere, while its unmarked Hx and Hy box takes the selection colour",
+          ("S02", "swap_e") in tab.marks and plain[0] == selected[0] == unfocused[0] == NOTICE_COLOUR
+          and selected[1] in highlight and unfocused[1] in highlight and plain[1] not in highlight
+          and clicked == Qt.Checked,
+          f"(Ex and Ey, Hx and Hy) not selected {plain}, selected {selected}, without focus {unfocused}, "
+          f"selection colours {sorted(highlight)}, the box after a click {clicked}")
+
+
 def main() -> int:
     print(__doc__.split("This test fails if:")[1].split("Mutations that")[0].strip())
     print()
@@ -1888,7 +2122,7 @@ def main() -> int:
                  test_rebuild, test_apply_chain, test_apply_report, test_apply_lock, test_apply_burst,
                  test_apply_broken, test_apply_waiting, test_apply_cancel,
                  test_apply_refused, test_apply_real, test_apply_drops,
-                 test_apply_order, test_site_column):
+                 test_apply_order, test_site_column, test_kept_records, test_mark_selected):
         print(f"{part.__name__}:")
         BOXES.clear()
         ANSWERS.clear()
