@@ -97,7 +97,8 @@ from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QTableView, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from mt_workbench import stacks, survey_check, survey_file
@@ -363,6 +364,35 @@ def _dc_level_cell(record) -> SortableItem:
     return item
 
 
+class MarkDelegate(QStyledItemDelegate):
+    """Draws a marked cell of the table in its notice colour, also while its row is selected.
+
+    A cell is marked when its (site, column) pair is in `marks`, the
+    tab's own dict: a swap box or a burst row's box that differs from what
+    the archive records, and the archive cell of a file that does not open.
+    Such a cell is drawn as a cell of an unselected row, so its background
+    (the notice colour) and its readable text stay while the row is
+    selected or the table has no focus; every other cell is drawn as Qt
+    draws it. The tick box is drawn and takes clicks as before.
+
+    Args:
+        marks (dict): The tab's marks, {(site, column): tooltip}, read at each paint.
+        parent (QTableWidget): The table.
+    """
+
+    def __init__(self, marks: dict, parent):
+        super().__init__(parent)
+        self.marks = marks
+
+    def paint(self, painter, option, index) -> None:
+        """Draw the cell, without the selected state when it is marked."""
+        site = index.sibling(index.row(), 0).data()
+        if (site, COLUMNS[index.column()]) in self.marks:
+            option = QStyleOptionViewItem(option)
+            option.state &= ~QStyle.StateFlag.State_Selected
+        super().paint(painter, option, index)
+
+
 class FrozenSiteColumn(QTableView):
     """The first column of a table, kept at the left edge while the table scrolls sideways.
 
@@ -556,6 +586,7 @@ class MetadataTab(QWidget):
         self.table.setSortingEnabled(True)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.table.itemChanged.connect(lambda _item: self._show_pending())
+        self.table.setItemDelegate(MarkDelegate(self.marks, self.table))  # a mark stays on a selected row
         self.table.setItemDelegateForColumn(COLUMNS.index("channels"),
                                             channels_column.ChannelsDelegate(state, self.table))
         self.site_column = FrozenSiteColumn(self.table)  # the site stays at the left edge when scrolled sideways
