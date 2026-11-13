@@ -12,8 +12,12 @@ and long enough to scroll both ways, and a folder of synthetic Phoenix
 recordings (`phoenix_files_unit.write_recording`) is the data of one New
 survey job. Message boxes are replaced by recorders, a basemap fetch is
 recorded instead of started, and an ingest_site.py job is recorded and
-never run, so the test runs offline and builds no archive. The Add sites
-job and the Phoenix New survey job run scripts/new_survey.py for real.
+never run, so the test runs offline; the end of a recorded job is played
+by emitting the runner's `job_finished`. The Add sites job and the Phoenix
+New survey job run scripts/new_survey.py for real, and one part
+(`test_apply_real`) runs scripts/ingest_site.py for real on a synthetic
+LEMI-423 file whose ex and ey differ, with a job that exits 3 played by a
+command that does.
 
 This test fails if:
 
@@ -21,13 +25,14 @@ This test fails if:
   line of survey.yaml other than that key's line, drops or changes a
   comment, changes a line ending, leaves no survey.yaml.previous holding
   the bytes before the Save, does not give the new value through
-  `Survey.site`, or does not name the earlier copy in the status line;
+  `Survey.site`, or the status line is not "Saved 1 change at 1 site."
+  with the earlier copy named in its tooltip;
 - "47 m" typed in that cell is saved, or the status line does not say to
   type the number alone;
 - the same cell typed equal to the `defaults:` value (50) does not remove
   S02's own key on Save, with that one line the only change; or the status
-  line, after it and after an emptied cell, does not say that the key was
-  removed and that S02 takes 50.0 from `defaults:`;
+  line's tooltip, after it and after an emptied cell, does not say that the
+  key was removed and that S02 takes 50.0 from `defaults:`;
 - a cell of the S03 row (a folder with no entry) can be edited, is not
   greyed, or lacks the "no entry yet" tooltip; or the S01 and S02 rows lose
   their editable cells;
@@ -86,18 +91,56 @@ This test fails if:
 - the swap columns are not headed "Ex and Ey swapped" and "Hx and Hy
   swapped", or their tooltips do not say in two sentences that ingest
   exchanges the samples (for the electric lines, that the lengths and
-  azimuths are declared for the lines after the exchange) and that the
-  archive must be rebuilt; the S03 boxes can be ticked or are not greyed;
+  azimuths are declared for the lines after the exchange) and that a tick
+  and Save survey.yaml build the site's data again, or still send the
+  student to Rebuild archive; the S03 boxes can be ticked or are not greyed;
 - a ticked box is saved as anything but the one line `swap_e: true` (or
   `swap_h: true`) at the end of that site's entry, or a Save of a tick
   changes any other line of the file, a line of another entry or a comment;
-  unticking leaves the key in the file; the status line asks for a rebuild
-  after a swap change at a site with no archive, or does not name the site
-  and say to press Rebuild archive after one at a site with an archive;
+  unticking leaves the key in the file; a Save of a swap at a site with no
+  archive (S01) starts a job; a Save that ticks a box at S01 and one at S02
+  (archived) starts other than exactly one job, `ingest_site.py
+  <survey.yaml> S02 --force`, asks a question, or its status line is not
+  "Saved. S02: applying the swap to its data ...";
 - on an EDL row with an archive (S02), the electric gain tooltip does not
-  say to press Save survey.yaml and then Rebuild archive, or the status line
-  after a Save that changed the gain does not name S02 and ask for Rebuild
-  archive;
+  say that an edit and Save survey.yaml build the site's data again, or a
+  Save that changed the gain starts other than one rebuild of S02, or its
+  status line does not say it applies the electric gain;
+- two archived sites in one Save (S01 and S02): the second job starts
+  before the first ends, or does not start when the first fails; a job of
+  the Process tab's queue running when the first ends makes the second
+  start before it ends, or changes whether the runner drains its queue; or
+  the last status line does not name the failed S01 in red with Rebuild
+  archive as the way to try again;
+- a Save with a swap pending at an archived site while a job runs, or with
+  the site's raw data folder not found, writes the file, starts a job, or
+  drops the edit from the table, or its red line does not say what to do;
+  the same Save without the swap, while the job runs, is refused;
+- on a real archive of a synthetic LEMI-423 file (`test_apply_real`): a
+  `swap_e: true` typed into the file by hand over the unswapped archive is
+  not marked on the tick box, with the tooltip saying it is ticked in
+  survey.yaml and not in the data; unticking it and saving starts a job;
+  with S01 shown in the Time Series tab, then ticked and saved, the
+  window reads S01 as having an archive while the job runs, or the Time
+  Series tab's load of its window does not say that it is being built; the
+  job does not end with exit 0, the archive's ex samples are not its former
+  ey samples (and the reverse), its run comment does not record the swap,
+  the box is still marked, the status line is not "S01: swap applied.
+  Process the site again for new results.", or the data the Time Series
+  tab holds for S01 are not the exchanged ones; a rebuild that exits 3
+  does not give a red line saying the change is saved but not in the data,
+  leaves the box other than as saved, or leaves it unmarked with the
+  tooltip of an exchange in the data that survey.yaml does not tick;
+  `recorded_swaps` does not read the swap_e piece of a Phoenix run, the
+  swap_h piece of a burst run, or reads a swap in a comment that only
+  mentions one;
+- with S02L, S02D and S02SL derived from S02 and holding archives (and
+  S02X derived from it with none), the question of Rebuild archive does not
+  name S02L with scripts/decimate_site.py at its rate, S02D with
+  scripts/diagonal_site.py and S02SL alone, or names S02X; after the
+  rebuild a Save of S02's swap started, the status line does not name S02L,
+  S02D, S02SL and the time stack STK_A with S02 as a member, names S02X or
+  the band stack STK_B, or its tooltip lacks the commands;
 - the swap boxes of a derived row (S01L, derived_from S01), a burst row
   (S01H, bursts_of S01) or an observatory row (OBS, instrument
   intermagnet) can be ticked or are not greyed, do not show the value the
@@ -116,11 +159,6 @@ This test fails if:
   --force`; or the status line does not report the finished job; or,
   after the job, the archive and dc level cells of S02 do not read the
   archive as it is, or an unsaved edit of S01 is dropped;
-- with S02L, S02D and S02SL derived from S02 and holding archives (and
-  S02X derived from it with none), the question of Rebuild archive and the
-  status line after a Save that changed S02's swap do not name S02L with
-  scripts/decimate_site.py at its rate, S02D with scripts/diagonal_site.py
-  and S02SL alone, or name S02X;
 - after the 40-site table is scrolled fully to the right, at the middle of
   its rows, after one row is made taller, and after a sort by latitude, the
   fixed site column is not at the left edge of the rows, on top, or shows
@@ -148,9 +186,12 @@ and Check on the folders listed when the survey was opened; the Check
 double click not setting the site; the Check list left in place when
 another survey is opened; Save with the writer's twenty tries;
 every tick written as swap_e; an untick written as false; a tick written
-into the first row's site; no rebuild asked after a swap change; Rebuild
-archive enabled without an archive, for a folder with no entry, or while a
-job runs; `--force` left out of the rebuild command; the fixed column
+into the first row's site; no rebuild started after a swap change; the
+second rebuild started at once after the first; a rebuild started by
+run_now while another job runs; a Save with a swap pending allowed while
+a job runs; the mark left out; the window keeping its loaded segment after
+the job; Rebuild archive enabled without an archive, for a folder with no
+entry, or while a job runs; `--force` left out of the rebuild command; the fixed column
 hidden; its vertical scrolling not in step; its row heights not in step;
 its own copy of the site column in place of the table's model; its own
 selection.
@@ -174,6 +215,7 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 if os.environ.get("QT_QPA_PLATFORM") == "offscreen" and sys.platform == "win32":
@@ -192,7 +234,8 @@ from mt_workbench.gui import metadata_edit  # noqa: E402
 from mt_workbench.gui.app import MainWindow  # noqa: E402
 from mt_workbench.gui.jobs import JobRunner  # noqa: E402
 from mt_workbench.gui.tabs.metadata import COLUMNS, NO_ENTRY_TIP  # noqa: E402
-from mt_workbench.gui.theme import DISABLED  # noqa: E402
+from mt_workbench.gui.site_tree import WINDOW_ROLE  # noqa: E402
+from mt_workbench.gui.theme import BAD_COLOUR, DISABLED, NOTICE_COLOUR  # noqa: E402
 from mt_workbench.survey import Survey, check_survey_name  # noqa: E402
 from mt_workbench.survey_file import comment_texts  # noqa: E402
 from _scratch import scratch_dir  # noqa: E402
@@ -204,6 +247,7 @@ EPOCH = 1624510579
 BOXES: list[tuple[str, str, str]] = []  # modal boxes: (kind, title, text)
 FETCHES: list[list[str]] = []
 INGESTS: list[list[str]] = []  # ingest_site.py command lines, recorded and never run
+RUN_INGESTS = [False]  # True while a part runs ingest_site.py jobs for real
 ANSWERS: list[bool] = []  # the answers metadata_edit.ask_yes_no gives, in turn; empty: No
 NOTCH = [{"notch": {"f0": 50, "harmonics": 1, "q": 30, "passes": 2}}]
 _real_run_now = JobRunner.run_now
@@ -243,7 +287,7 @@ def _recording_run_now(self, label, argv, **details):
     if any(Path(a).name == "fetch_basemap.py" for a in argv):
         FETCHES.append(argv)
         return -1
-    if any(Path(a).name == "ingest_site.py" for a in argv):
+    if any(Path(a).name == "ingest_site.py" for a in argv) and not RUN_INGESTS[0]:
         INGESTS.append(argv)
         return -1
     return _real_run_now(self, label, argv, **details)
@@ -573,12 +617,13 @@ def test_swaps(app, window, check) -> None:
     check("the swap columns are headed Ex and Ey swapped and Hx and Hy swapped",
           labels == {"swap_e": "Ex and Ey swapped", "swap_h": "Hx and Hy swapped"}, str(labels))
     tips = {key: item.toolTip() for key, item in heads.items()}
-    ok = all(tip.count(". ") == 1 and tip.endswith(".") and "Rebuild archive" in tip and "built again" in tip
+    ok = all(tip.count(". ") == 1 and tip.endswith(".") and "press Save survey.yaml" in tip
+             and "builds the site's data again by itself" in tip and "Rebuild archive" not in tip
              for tip in tips.values())
     ok = ok and "exchanges the samples of ex and ey" in tips["swap_e"] and "after the exchange" in tips["swap_e"]
     ok = ok and "exchanges the samples of hx and hy" in tips["swap_h"]
-    check("each tooltip says in two sentences what ingest exchanges and that the archive must be rebuilt", ok,
-          str(tips))
+    check("each tooltip says in two sentences what ingest exchanges and that a tick and Save build the data again",
+          ok, str(tips))
     s03 = [find(table, "S03", key) for key in ("swap_e", "swap_h")]
     check("the S03 boxes cannot be ticked and are greyed",
           all(not c.flags() & Qt.ItemIsUserCheckable and not c.flags() & Qt.ItemIsEnabled
@@ -592,6 +637,7 @@ def test_swaps(app, window, check) -> None:
         pump(app)
         return saved, before, path.read_bytes(), tab.status_label.text()
 
+    INGESTS.clear()
     saved, before, after, status = save_ticks({("S01", "swap_e"): True})
     diff = changes(before, after)
     lines = before.decode("utf-8").splitlines(keepends=True)
@@ -604,17 +650,30 @@ def test_swaps(app, window, check) -> None:
     check("S01 reads swap_e true and S02 is as it was",
           Survey.from_yaml(path).site("S01").swap_e is True and "swap_e" not in sites["S02"]
           and "swap_h" not in sites["S01"], str(sites))
-    check("no rebuild is asked for S01, which has no archive", "Rebuild archive" not in status, repr(status))
-    saved, before, after, status = save_ticks({("S02", "swap_h"): True})
+    check("a Save of a swap at S01, which has no archive, starts no job and says Saved 1 change at 1 site.",
+          INGESTS == [] and status == "Saved 1 change at 1 site.", f"queued {INGESTS}, status {status!r}")
+    BOXES.clear()
+    saved, before, after, status = save_ticks({("S02", "swap_h"): True, ("S01", "swap_h"): True})
     diff = changes(before, after)
     check("a tick on S02's Hx and Hy box adds the one line swap_h: true, comments kept",
-          saved is True and diff == [([], ["    swap_h: true\n"])]
+          saved is True and ([], ["    swap_h: true\n"]) in diff and len(diff) == 2
           and comment_texts(after.decode("utf-8")) == comment_texts(before.decode("utf-8"))
           and yaml.safe_load(after.decode("utf-8"))["sites"]["S02"].get("swap_h") is True,
           f"save() {saved}, changes {diff}")
-    check("after a swap change at S02, which has an archive, the status line names S02 and asks for Rebuild archive",
-          "the archive of S02 was built before the swap changed" in status and "press Rebuild archive" in status,
-          repr(status))
+    want = [window.state.python_exe, str(REPO / "scripts" / "ingest_site.py"), str(window.state.survey_yaml), "S02",
+            "--force"]
+    check("a Save of ticks at S01 (no archive) and S02 (archive) starts the one job ingest_site.py <survey.yaml> S02 "
+          "--force and asks nothing",
+          len(INGESTS) == 1 and INGESTS[0][2:] == want[2:]
+          and Path(INGESTS[0][1]).resolve() == Path(want[1]).resolve() and BOXES == [],
+          f"queued {INGESTS}, boxes {BOXES}")
+    check("its status line says Saved. S02: applying the swap to its data ...",
+          status == "Saved. S02: applying the swap to its data ...", repr(status))
+    end_rebuild(app, window.state, "S02")
+    check("after the job the status line says S02: swap applied. Process the site again for new results.",
+          tab.status_label.text() == "S02: swap applied. Process the site again for new results.",
+          repr(tab.status_label.text()))
+    INGESTS.clear()
     saved, before, after, status = save_ticks({("S01", "swap_e"): False})
     diff = changes(before, after)
     check("unticking S01's box removes its swap_e line and nothing else",
@@ -635,16 +694,19 @@ def test_gain(app, window, check) -> None:
     tab = window.metadata_tab
     cell = find(tab.table, "S02", metadata_edit.ELECTRIC_GAIN)
     tip = cell.toolTip()
-    check("the electric gain tooltip of S02, which has an archive, says to save and press Rebuild archive",
-          tip == "archive built with the old gain: press Save survey.yaml, then select the site and press Rebuild "
-                 "archive to change it", repr(tip))
+    check("the electric gain tooltip of S02, which has an archive, says an edit and Save build the data again",
+          tip == "archive built with the gain shown: edit it and press Save survey.yaml, and the window builds the "
+                 "site's data again by itself", repr(tip))
+    INGESTS.clear()
     cell.setText("10")
     saved = tab.save()
     pump(app)
     status = tab.status_label.text()
-    check("after a Save that changed S02's electric gain the status line names S02 and asks for Rebuild archive",
-          saved is True and "the archive of S02 was built before the electric gain changed: select it and press "
-                            "Rebuild archive" in status, f"save() {saved}, status {status!r}")
+    check("a Save that changed S02's electric gain starts one rebuild of S02 and says it applies the gain",
+          saved is True and len(INGESTS) == 1 and INGESTS[0][3:] == ["S02", "--force"]
+          and status == "Saved. S02: applying the electric gain to its data ...",
+          f"save() {saved}, queued {INGESTS}, status {status!r}")
+    end_rebuild(app, window.state, "S02")
 
 
 def test_swap_rows(app, window, check) -> None:
@@ -770,8 +832,14 @@ def test_rebuild(app, window, check) -> None:
                                          b"  S02D:\n    derived_from: S02\n    sample_rate: 1000\n"
                                          b"  S02SL:\n    derived_from: S02\n    sample_rate: 1.0\n"
                                          b"  S02X:\n    derived_from: S02\n    sample_rate: 1.0\n")
-    for site in ("S02L", "S02D", "S02SL"):  # S02X has no archive
+    for site in ("S02L", "S02D", "S02SL", "STK_A", "STK_B"):  # S02X has no archive
         (mth5 / f"{site}.h5").write_bytes(b"")
+    # a time stack with S02 as a member, and a band stack formed at each run, which holds no old samples
+    (path.parent / "stacks.yaml").write_text(
+        "STK_A:\n  field: H\n  use: remote\n  method: time_mean\n  sample_rate: 1000.0\n  members: [S01, S02]\n"
+        "  start: 2021-06-24 05:00\n  end: 2021-06-24 06:00\n"
+        "STK_B:\n  field: H\n  use: base\n  method: band_mean\n  sample_rate: 1000.0\n  members: [S01, S02]\n",
+        encoding="utf-8")
     window.open_survey(path)
     pump(app)
     state.set_site("S02")
@@ -786,9 +854,17 @@ def test_rebuild(app, window, check) -> None:
     find(tab.table, "S02", "swap_e").setCheckState(Qt.Checked)
     tab.save()
     pump(app)
-    status = tab.status_label.text()
-    check("after a Save that changed S02's swap the status line names its derived sites and their commands",
-          then in status and "S02X" not in status, repr(status))
+    end_rebuild(app, state, "S02")
+    status, tip = tab.status_label.text(), tab.status_label.toolTip()
+    check("after the rebuild a Save of S02's swap started, the status line names S02L, S02D, S02SL and STK_A, and "
+          "its tooltip their commands",
+          status == "S02: swap applied. Process the site again for new results. S02L, S02D, S02SL and STK_A still "
+                    "hold the old data."
+          and "S02L: python scripts/decimate_site.py survey.yaml S02 --rate 1" in tip
+          and "S02D: python scripts/diagonal_site.py survey.yaml S02" in tip
+          and "STK_A: python scripts/build_stack.py survey.yaml --recipe STK_A --overwrite" in tip
+          and "S02X" not in status + tip and "STK_B" not in status + tip, f"{status!r}, tooltip {tip!r}")
+    (path.parent / "stacks.yaml").unlink()
 
 
 def metadata_edit_job(label: str, argv: list[str]):
@@ -797,6 +873,299 @@ def metadata_edit_job(label: str, argv: list[str]):
     job = Job(label=label, argv=argv)
     job.status = "done"
     return job
+
+
+def end_rebuild(app, state, site: str, ok: bool = True) -> None:
+    """Play the end of a recorded Rebuild archive job of `site` as the runner reports it, then let the window react."""
+    job = metadata_edit_job(f"rebuild MTH5 {site}", [])
+    job.status = "done" if ok else "failed"
+    state.runner.jobs.append(job)
+    state.runner.job_finished.emit(len(state.runner.jobs) - 1, ok)
+    pump(app)
+
+
+def reset_rebuilds(tab) -> None:
+    """Forget the rebuilds of a Save whose recorded job never ends, before the next part."""
+    for name, value in (("_applying", None), ("_apply", [])):
+        if hasattr(tab, name):
+            setattr(tab, name, value)
+
+
+def archived_survey(sites=("S01", "S02")) -> Path:
+    """Write the survey of the module docstring with an empty archive file for each of `sites`; return survey.yaml."""
+    path = make_survey()
+    mth5 = path.parent / "work" / "mth5"
+    mth5.mkdir(parents=True)
+    for site in sites:
+        (mth5 / f"{site}.h5").write_bytes(b"")
+    return path
+
+
+def test_apply_chain(app, window, check) -> None:
+    """Two archived sites in one Save: one job after the other, a failure not stopping the next, the queue left alone."""
+    path = archived_survey()
+    window.open_survey(path)
+    pump(app)
+    tab, state = window.metadata_tab, window.state
+    runner = state.runner
+    for site in ("S01", "S02"):
+        find(tab.table, site, "swap_e").setCheckState(Qt.Checked)
+    saved = tab.save()
+    pump(app, 0.5)
+    first = [argv[3] for argv in INGESTS]
+    check("a Save of ticks at two archived sites starts the job of S01 alone", saved is True and first == ["S01"],
+          f"save() {saved}, sites queued {first}")
+    # S01's job ends while a job of the Process tab's queue runs: the second waits for it, and the drain is kept
+    runner._process, runner._draining = object(), True
+    end_rebuild(app, state, "S01", ok=False)
+    pump(app, 0.3)
+    waiting = [argv[3] for argv in INGESTS]
+    draining = runner._draining
+    runner._process, runner._draining = None, False
+    check("when S01's job fails while another job runs, S02's job waits and the runner keeps draining its queue",
+          waiting == ["S01"] and draining is True, f"sites queued {waiting}, draining {draining}")
+    other = metadata_edit_job("process_rr S03", [])
+    runner.jobs.append(other)
+    runner.job_finished.emit(len(runner.jobs) - 1, True)
+    pump(app, 0.3)
+    second = [argv[3] for argv in INGESTS]
+    check("when that other job ends, S02's job starts", second == ["S01", "S02"], f"sites queued {second}")
+    status = tab.status_label.text()
+    check("meanwhile the status line says S01 was not applied and S02 is being applied",
+          status == "S01: not applied. S02: applying the swap to its data ...", repr(status))
+    end_rebuild(app, state, "S02")
+    status, colour = tab.status_label.text(), tab.status_label.styleSheet()
+    check("the last status line names the failed S01 in red and says to press Rebuild archive",
+          status == "S01: the change is saved but not in the data, and the console strip says why. Select each site "
+                    "and press Rebuild archive to try again." and BAD_COLOUR in colour,
+          f"{status!r}, style {colour!r}")
+    check("no further job starts", [argv[3] for argv in INGESTS] == ["S01", "S02"], str(INGESTS))
+
+
+def test_apply_refused(app, window, check) -> None:
+    """A Save that would build a site again is refused while a job runs, or with its raw data folder not found."""
+    path = archived_survey(("S02",))
+    window.open_survey(path)
+    pump(app)
+    tab, state = window.metadata_tab, window.state
+    before = path.read_bytes()
+    state.runner._process = object()  # a job running, as the runner sees it
+    find(tab.table, "S02", "swap_e").setCheckState(Qt.Checked)
+    find(tab.table, "S02", "dipole_length_ex").setText("44")
+    saved = tab.save()
+    pump(app)
+    status, colour = tab.status_label.text(), tab.status_label.styleSheet()
+    try:
+        edits = tab.pending()
+    except ValueError as exc:
+        edits = str(exc)
+    check("a Save with a swap pending at S02 while a job runs is refused in red, the file and the edits as they were",
+          saved is False and path.read_bytes() == before and INGESTS == []
+          and edits == {"S02": {"dipole_length_ex": 44.0, "swap_e": True}}
+          and status == "S02: not saved while a job runs. Wait for it to end, then press Save survey.yaml again."
+          and BAD_COLOUR in colour, f"save() {saved}, queued {INGESTS}, unsaved {edits}, {status!r}")
+    find(tab.table, "S02", "swap_e").setCheckState(Qt.Unchecked)
+    saved = tab.save()
+    pump(app)
+    state.runner._process = None
+    check("the same Save without the swap, while the job runs, writes the file and starts no job",
+          saved is True and Survey.from_yaml(path).site("S02").dipole_length_ex == 44.0 and INGESTS == [],
+          f"save() {saved}, queued {INGESTS}")
+    # the raw data folder of S02 not found (a drive not connected) after the survey was opened
+    raw = path.parent / "raw" / "S02"
+    away = path.parent / "raw_S02_away"
+    raw.rename(away)
+    try:
+        before = path.read_bytes()
+        find(tab.table, "S02", "swap_h").setCheckState(Qt.Checked)
+        saved = tab.save()
+        pump(app)
+        status = tab.status_label.text()
+        check("with S02's raw data folder not found, a Save of its swap is refused and the file is as it was",
+              saved is False and path.read_bytes() == before and INGESTS == []
+              and status == "S02: not saved, the raw data folder is not found. Connect the drive, then press Save "
+                            "survey.yaml again.", f"save() {saved}, queued {INGESTS}, {status!r}")
+    finally:
+        away.rename(raw)
+    find(tab.table, "S02", "swap_h").setCheckState(Qt.Unchecked)
+
+
+def write_lemi_pair(path: Path, n: int = 620_000) -> None:
+    """Write a synthetic B423 file whose ex and ey records differ (a ramp and a falling ramp), 620 s by default.
+
+    The Time Series tree lists a window with at least 10 minutes of samples.
+    """
+    from new_survey_unit import RECORD
+    write_b423(path, 36, "2.1", -31.5, 138.5, 200.0, EPOCH, n=n)
+    raw = path.read_bytes()
+    records = np.frombuffer(raw[1024:], dtype=RECORD).copy()
+    records["Ex"] = np.arange(n) * 3
+    records["Ey"] = 100000 - np.arange(n) * 7
+    path.write_bytes(raw[:1024] + records.tobytes())
+
+
+def archive_e(path: Path) -> dict:
+    """Return the ex and ey samples of S01's first run in the archive, read with h5py."""
+    import h5py
+    with h5py.File(path, "r", locking=False) as archive:
+        run = archive["Experiment/Surveys/real/Stations/S01/sr1000_0001"]
+        return {comp: np.array(run[comp]) for comp in ("ex", "ey")}
+
+
+def test_apply_real(app, window, check) -> None:
+    """One rebuild run for real: the mark, no needless job, the exchanged samples in the archive and the window."""
+    import h5py
+    try:
+        from mt_workbench.ingest import recorded_swaps
+    except ImportError:  # the function this part tests is missing
+        recorded_swaps = None
+    root = SCRATCH / "real"
+    shutil.rmtree(root, ignore_errors=True)
+    write_lemi_pair(root / "raw" / "S01" / f"{EPOCH}.B423")
+    (root / "work").mkdir(parents=True)
+    path = root / "survey.yaml"
+    text = (f"name: real\ninstrument: lemi423\nsample_rate: 1000\ndata_root: {(root / 'raw').as_posix()}\n"
+            f"workspace: {(root / 'work').as_posix()}\ndefaults:\n  dipole_length_ex: 50.0\n  dipole_length_ey: 50.0\n"
+            f"  azimuth_ex: 0.0\n  azimuth_ey: 90.0\nsites:\n  S01:\n    latitude: -31.5\n    longitude: 138.5\n")
+    path.write_bytes(text.encode("utf-8"))
+    done = subprocess.run([sys.executable, str(REPO / "scripts" / "ingest_site.py"), str(path), "S01"], cwd=REPO,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    archive = root / "work" / "mth5" / "S01.h5"
+    if done.returncode != 0 or not archive.is_file():
+        check("the first ingest of the synthetic file builds S01.h5", False, (done.stdout + done.stderr)[-400:])
+        return
+    was = archive_e(archive)
+    tab, state = window.metadata_tab, window.state
+
+    # swap_e typed into the file by hand over the unswapped archive: marked; unticked and saved: no job
+    path.write_bytes(text.replace("    longitude: 138.5\n", "    longitude: 138.5\n    swap_e: true\n").encode("utf-8"))
+    window.open_survey(path)
+    pump(app)
+    marks = dict(getattr(tab, "marks", {}))
+    cell = find(tab.table, "S01", "swap_e")
+    check("a swap_e typed by hand over an unswapped archive marks the box: ticked in survey.yaml, not in the data",
+          marks.get(("S01", "swap_e")) == "ticked in survey.yaml, not in the data: select the site and press Rebuild "
+                                         "archive"
+          and cell.toolTip() == marks.get(("S01", "swap_e")) and cell.background().color().name() == NOTICE_COLOUR
+          and ("S01", "swap_h") not in marks, f"marks {marks}, tooltip {cell.toolTip()!r}")
+    cell.setCheckState(Qt.Unchecked)
+    saved = tab.save()
+    pump(app, 0.5)
+    marks = dict(getattr(tab, "marks", {}))
+    check("unticking it and saving starts no job, the file now equal to the archive, and the mark goes",
+          saved is True and INGESTS == [] and tab.status_label.text() == "Saved 1 change at 1 site."
+          and marks == {}, f"save() {saved}, queued {INGESTS}, status {tab.status_label.text()!r}, marks {marks}")
+
+    # S01 shown in the Time Series tab, then ticked and saved: the job runs for real
+    tree = window.timeseries_tab.tree
+    tree.refresh_site("S01", expand=True)
+    wait_for(app, lambda: bool(tree.window_items("S01")), 30)
+    items = tree.window_items("S01")
+    if not items:
+        check("the Time Series tree lists a window of S01", False, "no window read")
+        return
+    start, end = items[0].data(0, WINDOW_ROLE)
+    state.set_selection("S01", start, end)
+    wait_for(app, lambda: window.timeseries_tab.segment is not None, 60)
+    shown = window.timeseries_tab.segment
+    if shown is None:
+        check("the Time Series tab shows S01 before the Save", False, "no segment drawn")
+        return
+    old = {c: shown.arrays[c] + shown.offsets[c] for c in ("ex", "ey")}
+    INGESTS.clear()
+    RUN_INGESTS[0] = True
+    try:
+        find(tab.table, "S01", "swap_e").setCheckState(Qt.Checked)
+        saved = tab.save()
+        status = tab.status_label.text()
+        pump(app, 0.5)
+        # while the job writes the archive the window reads it as absent, and the tab's load says why
+        during = (state.runner.running, state.has_archive("S01"), window.timeseries_tab.hint_label.text())
+        finished = wait_for(app, lambda: not state.runner.running and not getattr(tab, "applying", lambda: False)(),
+                            300)
+        pump(app, 0.5)
+        wait_for(app, lambda: window.timeseries_tab.segment is not None and window.timeseries_tab.segment is not shown,
+                 60)
+    finally:
+        RUN_INGESTS[0] = False
+    job = next((j for j in reversed(state.runner.jobs) if j.label == "rebuild MTH5 S01"), None)
+    check("the Save starts the rebuild of S01 and says so", saved is True and job is not None
+          and status == "Saved. S01: applying the swap to its data ...", f"save() {saved}, status {status!r}")
+    check("while the job runs S01 has no archive for the window, and the Time Series tab's load of its window says "
+          "it is being built",
+          during[0] is True and during[1] is False
+          and during[2] == "could not load the window: S01: its archive is being built, wait for the job to end",
+          f"running {during[0]}, has_archive {during[1]}, hint {during[2]!r}")
+    check("the job ends with exit 0", finished and job is not None and job.exit_code == 0,
+          f"finished {finished}, exit {job.exit_code if job else None}, "
+          f"{' | '.join((job.output if job else [])[-3:])}")
+    now = archive_e(archive)
+    check("the archive's ex samples are its former ey samples, and its ey samples its former ex",
+          now["ex"].shape == was["ey"].shape and np.array_equal(now["ex"], was["ey"])
+          and np.array_equal(now["ey"], was["ex"]),
+          f"ex {now['ex'][:3]} (former ey {was['ey'][:3]}), ey {now['ey'][:3]} (former ex {was['ex'][:3]})")
+    with h5py.File(archive, "r", locking=False) as f5:
+        comment = f5["Experiment/Surveys/real/Stations/S01/sr1000_0001"].attrs.get("comments")
+    comment = comment.decode() if isinstance(comment, bytes) else str(comment)
+    recorded = recorded_swaps(archive, "real", "S01") if recorded_swaps else None
+    check("the run comment records the swap, and recorded_swaps reads it",
+          "swap_e: ex and ey exchanged" in comment and recorded == {"swap_e": True, "swap_h": False},
+          f"recorded {recorded}")
+    marks = dict(getattr(tab, "marks", {}))
+    check("after the job the box is not marked and the status line says S01: swap applied. Process the site again "
+          "for new results.",
+          ("S01", "swap_e") not in marks
+          and tab.status_label.text() == "S01: swap applied. Process the site again for new results.",
+          f"marks {marks}, status {tab.status_label.text()!r}")
+    seg = window.timeseries_tab.segment
+    new = {c: seg.arrays[c] + seg.offsets[c] for c in ("ex", "ey")} if seg is not None else None
+    check("the data the Time Series tab holds for S01 are the exchanged ones",
+          seg is not None and seg is not shown and seg.station == "S01" and new["ex"].shape == old["ey"].shape
+          and np.allclose(new["ex"], old["ey"], rtol=1e-5) and np.allclose(new["ey"], old["ex"], rtol=1e-5),
+          "no new segment" if new is None else f"ex {new['ex'][:2]} (former ey {old['ey'][:2]})")
+
+    # a rebuild that fails: unticked and saved, the job exits 3; red line, the box as saved, the mark of the data
+    real_command = tab.rebuild_command
+    RUN_INGESTS[0] = True
+    tab.rebuild_command = lambda site: [sys.executable, "-c", "import sys; print('stopped'); sys.exit(3)"]
+    try:
+        find(tab.table, "S01", "swap_e").setCheckState(Qt.Unchecked)
+        saved = tab.save()
+        pump(app, 0.5)
+        wait_for(app, lambda: not state.runner.running and not getattr(tab, "applying", lambda: False)(), 60)
+        pump(app, 0.3)
+    finally:
+        tab.rebuild_command = real_command
+        RUN_INGESTS[0] = False
+    status, colour = tab.status_label.text(), tab.status_label.styleSheet()
+    cell = find(tab.table, "S01", "swap_e")
+    marks = dict(getattr(tab, "marks", {}))
+    check("a rebuild that exits 3 gives a red line: saved but not in the data, press Rebuild archive",
+          saved is True and status == "S01: the change is saved but not in its data, and the console strip says why. "
+                                      "Select the site and press Rebuild archive to try again."
+          and BAD_COLOUR in colour, f"save() {saved}, {status!r}, style {colour!r}")
+    check("the box stays as saved, unticked, and is marked: exchanged in the data, not ticked in survey.yaml",
+          cell.checkState() == Qt.Unchecked and Survey.from_yaml(path).site("S01").swap_e is False
+          and marks.get(("S01", "swap_e")) == "not ticked in survey.yaml, exchanged in the data: select the site "
+                                              "and press Rebuild archive"
+          and cell.background().color().name() == NOTICE_COLOUR, f"marks {marks}")
+
+    # the pieces of the other recorders: a Phoenix run read exchanged, a burst run's swap_h, a mention that is none
+    from mt_workbench.ingest import PHOENIX_SWAP_E_NOTE
+    pieces = root / "pieces.h5"
+    comments = {"sr150_0001": f"phoenix: receiver 1; {PHOENIX_SWAP_E_NOTE}; dc level (median V, rail %): ex 0",
+                "sr24000_0002": "bursts: 2 s every 30 s; swap_h: hx and hy exchanged, each with the filter chain",
+                "sr150_0003": "flip_h: hy negated, after swap_h"}
+    with h5py.File(pieces, "w") as f5:
+        station = f5.create_group("Experiment/Surveys/real/Stations/P01")
+        for run, comment in comments.items():
+            station.create_group(run).attrs["comments"] = comment
+    with h5py.File(root / "mention.h5", "w") as f5:
+        f5.create_group("Experiment/Surveys/real/Stations/P01/sr150_0001").attrs["comments"] = comments["sr150_0003"]
+    got = (recorded_swaps(pieces, "real", "P01"), recorded_swaps(root / "mention.h5", "real", "P01")) \
+        if recorded_swaps else None
+    check("recorded_swaps reads a Phoenix swap_e piece and a burst swap_h piece, and no swap in a mere mention",
+          got == ({"swap_e": True, "swap_h": True}, {"swap_e": False, "swap_h": False}), str(got))
 
 
 def test_site_column(app, window, check) -> None:
@@ -992,9 +1361,9 @@ def main() -> int:
           f"exists {previous.is_file()}, same bytes {previous.is_file() and previous.read_bytes() == before}")
     value = Survey.from_yaml(path).site("S02").dipole_length_ex
     check("Survey.site reads the new value", value == 45.0, f"S02 dipole_length_ex {value}")
-    status = tab.status_label.text()
-    check("the status line names the earlier copy",
-          status.startswith("saved 1 value(s) for 1 site(s)") and "survey.yaml.previous" in status, repr(status))
+    status, tip = tab.status_label.text(), tab.status_label.toolTip()
+    check("the status line says Saved 1 change at 1 site. and its tooltip names the earlier copy",
+          status == "Saved 1 change at 1 site." and "survey.yaml.previous" in tip, f"{status!r}, tooltip {tip!r}")
 
     # a unit typed in a number cell is not saved, and the status line says to type the number alone
     before = path.read_bytes()
@@ -1018,9 +1387,9 @@ def main() -> int:
           saved is True and diff == [(["    dipole_length_ex: 45.0\n"], [])], f"save() {saved}, changes {diff}")
     value = Survey.from_yaml(path).site("S02").dipole_length_ex
     check("S02 then reads the default", value == 50.0, f"S02 dipole_length_ex {value}")
-    status = tab.status_label.text()
-    check("the status line says the key was removed and what the site now reads",
-          "S02: dipole_length_ex removed (takes 50.0 from defaults:)" in status, repr(status))
+    tip = tab.status_label.toolTip()
+    check("the status line's tooltip says the key was removed and what the site now reads",
+          "S02: dipole_length_ex removed (takes 50.0 from defaults:)" in tip, repr(tip))
 
     # an emptied cell removes the site's own key, and the status line says what the site now reads
     cell("S02", "dipole_length_ex").setText("44")
@@ -1029,11 +1398,11 @@ def main() -> int:
     cell("S02", "dipole_length_ex").setText("")
     saved = tab.save()
     pump(app)
-    status = tab.status_label.text()
+    tip = tab.status_label.toolTip()
     value = Survey.from_yaml(path).site("S02").dipole_length_ex
-    check("an emptied cell removes the key and the status line says the site takes 50.0",
-          saved is True and value == 50.0 and "S02: dipole_length_ex removed (takes 50.0 from defaults:)" in status,
-          f"save() {saved}, S02 dipole_length_ex {value}, status {status!r}")
+    check("an emptied cell removes the key and the status line's tooltip says the site takes 50.0",
+          saved is True and value == 50.0 and "S02: dipole_length_ex removed (takes 50.0 from defaults:)" in tip,
+          f"save() {saved}, S02 dipole_length_ex {value}, tooltip {tip!r}")
 
     # Import site table through merge_table_row
     csv_path = SCRATCH / "flow" / "table.csv"
@@ -1130,10 +1499,12 @@ def main() -> int:
         BOXES.clear()
 
     for part in (test_form, test_add_sites, test_check, test_save_held, test_swaps, test_gain, test_swap_rows,
-                 test_rebuild, test_site_column):
+                 test_rebuild, test_apply_chain, test_apply_refused, test_apply_real, test_site_column):
         print(f"{part.__name__}:")
         BOXES.clear()
         ANSWERS.clear()
+        INGESTS.clear()
+        reset_rebuilds(window.metadata_tab)
         try:
             part(app, window, check)
         except Exception as exc:  # a crash of the code is a failure of the criterion under test
