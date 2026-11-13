@@ -52,10 +52,16 @@ column is red for an open input and yellow for a saturated channel.
   other's inputs (`swap_e`, `swap_h`: [instruments.md](instruments.md)).
   Ingest exchanges the samples of the two channels; for the electric
   lines, give the lengths and azimuths of the lines as they are after the
-  exchange. A tick reaches the data only when the archive is built again:
-  press Save survey.yaml, then select the site and press Rebuild archive.
+  exchange. Tick the box and press Save survey.yaml: the window builds the
+  site's data again by itself, and the status line says when it is done.
+  Then process the site again. The same goes for a new electric gain. A
+  box marked yellow is ticked in the file and not in the data, or the
+  reverse; select the site and press Rebuild archive. Save waits while
+  another job runs, and needs the site's raw data folder (connect the
+  drive).
 - **Rebuild archive** builds the selected site's archive again from its raw
-  data, after a question (`ingest_site.py <survey.yaml> SITE --force`); a
+  data, after a question (`ingest_site.py <survey.yaml> SITE --force`, the
+  job a Save of a tick or a gain starts by itself); a
   site with declared filters gets its filtered variant built again too. It
   needs a site with an entry, a raw data folder and an archive, and no job
   running.

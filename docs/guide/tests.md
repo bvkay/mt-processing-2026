@@ -23,7 +23,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 
 - `gui_smoke.py`: every tab, on the Curnamona survey; screenshots in `surveys/curnamona_cube/work/qc`. *window*, *external*
 - `gui_missing_workspace_unit.py`: a survey whose workspace folder does not exist. *window*
-- `gui_new_survey_flow_unit.py`: Metadata tab: New survey form, Save, Add sites, Check, the swap boxes, Rebuild archive, the fixed site column. *window*
+- `gui_new_survey_flow_unit.py`: Metadata tab: New survey form, Save, Add sites, Check, the swap boxes, the rebuild a Save starts (one run for real), Rebuild archive, the fixed site column. *window*
 - `timeseries_build_unit.py`: Time Series tab: Build MTH5 on a burst site. *window*
 - `process_tab_unit.py`: Process tab: masks switch, engine, band controls. *window*, *external*
 - `process_station_list_unit.py`: Process tab: the station list. *window*, *external*
