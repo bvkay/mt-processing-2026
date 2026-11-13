@@ -19,8 +19,11 @@ with:
   (`swap_h:`), for a site whose two electric lines or two horizontal coils
   were connected to each other's inputs; ingest exchanges the samples of the
   two channels, so a change reaches the data only when the archive is built
-  again ("Rebuild archive"); greyed on a derived, burst or observatory row,
-  which takes no swap of its own (`_swap_elsewhere`);
+  again, which Save starts by itself (below); greyed on a derived, burst or
+  observatory row, which takes no swap of its own (`_swap_elsewhere`); a box
+  whose state differs from what the site's archive records
+  (`mt_workbench.ingest.recorded_swaps`) is marked in the notice colour, with
+  a tooltip that says to press Rebuild archive;
 * the site's usual remote-reference partner (`remote:`), which the Process,
   Spectra and Coherence tabs preselect;
 * its channels (`channels_column`);
@@ -52,8 +55,8 @@ after a question that lists the folders, and is refused while the table holds
 unsaved edits. "Rebuild archive" builds the selected site's archive again
 from its raw data (scripts/ingest_site.py <survey.yaml> <site> --force, on
 `state.runner`), after a question, for a site with an entry, a raw data
-folder and an archive, while no job runs and the table holds no unsaved edit;
-a changed swap box or electric gain reaches the data that way. "Check" lists what stops an ingest and what is doubtful
+folder and an archive, while no job runs and the table holds no unsaved edit.
+"Check" lists what stops an ingest and what is doubtful
 (`mt_workbench.survey_check`, the findings and lines scripts/check_survey.py
 prints) in a table below the sites, one row per finding, the stops first; a
 double click on a row selects its site. "Save survey.yaml" writes the
@@ -62,7 +65,16 @@ which leaves every other line as it was and keeps the file as it was in
 survey.yaml.previous, and reopens the survey, asking first when the file is
 written again whole by a script (`generated_by:`, shown as a yellow line;
 not for scripts/new_survey.py, which only adds sites to a file that
-exists, `rewriting_script`). "New survey..." queues
+exists, `rewriting_script`). A Save that changes a swap box or the
+electric gain of a site with an archive then builds that archive again by
+itself, with the job Rebuild archive starts, one site after another
+(`_advance`), and selects again the window the reopening cleared
+(`_reselect`); a swap equal to what the archive records starts no job. Such a
+Save is refused, the file unwritten and the edits kept, while a job runs or
+when the site's raw data folder is not found. When a job ends, the row's
+archive cells are read again, the window drops what it held of the site
+(`State.archive_changed`), and the status line names the derived sites and
+the time stacks that still hold the old samples. "New survey..." queues
 `scripts/new_survey.py` on `state.runner` and opens the survey it wrote when
 the job finishes (`metadata_edit.start_new_survey`,
 `handle_new_survey_finished`).
@@ -78,15 +90,19 @@ column stays at the left edge when the table is scrolled sideways
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from pathlib import Path
+
+from loguru import logger
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMessageBox, QPushButton, QTableView, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from mt_workbench import survey_check, survey_file
+from mt_workbench import stacks, survey_check, survey_file
 from mt_workbench.dclevel import OK, OPEN, VERDICT_ORDER, channel_summary, counts_text, recorded_levels
+from mt_workbench.ingest import recorded_swaps
 from mt_workbench.survey import OBSERVATORY, merge_table_row, read_site_table
 from mt_workbench.gui import channels_column, metadata_edit
 from mt_workbench.gui.metadata_edit import EDITABLE, format_cell, parse_cell
@@ -106,13 +122,20 @@ SWAPS = {
     "swap_e": ("Ex and Ey swapped",
                "Ticked for a site whose two electric lines were connected to each other's inputs: ingest exchanges "
                "the samples of ex and ey, and the dipole lengths and azimuths are declared for the lines as they "
-               "are after the exchange. The change reaches the data only when the archive is built again: press "
-               "Save survey.yaml, then select the site and press Rebuild archive."),
+               "are after the exchange. Tick it and press Save survey.yaml, and the window builds the site's data "
+               "again by itself."),
     "swap_h": ("Hx and Hy swapped",
                "Ticked for a site whose two horizontal coils were plugged into each other's inputs: ingest "
-               "exchanges the samples of hx and hy. The change reaches the data only when the archive is built "
-               "again: press Save survey.yaml, then select the site and press Rebuild archive."),
+               "exchanges the samples of hx and hy. Tick it and press Save survey.yaml, and the window builds the "
+               "site's data again by itself."),
 }
+# the tooltip of a tick box whose state differs from what the site's archive records, by the state of the box
+SWAP_MARK_TIPS = {
+    True: "ticked in survey.yaml, not in the data: select the site and press Rebuild archive",
+    False: "not ticked in survey.yaml, exchanged in the data: select the site and press Rebuild archive",
+}
+# what a Save builds again at a site with an archive: the keys that act at ingest, with the words for each
+APPLIED = {"swap_e": "swap", "swap_h": "swap", metadata_edit.ELECTRIC_GAIN: "electric gain"}
 NUMBERS = {"latitude", "longitude", "elevation", "declination", "declination_epoch", "dipole_length_ex",
            "dipole_length_ey", "azimuth_ex", "azimuth_ey"}
 NO_ENTRY_TIP = "no entry yet: press Add sites"
@@ -211,14 +234,69 @@ def _swap_elsewhere(survey, name: str) -> str | None:
     return None
 
 
+def derived_sites(survey, site: str, has_archive) -> list[tuple[str, str | None]]:
+    """Return the derived sites of `site` that have an archive, each with the command that builds it again.
+
+    A derived site's archive is made from its parent's, so a rebuilt parent
+    leaves it as it was. ``<site>L`` is built by scripts/decimate_site.py at
+    its own rate, ``<site>D`` by scripts/diagonal_site.py; any other has no
+    command here.
+
+    Args:
+        survey: The open `Survey`.
+        site (str): The recorded site whose archive is rebuilt.
+        has_archive: Callable, site name -> whether it has an archive.
+
+    Returns:
+        list[tuple[str, str | None]]: (name, command or None), in the order of
+        survey.yaml.
+    """
+    out = []
+    for name in survey.site_names():
+        if survey.parent_of(name) != site or not has_archive(name):
+            continue
+        if name == f"{site}L":
+            out.append((name, f"python scripts/decimate_site.py survey.yaml {site} --rate "
+                              f"{survey.sample_rate_of(name):g}"))
+        elif name == f"{site}D":
+            out.append((name, f"python scripts/diagonal_site.py survey.yaml {site}, with the --sign it was built "
+                              f"with if one was given"))
+        else:
+            out.append((name, None))
+    return out
+
+
+def member_stacks(survey, site: str, has_archive) -> list[str]:
+    """Return the time stacks of stacks.yaml that list `site` as a member and have an archive.
+
+    A time recipe (`mt_workbench.stacks`, engine "time") is an archive
+    written by scripts/build_stack.py from its members' archives, so a
+    rebuilt member leaves it as it was. A band recipe is formed from the
+    archives at each run and is not named. A stack built without a recipe
+    declares no members and is not found here. An unreadable stacks.yaml
+    gives none.
+
+    Args:
+        survey: The open `Survey`.
+        site (str): The recorded site whose archive is rebuilt.
+        has_archive: Callable, name -> whether it has an archive.
+
+    Returns:
+        list[str]: Recipe names, in the order of stacks.yaml.
+    """
+    try:
+        recipes, _errors = stacks.load_recipes(survey)
+    except (OSError, ValueError):  # StacksError is a ValueError
+        return []
+    return [name for name, recipe in recipes.items()
+            if recipe.engine == "time" and recipe.members and site in recipe.members and has_archive(name)]
+
+
 def derived_rebuilds(survey, site: str, has_archive) -> str:
     """Return the sentence naming the derived sites a rebuild of `site` leaves with the old samples, "" when none.
 
-    A derived site's archive is made from its parent's, so a rebuilt parent
-    leaves it as it was. Each derived site that has an archive is named with
-    the command that builds it again: ``<site>L`` by scripts/decimate_site.py
-    at its own rate, ``<site>D`` by scripts/diagonal_site.py; any other is
-    named alone.
+    Each derived site that has an archive (`derived_sites`) is named with the
+    command that builds it again, or alone when it has none here.
 
     Args:
         survey: The open `Survey`.
@@ -228,18 +306,7 @@ def derived_rebuilds(survey, site: str, has_archive) -> str:
     Returns:
         str: The sentence, or "".
     """
-    parts = []
-    for name in survey.site_names():
-        if survey.parent_of(name) != site or not has_archive(name):
-            continue
-        if name == f"{site}L":
-            parts.append(f"{name} (python scripts/decimate_site.py survey.yaml {site} --rate "
-                         f"{survey.sample_rate_of(name):g})")
-        elif name == f"{site}D":
-            parts.append(f"{name} (python scripts/diagonal_site.py survey.yaml {site}, with the --sign it was "
-                         f"built with if one was given)")
-        else:
-            parts.append(name)
+    parts = [f"{name} ({command})" if command else name for name, command in derived_sites(survey, site, has_archive)]
     if not parts:
         return ""
     return (f"the derived sites of {site} keep the old samples until they are built again, after the rebuild: "
@@ -397,6 +464,17 @@ class MetadataTab(QWidget):
         self.state = state
         self._syncing = False
         self._shown: dict[tuple[str, str], str] = {}  # (site, column) -> the text loaded
+        # (site, swap key) -> the tooltip of a tick box whose state the site's archive does not record
+        self.marks: dict[tuple[str, str], str] = {}
+        # the sites a Save builds again, one job at a time: (site, keys) waiting, the site whose job runs, and the
+        # survey.yaml they belong to; then each finished site with whether its job ended well
+        self._apply: list[tuple[str, set]] = []
+        self._applying: tuple[str, set] | None = None
+        self._apply_yaml: Path | None = None
+        self._applied: list[tuple[str, set, bool]] = []
+        self._saved_tip = ""  # the status label's tooltip after the Save that started them
+        self._wanted = None  # (selection, remote) to select again when its site's rebuild ends
+        self._recorded: dict[str, dict | None] = {}  # site -> `recorded_swaps` of its archive, read once per fill
         # where "New survey..." writes <name>/survey.yaml; the smoke test points it at a scratch folder
         self.surveys_dir = state.repo_root / "surveys"
 
@@ -502,7 +580,10 @@ class MetadataTab(QWidget):
         self.table.setSortingEnabled(False)
         self.table.setRowCount(0)
         self._shown.clear()
+        self.marks.clear()
+        self._recorded.clear()
         self.status_label.clear()
+        self.status_label.setToolTip("")
         self._clear_check()
         self._set_enabled(survey is not None)
         if survey is None:
@@ -554,6 +635,7 @@ class MetadataTab(QWidget):
                         item.setToolTip(elsewhere)
                     else:
                         self._shown[(name, key)] = flag
+                        self._mark_swap(item, name, key, flag)
                 elif key == "raw folder":
                     item = _yes_no(name in raw_sites)
                 elif key == "archive":
@@ -606,18 +688,52 @@ class MetadataTab(QWidget):
                else "select a site in the table" if site is None
                else f"{site} has no entry yet: press Add sites" if site not in state.configured_sites()
                else f"no raw data folder for {raw}" if raw not in state.raw_sites()
+               else "a job is running - wait for it to finish" if state.runner.running or self.applying()
                else f"{site} has no archive yet: Build MTH5 on the Time Series tab builds it"
                if not state.has_archive(site)
-               else "a job is running - wait for it to finish" if state.runner.running
                else None)
         self.rebuild_button.setEnabled(why is None)
         self.rebuild_button.setToolTip(why or f"build the archive of {site} again from its raw data "
                                               f"(scripts/ingest_site.py --force), after a question")
 
-    def _status(self, text: str, colour: str | None = None) -> None:
-        """Show a status message, optionally coloured."""
+    def _status(self, text: str, colour: str | None = None, tip: str = "") -> None:
+        """Show a status message, optionally coloured, with `tip` as the label's tooltip."""
         self.status_label.setStyleSheet(f"color: {colour}" if colour else "")
         self.status_label.setText(text)
+        self.status_label.setToolTip(tip)
+
+    def _mark_swap(self, item, site: str, key: str, ticked: bool) -> None:
+        """Mark a tick box whose state, as survey.yaml reads it, differs from what the site's archive records.
+
+        The archive is read once per fill of the table (`recorded_swaps`); a
+        site without an archive, or whose archive does not open, gets no
+        mark. A marked cell takes the notice colour as its background and a
+        tooltip from `SWAP_MARK_TIPS`, listed in `marks`; an unmarked one
+        loses both.
+
+        Args:
+            item (SortableItem): The tick box cell.
+            site (str): Its site.
+            key (str): "swap_e" or "swap_h".
+            ticked (bool): The site's value as survey.yaml reads it.
+        """
+        if site not in self._recorded:
+            recorded = None
+            if self.state.has_archive(site):
+                try:
+                    recorded = recorded_swaps(self.state.archive_path(site), self.state.survey.name, site)
+                except (OSError, KeyError):  # an archive that does not open records nothing to compare
+                    recorded = None
+            self._recorded[site] = recorded
+        recorded = self._recorded[site]
+        if recorded is not None and recorded[key] != ticked:
+            item.setBackground(QColor(NOTICE_COLOUR))
+            item.setToolTip(SWAP_MARK_TIPS[ticked])
+            self.marks[(site, key)] = SWAP_MARK_TIPS[ticked]
+        else:
+            item.setData(Qt.BackgroundRole, None)
+            item.setToolTip("")
+            self.marks.pop((site, key), None)
 
     # ------------------------------------------------------------ editing
 
@@ -709,6 +825,18 @@ class MetadataTab(QWidget):
         if not edits:
             self._status("nothing to save")
             return False
+        # a swap and the electric gain act at ingest: a site with an archive is built again after the Save
+        ingest_keys = set(APPLIED)
+        rebuilt = [s for s, values in edits.items() if set(values) & ingest_keys and self._archive_file(s)]
+        if rebuilt and (self.state.runner.running or self.applying()):
+            self._status(f"{', '.join(rebuilt)}: not saved while a job runs. Wait for it to end, then press Save "
+                         f"survey.yaml again.", BAD_COLOUR)
+            return False
+        missing = [s for s in rebuilt if not self._raw_found(s)]
+        if missing:
+            self._status(f"{', '.join(missing)}: not saved, the raw data folder is not found. Connect the drive, "
+                         f"then press Save survey.yaml again.", BAD_COLOUR)
+            return False
         script = rewriting_script(survey)
         if script and not metadata_edit.ask_yes_no(
             self, "Save survey.yaml",
@@ -721,29 +849,177 @@ class MetadataTab(QWidget):
         except Exception as exc:  # a refused edit or a malformed file is reported and left unwritten
             QMessageBox.critical(self, "Could not save", f"{path}\n\n{exc}")
             return False
-        site = self.state.site
+        site, selection, remote = self.state.site, self.state.selection, self.state.remote
         self.state.open_survey(path)
         self.state.set_site(site)
         if not result.written:
             self._status(f"nothing written: {path.name} already reads as the table")
             return False
         n = sum(len(v) for v in edits.values())
-        # every summary line, so a removed key and the value the site now takes are seen
-        notes = result.summary[:5] + ([f"and {len(result.summary) - 5} more"] if len(result.summary) > 5 else [])
-        # a swap and the electric gain act at ingest: an archive built before the change still holds the old samples
-        ingest_keys = {*SWAPS, metadata_edit.ELECTRIC_GAIN}
-        stale = [s for s, values in edits.items() if set(values) & ingest_keys and self.state.has_archive(s)]
-        changed = {key for s in stale for key in edits[s]}
-        what = " and ".join(text for text, keys in (("the swap", set(SWAPS)),
-                                                    ("the electric gain", {metadata_edit.ELECTRIC_GAIN}))
-                            if changed & keys)
-        rebuild = ([f"the archive of {', '.join(stale)} was built before {what} changed: select "
-                    f"{'it' if len(stale) == 1 else 'each'} and press Rebuild archive"] if stale else [])
-        rebuild += [text for text in (derived_rebuilds(self.state.survey, s, self.state.has_archive) for s in stale)
-                    if text]
-        self._status("; ".join([f"saved {n} value(s) for {len(edits)} site(s); the file as it was: "
-                                f"{result.previous.name}", *rebuild, *notes]), NOTICE_COLOUR if stale else None)
+        # the copy of the file as it was and every summary line, so a removed key and the value the site now takes
+        # are seen, go in the label's tooltip and the console strip
+        lines = [f"the file as it was: {result.previous.name}", *result.summary]
+        for line in lines:
+            logger.info(f"Save survey.yaml: {line}")
+        jobs = self._needs_rebuild(rebuilt, edits)
+        if not jobs:
+            k = len(edits)
+            self._status(f"Saved {n} change{'s' if n != 1 else ''} at {k} site{'s' if k != 1 else ''}.",
+                         tip="\n".join(lines))
+            return True
+        self._apply, self._apply_yaml, self._applied = list(jobs), self.state.survey_yaml, []
+        self._saved_tip = "\n".join(lines)
+        self._advance()
+        self._reselect(selection, remote)
         return True
+
+    def _reselect(self, selection, remote) -> None:
+        """Select again the window the survey's reopening cleared, so the tabs show its new samples after the job.
+
+        A window of a site whose rebuild runs is requested at once: the
+        segment store reads nothing while the job runs and loads it when the
+        job ends (`State.archive_changed`). A window of a site still waiting
+        for its rebuild is selected when that rebuild ends, so the window
+        holds no file the job is about to replace; a remote still waiting is
+        left out.
+
+        Args:
+            selection: (station, start, end) before the Save, or None.
+            remote (str | None): The remote before the Save.
+        """
+        self._wanted = None
+        if selection is None:
+            return
+        waiting = {site for site, _keys in self._apply}
+        if selection[0] in waiting:
+            self._wanted = (selection, remote)
+            return
+        self.state.set_selection(*selection)
+        if remote and remote not in waiting:
+            self.state.set_remote(remote)
+
+    def applying(self) -> bool:
+        """Return whether a Save's rebuilds are running or waiting."""
+        return self._applying is not None or bool(self._apply)
+
+    def _archive_file(self, site: str) -> bool:
+        """Return whether the site's archive file exists, also while a job builds it."""
+        path = self.state.archive_path(site)
+        return bool(path and path.exists())
+
+    def _raw_found(self, site: str) -> bool:
+        """Return whether a site's raw data folder (a burst site's is its recorded site's) is there now."""
+        folder = self.state.raw_sites().get(self.state.survey.raw_site(site))
+        return folder is not None and Path(folder).is_dir()
+
+    def _needs_rebuild(self, sites: list[str], edits: dict) -> list[tuple[str, set]]:
+        """Return the sites a Save builds again, each with the keys that need it.
+
+        A swap key whose value, as the reopened survey.yaml reads it, equals
+        what the archive records (`recorded_swaps`) needs no rebuild; one
+        whose archive does not open does. The electric gain always does.
+
+        Args:
+            sites (list[str]): The edited sites with an archive and a key of `APPLIED`.
+            edits (dict): The saved edits, {site: {key: value}}.
+
+        Returns:
+            list[tuple[str, set]]: (site, keys), in the order of `sites`.
+        """
+        out = []
+        for site in sites:
+            keys = set(edits[site]) & set(APPLIED)
+            try:
+                recorded = recorded_swaps(self.state.archive_path(site), self.state.survey.name, site)
+            except (OSError, KeyError):
+                recorded = None
+            if recorded is not None:
+                reads = self.state.survey.site(site)
+                keys = {key for key in keys if key not in SWAPS or bool(getattr(reads, key)) != recorded[key]}
+            if keys:
+                out.append((site, keys))
+        return out
+
+    @staticmethod
+    def _what(keys: set) -> str:
+        """Return "swap", "electric gain" or "swap and electric gain" for a set of `APPLIED` keys."""
+        return " and ".join(dict.fromkeys(APPLIED[key] for key in sorted(keys, key=list(APPLIED).index)))
+
+    def _advance(self) -> None:
+        """Start the next rebuild of a Save when none of them runs and the runner is free.
+
+        Called after a Save and after every job that ends: a job of the
+        Process tab's queue that runs meanwhile is waited for, and a survey
+        opened in between drops the sites still waiting (their marks show
+        on the swap boxes when the survey is opened again).
+        """
+        if self._applying is not None or not self._apply:
+            return
+        if self.state.survey_yaml != self._apply_yaml:
+            logger.info(f"Save survey.yaml: another survey was opened, not built again: "
+                        f"{', '.join(site for site, _keys in self._apply)}")
+            self._apply = []
+            return
+        if self.state.runner.running:
+            return  # the next job_finished calls this again
+        site, keys = self._applying = self._apply.pop(0)
+        self.state.runner.run_now(f"{REBUILD} {site}", self.rebuild_command(site), station=site)
+        self._refresh_archive_cells(site)  # no archive and no mark while its job runs (`State.has_archive`)
+        before = ""
+        if self._applied:
+            done, done_keys, ok = self._applied[-1]
+            before = f"{done}: {self._what(done_keys)} applied. " if ok else f"{done}: not applied. "
+        self._status(f"{'Saved. ' if not self._applied else before}{site}: applying the {self._what(keys)} to its "
+                     f"data ...", tip=self._saved_tip)
+        self._update_rebuild()
+
+    def _stale_note(self, site: str) -> tuple[str, list[str]]:
+        """Return the words naming the derived sites and time stacks left with the old samples, and their commands."""
+        survey, has = self.state.survey, self.state.has_archive
+        derived = derived_sites(survey, site, has)
+        stacked = member_stacks(survey, site, has)
+        names = [name for name, _command in derived] + stacked
+        if not names:
+            return "", []
+        listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+        commands = [f"{name}: {command}" if command else f"{name}: derived from {site}" for name, command in derived]
+        commands += [f"{name}: python scripts/build_stack.py survey.yaml --recipe {name} --overwrite"
+                     for name in stacked]
+        return f" {listed} still {'holds' if len(names) == 1 else 'hold'} the old data.", commands
+
+    def _apply_finished(self, site: str, ok: bool) -> None:
+        """Report one rebuild of a Save, then start the next one."""
+        _site, keys = self._applying
+        self._applying = None
+        self._applied.append((site, keys, ok))
+        wanted, self._wanted = self._wanted, None
+        if wanted is not None and wanted[0][0] != site:
+            self._wanted = wanted  # its site's rebuild is still to come
+        elif wanted is not None and self.state.selection is None:
+            self._reselect(*wanted)
+        what = self._what(keys)
+        if ok:
+            note, commands = self._stale_note(site)
+            for line in commands:
+                logger.info(f"{site} rebuilt, built again from it: {line}")
+            text = f"{site}: {what} applied. Process the site again for new results.{note}"
+            tip = "\n".join(["built again after it:", *commands]) if commands else ""
+        else:
+            logger.info(f"{site}: the {what} is saved in survey.yaml and not in the data")
+            text = (f"{site}: the change is saved but not in its data, and the console strip says why. Select the "
+                    f"site and press Rebuild archive to try again.")
+            tip = ""
+        if self._apply:
+            QTimer.singleShot(0, self._advance)  # after the runner has started any job of its own queue
+            return
+        failed = [s for s, _keys, good in self._applied if not good]
+        if len(self._applied) > 1:
+            done = [s for s, _keys, good in self._applied if good]
+            text = (f"{', '.join(failed)}: the change is saved but not in the data, and the console strip says why. "
+                    f"Select each site and press Rebuild archive to try again." if failed
+                    else f"{', '.join(done)}: changes applied. Process the sites again for new results.")
+        self._status(text, BAD_COLOUR if failed else None, tip)
+        self._update_rebuild()
 
     def _choose_site_table(self) -> None:
         """Ask for a site table file and import it."""
@@ -947,6 +1223,11 @@ class MetadataTab(QWidget):
         self.table.setItem(row, COLUMNS.index("archive"), _yes_no(archived))
         self.table.setItem(row, COLUMNS.index(DC_LEVEL), _dc_level_item(
             self.state.survey.name, site, self.state.archive_path(site) if archived else None))
+        self._recorded.pop(site, None)  # the archive as the job left it
+        for key in SWAPS:
+            if (site, key) in self._shown:
+                self._mark_swap(self.table.item(row, COLUMNS.index(key)), site, key,
+                                bool(getattr(self.state.survey.site(site), key)))
         self.table.blockSignals(False)
         self.table.setSortingEnabled(sorting)
         self._update_rebuild()
@@ -954,17 +1235,32 @@ class MetadataTab(QWidget):
     def _job_finished(self, index: int, ok: bool) -> None:
         """Open what a New survey or Add sites job wrote, and report an Add sites or Rebuild archive job.
 
-        A Rebuild archive job refreshes the archive and dc level cells of its
-        site's row alone, so unsaved edits of the table are kept.
+        A Rebuild archive job, from the button or from a Save, refreshes the
+        archive and dc level cells and the swap marks of its site's row alone,
+        so unsaved edits of the table are kept. A job that failed emits
+        `State.archive_changed` here (the Time Series tab emits it after one
+        that ended well), so the window drops what it held of the site. Any
+        job's end lets the next rebuild of a Save start (`_advance`).
         """
         metadata_edit.handle_new_survey_finished(self, self.state, index, ok)
         job = self.state.runner.jobs[index] if 0 <= index < len(self.state.runner.jobs) else None
         if job is not None and job.label.startswith(REBUILD):
             site = job.label[len(REBUILD):].strip()
+            ours = self._applying is not None and self._applying[0] == site
+            if ours and self.state.survey_yaml != self._apply_yaml:  # another survey was opened during the job
+                self._applying, self._apply, ours = None, [], False
             self._refresh_archive_cells(site)
+            if not ok:
+                self.state.archive_changed.emit(site)
+            if ours:
+                self._apply_finished(site, ok)
+                return
             self._status(f"rebuilt {site}.h5 from its raw data" if ok else
                          f"could not rebuild {site}.h5: the console strip says why", None if ok else BAD_COLOUR)
+            QTimer.singleShot(0, self._advance)
             return
+        if self.applying():
+            QTimer.singleShot(0, self._advance)
         if job is None or not ok or not metadata_edit.is_new_survey_job(job) \
                 or not job.label.startswith(metadata_edit.ADD_SITES):
             return

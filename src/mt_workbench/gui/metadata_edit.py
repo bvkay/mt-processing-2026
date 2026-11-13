@@ -73,8 +73,8 @@ def format_cell(column: str, value) -> str:
 # it is separate from the PR6-24 pre-amplifier setting.
 ELECTRIC_GAIN = "electric_gain"
 ELECTRIC_GAIN_TIP = "extra gain of the electric chain beyond the reader's own (the x10 terminal box), declared from the field notes"
-ELECTRIC_GAIN_ARCHIVE_TIP = ("archive built with the old gain: press Save survey.yaml, then select the site and press "
-                             "Rebuild archive to change it")
+ELECTRIC_GAIN_ARCHIVE_TIP = ("archive built with the gain shown: edit it and press Save survey.yaml, and the window "
+                             "builds the site's data again by itself")
 ELECTRIC_GAIN_NOT_EDL = "PR6-24 (EDL) sites only"
 
 
@@ -84,8 +84,8 @@ def electric_gain_cell(item_class, gain, instrument: str, archived: bool):
     On an EDL row the cell is editable and shows the site's effective gain
     (default 1.0, no filter) to 10 significant digits; on any other row it
     is a read-only "-". When an archive exists the cell is greyed with
-    `ELECTRIC_GAIN_ARCHIVE_TIP`, since the archive keeps the gain it was
-    built with until rebuilt.
+    `ELECTRIC_GAIN_ARCHIVE_TIP`: the archive holds the gain it was built
+    with, and a Save of a new gain builds it again.
 
     Args:
         item_class: Table item class.
