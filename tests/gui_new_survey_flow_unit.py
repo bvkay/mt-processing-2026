@@ -133,7 +133,8 @@ This test fails if:
 - a Save with a swap pending at an archived site while a job runs, or with
   the site's raw data folder not found, writes the file, starts a job, or
   drops the edit from the table, or its red line does not say what to do;
-  the same Save without the swap, while the job runs, is refused;
+  the same Save without the swap, while the job runs, is refused; a refusal
+  while the basemap fetch runs does not name that job;
 - on a real archive of a synthetic LEMI-423 file (`test_apply_real`): a
   `swap_e: true` typed into the file by hand over the unswapped archive is
   not marked on the tick box, with the tooltip saying it is ticked in
@@ -1029,7 +1030,8 @@ def test_apply_lock(app, window, check) -> None:
         status = tab.status_label.text()
         check("a Save of S02's swap while S01's rebuild waits, no job running, is refused and the file is as it was",
               saved is False and path.read_bytes() == before and INGESTS == []
-              and status.startswith("S02: not saved while "), f"save() {saved}, {status!r}")
+              and status == "S02: not saved while the rebuilds of the last Save run. Wait for them to end, then press "
+                            "Save survey.yaml again.", f"save() {saved}, {status!r}")
     finally:
         lock.release(reader)
     pump(app, 0.3)
@@ -1189,6 +1191,21 @@ def test_apply_refused(app, window, check) -> None:
     find(tab.table, "S02", "swap_e").setCheckState(Qt.Unchecked)
     saved = tab.save()
     pump(app)
+    # the job running is the window's own basemap fetch: the refusal names it
+    fetch = metadata_edit_job("fetch_basemap (needs internet)", [])
+    fetch.status = "running"
+    state.runner.jobs.append(fetch)
+    state.runner._current = len(state.runner.jobs) - 1
+    find(tab.table, "S02", "swap_h").setCheckState(Qt.Checked)
+    named = tab.save()
+    pump(app)
+    status = tab.status_label.text()
+    find(tab.table, "S02", "swap_h").setCheckState(Qt.Unchecked)
+    fetch.status = "done"
+    state.runner._current = -1
+    check("a Save refused while the basemap fetch runs names that job",
+          named is False and status == "S02: not saved while the job fetch_basemap (needs internet) runs. Wait for it "
+                                       "to end, then press Save survey.yaml again.", f"save() {named}, {status!r}")
     state.runner._process = None
     check("the same Save without the swap, while the job runs, writes the file and starts no job",
           saved is True and Survey.from_yaml(path).site("S02").dipole_length_ex == 44.0 and INGESTS == [],

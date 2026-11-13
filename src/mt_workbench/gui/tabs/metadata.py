@@ -105,6 +105,7 @@ from mt_workbench.dclevel import OK, OPEN, VERDICT_ORDER, channel_summary, count
 from mt_workbench.ingest import recorded_swaps
 from mt_workbench.survey import OBSERVATORY, merge_table_row, read_site_table
 from mt_workbench.gui import channels_column, metadata_edit
+from mt_workbench.gui.jobs import RUNNING
 from mt_workbench.gui.metadata_edit import EDITABLE, format_cell, parse_cell
 from mt_workbench.gui.theme import BAD_COLOUR, DISABLED, NOTICE_COLOUR
 
@@ -892,8 +893,8 @@ class MetadataTab(QWidget):
         ingest_keys = set(APPLIED)
         rebuilt = [s for s, values in edits.items() if set(values) & ingest_keys and self._archive_file(s)]
         if rebuilt and (self.state.runner.running or self.applying()):
-            self._status(f"{', '.join(rebuilt)}: not saved while a job runs. Wait for it to end, then press Save "
-                         f"survey.yaml again.", BAD_COLOUR)
+            self._status(f"{', '.join(rebuilt)}: not saved while {self._running_words()} to end, then "
+                         f"press Save survey.yaml again.", BAD_COLOUR)
             return False
         missing = [s for s in rebuilt if not self._raw_found(s)]
         if missing:
@@ -940,6 +941,14 @@ class MetadataTab(QWidget):
         self._advance()
         self._reselect(selection, remote)
         return True
+
+    def _running_words(self) -> str:
+        """Return the words naming what runs (the job by its label, the rebuilds of a Save, or a job) and what to wait for."""
+        runner = self.state.runner
+        job = runner.current_job() if runner.running else None
+        if job is not None and job.status == RUNNING:
+            return f"the job {job.label} runs. Wait for it"
+        return "the rebuilds of the last Save run. Wait for them" if self.applying() else "a job runs. Wait for it"
 
     def _reselect(self, selection, remote) -> None:
         """Select again the window the survey's reopening cleared, so the tabs show its new samples after the job.
