@@ -118,7 +118,10 @@ This test fails if:
   student to Build MTH5 on the Time Series tab; a Save while a read of an
   archive holds `State.archive_lock` starts its rebuild before the read
   ends, and a Save made while that rebuild waits (no job running) is not
-  refused; Cancel or Reset queue
+  refused; a burst row S01H (bursts_of S01) whose archive records no
+  exchange is not marked once S01 is ticked and saved, or S01H and its
+  ingest_site.py --force command are not named after S01's rebuild;
+  Cancel or Reset queue
   during S01's rebuild (two sites saved) is followed by a rebuild of S02,
   or the line does not say that both are stopped and not in their data;
   another survey opened during S01's rebuild has S02 built after it;
@@ -1024,6 +1027,32 @@ def test_apply_lock(app, window, check) -> None:
     find(tab.table, "S02", "swap_e").setCheckState(Qt.Unchecked)
 
 
+def test_apply_burst(app, window, check) -> None:
+    """A burst site, ingested with its recorded site's swap: marked when they differ, named after a Save."""
+    import h5py
+    path = archived_survey(("S01",))
+    path.write_bytes(path.read_bytes() + b"  S01H:\n    bursts_of: S01\n    sample_rate: 24000\n")
+    with h5py.File(path.parent / "work" / "mth5" / "S01H.h5", "w") as f5:  # bursts ingested with no exchange
+        f5.create_group("Experiment/Surveys/flow/Stations/S01H/sr24000_0001").attrs["comments"] = "bursts: 2 s"
+    window.open_survey(path)
+    pump(app)
+    tab, state = window.metadata_tab, window.state
+    unmarked = ("S01H", "swap_e") not in tab.marks and "set on S01" in find(tab.table, "S01H", "swap_e").toolTip()
+    find(tab.table, "S01", "swap_e").setCheckState(Qt.Checked)
+    tab.save()
+    pump(app, 0.3)
+    cell = find(tab.table, "S01H", "swap_e")
+    want = "S01H: ticked on S01's row, not in its data: select S01H and press Rebuild archive"
+    check("the burst row S01H is unmarked while S01 is not ticked, and marked after a Save of S01's swap",
+          unmarked and tab.marks.get(("S01H", "swap_e")) == want and cell.toolTip() == want
+          and cell.background().color().name() == NOTICE_COLOUR, f"before {unmarked}, marks {tab.marks}")
+    end_rebuild(app, state, "S01")
+    status, tip = tab.status_label.text(), tab.status_label.toolTip()
+    check("after S01's rebuild the status line names S01H, and its tooltip the command that builds it again",
+          status == "S01: swap applied. Process the site again for new results. S01H still holds the old data."
+          and "S01H: python scripts/ingest_site.py survey.yaml S01H --force" in tip, f"{status!r}, tooltip {tip!r}")
+
+
 def test_apply_cancel(app, window, check) -> None:
     """Cancel and Reset queue during a Save's first rebuild end the Save's rebuilds; another survey drops them too."""
     path = archived_survey()
@@ -1651,7 +1680,8 @@ def main() -> int:
         BOXES.clear()
 
     for part in (test_form, test_add_sites, test_check, test_save_held, test_swaps, test_gain, test_swap_rows,
-                 test_rebuild, test_apply_chain, test_apply_report, test_apply_lock, test_apply_cancel,
+                 test_rebuild, test_apply_chain, test_apply_report, test_apply_lock, test_apply_burst,
+                 test_apply_cancel,
                  test_apply_refused, test_apply_real, test_site_column):
         print(f"{part.__name__}:")
         BOXES.clear()

@@ -73,8 +73,8 @@ itself, with the job Rebuild archive starts, one site after another
 Save is refused, the file unwritten and the edits kept, while a job runs or
 when the site's raw data folder is not found. When a job ends, the row's
 archive cells are read again, the window drops what it held of the site
-(`State.archive_changed`), and the status line names the derived sites and
-the time stacks that still hold the old samples. "New survey..." queues
+(`State.archive_changed`), and the status line names the derived and burst
+sites and the time stacks that still hold the old samples. "New survey..." queues
 `scripts/new_survey.py` on `state.runner` and opens the survey it wrote when
 the job finishes (`metadata_edit.start_new_survey`,
 `handle_new_survey_finished`).
@@ -133,6 +133,11 @@ SWAPS = {
 SWAP_MARK_TIPS = {
     True: "ticked in survey.yaml, not in the data: select the site and press Rebuild archive",
     False: "not ticked in survey.yaml, exchanged in the data: select the site and press Rebuild archive",
+}
+# the same on a burst row, whose archive is ingested with the swap of its recorded site's row
+BURST_MARK_TIPS = {
+    True: "{site}: ticked on {parent}'s row, not in its data: select {site} and press Rebuild archive",
+    False: "{site}: not ticked on {parent}'s row, exchanged in its data: select {site} and press Rebuild archive",
 }
 # what a Save builds again at a site with an archive: the keys that act at ingest, with the words for each
 APPLIED = {"swap_e": "swap", "swap_h": "swap", metadata_edit.ELECTRIC_GAIN: "electric gain"}
@@ -637,6 +642,8 @@ class MetadataTab(QWidget):
                         item.setFlags(item.flags() & ~Qt.ItemIsUserCheckable & ~Qt.ItemIsEnabled)
                         item.setForeground(QColor(DISABLED))
                         item.setToolTip(elsewhere)
+                        if survey.bursts_parent(name) and name in entries:  # its own archive takes the swap
+                            self._mark_burst(item, name, key, flag)
                     else:
                         self._shown[(name, key)] = flag
                         self._mark_swap(item, name, key, flag)
@@ -706,7 +713,19 @@ class MetadataTab(QWidget):
         self.status_label.setText(text)
         self.status_label.setToolTip(tip)
 
-    def _mark_swap(self, item, site: str, key: str, ticked: bool) -> None:
+    def _mark_burst(self, item, site: str, key: str, ticked: bool) -> None:
+        """Mark a burst row's greyed box whose state, its recorded site's, differs from what its own archive records.
+
+        A burst site is ingested with its recorded site's swap keys
+        (`Survey.bursts_parent`), so a Save of the recorded site leaves the
+        burst site's archive as it was until that site is built again.
+        Unmarked, the box keeps the tooltip of `_swap_elsewhere`.
+        """
+        parent = self.state.survey.bursts_parent(site)
+        tips = {flag: text.format(site=site, parent=parent) for flag, text in BURST_MARK_TIPS.items()}
+        self._mark_swap(item, site, key, ticked, tips, _swap_elsewhere(self.state.survey, site) or "")
+
+    def _mark_swap(self, item, site: str, key: str, ticked: bool, tips: dict | None = None, plain: str = "") -> None:
         """Mark a tick box whose state, as survey.yaml reads it, differs from what the site's archive records.
 
         The archive is read once per fill of the table (`recorded_swaps`); a
@@ -720,6 +739,8 @@ class MetadataTab(QWidget):
             site (str): Its site.
             key (str): "swap_e" or "swap_h".
             ticked (bool): The site's value as survey.yaml reads it.
+            tips (dict | None): The tooltips by `ticked`; `SWAP_MARK_TIPS` when None.
+            plain (str): The tooltip of the box when it is not marked.
         """
         if site not in self._recorded:
             recorded = None
@@ -730,13 +751,14 @@ class MetadataTab(QWidget):
                     recorded = None
             self._recorded[site] = recorded
         recorded = self._recorded[site]
+        tip = (tips or SWAP_MARK_TIPS)[ticked]
         if recorded is not None and recorded[key] != ticked:
             item.setBackground(QColor(NOTICE_COLOUR))
-            item.setToolTip(SWAP_MARK_TIPS[ticked])
-            self.marks[(site, key)] = SWAP_MARK_TIPS[ticked]
+            item.setToolTip(tip)
+            self.marks[(site, key)] = tip
         else:
             item.setData(Qt.BackgroundRole, None)
-            item.setToolTip("")
+            item.setToolTip(plain)
             self.marks.pop((site, key), None)
 
     # ------------------------------------------------------------ editing
@@ -988,12 +1010,19 @@ class MetadataTab(QWidget):
             QTimer.singleShot(0, self._advance)
 
     def _stale_note(self, site: str) -> tuple[list[str], list[str]]:
-        """Return the derived sites and time stacks a rebuild of `site` leaves with the old samples, and their commands."""
+        """Return the derived and burst sites and the time stacks a rebuild of `site` leaves old, and their commands.
+
+        A burst site (`bursts_of`) has an archive of its own, ingested with
+        `site`'s settings, so it keeps the old exchange until it is built
+        again with scripts/ingest_site.py --force.
+        """
         survey, has = self.state.survey, self.state.has_archive
         derived = derived_sites(survey, site, has)
         stacked = member_stacks(survey, site, has)
-        names = [name for name, _command in derived] + stacked
+        bursts = [name for name in survey.site_names() if survey.bursts_parent(name) == site and has(name)]
+        names = [name for name, _command in derived] + bursts + stacked
         commands = [f"{name}: {command}" if command else f"{name}: derived from {site}" for name, command in derived]
+        commands += [f"{name}: python scripts/ingest_site.py survey.yaml {name} --force" for name in bursts]
         commands += [f"{name}: python scripts/build_stack.py survey.yaml --recipe {name} --overwrite"
                      for name in stacked]
         return names, commands
@@ -1295,10 +1324,13 @@ class MetadataTab(QWidget):
         self.table.setItem(row, COLUMNS.index(DC_LEVEL), _dc_level_item(
             self.state.survey.name, site, self.state.archive_path(site) if archived else None))
         self._recorded.pop(site, None)  # the archive as the job left it
+        burst = self.state.survey.bursts_parent(site) and site in self.state.configured_sites()
         for key in SWAPS:
+            ticked = bool(getattr(self.state.survey.site(site), key))
             if (site, key) in self._shown:
-                self._mark_swap(self.table.item(row, COLUMNS.index(key)), site, key,
-                                bool(getattr(self.state.survey.site(site), key)))
+                self._mark_swap(self.table.item(row, COLUMNS.index(key)), site, key, ticked)
+            elif burst:
+                self._mark_burst(self.table.item(row, COLUMNS.index(key)), site, key, ticked)
         self.table.blockSignals(False)
         self.table.setSortingEnabled(sorting)
         self._update_rebuild()
