@@ -32,7 +32,9 @@ window no store covers is computed when it belongs to the stored pair and
 otherwise waits for Compute. A compute that returns after another window
 was picked is drawn over it when its store covers it, and dropped
 otherwise; one of another pair than the one shown is kept aside and drawn
-when that pair is shown again.
+when that pair is shown again. When a site's archive is built again
+(`State.archive_changed`), the stores and the windows read of that site are
+dropped, and a drawing of it is cleared until Compute.
 
 The band is drawn on its own level's grid (`band_view`): one estimate per
 base chunk at the levels whose windows fit it, one per m base chunks at a
@@ -448,6 +450,7 @@ class CrossPowerTab(QWidget):
         state.selection_changed.connect(lambda _selection: self._follow_selection())
         state.archive_lock.changed.connect(self._kick)
         state.masks_reader.ready.connect(self._masks_ready)
+        state.archive_changed.connect(self._archive_changed)
         self._band_shown()  # no survey yet: no label, both arrows off
 
     # ------------------------------------------------------------- building
@@ -738,6 +741,20 @@ class CrossPowerTab(QWidget):
         self._fill_windows()
         if self.result is not None and self._pair_of(self.result["store_key"]) != self._pair():
             self._pair_changed()  # the preset moved under a drawing (the spans read meanwhile)
+
+    def _archive_changed(self, site: str) -> None:
+        """Drop the stores and the windows read of a site whose archive was built, replaced or deleted.
+
+        A drawing of a pair with that site is cleared, and the status line
+        asks for Compute.
+        """
+        self._windows.pop(site, None)
+        if self.store_key is not None and site in self.store_key[:2]:
+            self.store, self.store_key, self.store_info = None, None, {}
+        if self.spare is not None and site in self.spare[1][:2]:
+            self.spare = None
+        if self.result is not None and site in self.result["store_key"][:2]:
+            self._pair_changed()
 
     def _remote_changed(self) -> None:
         """Follow a new remote: its overlap in the window list, then the drawing follows the new pair."""
