@@ -101,8 +101,7 @@ from PySide6.QtWidgets import (
 )
 
 from mt_workbench import stacks, survey_check, survey_file
-from mt_workbench.dclevel import OK, OPEN, VERDICT_ORDER, channel_summary, counts_text, recorded_levels
-from mt_workbench.ingest import recorded_swaps
+from mt_workbench.gui.archive_records import NO_RECORD, NO_RECORD_TIP, ArchiveRecord, read_record
 from mt_workbench.survey import OBSERVATORY, merge_table_row, read_site_table
 from mt_workbench.gui import channels_column, metadata_edit
 from mt_workbench.gui.jobs import RUNNING
@@ -110,9 +109,6 @@ from mt_workbench.gui.metadata_edit import EDITABLE, format_cell, parse_cell
 from mt_workbench.gui.theme import BAD_COLOUR, DISABLED, NOTICE_COLOUR
 
 DC_LEVEL = "dc level"
-NO_RECORD = len(VERDICT_ORDER)  # the dc level cell's sort key without a record: after ok
-NO_RECORD_TIP = ("no dc level recorded: the archive was built before the ingest recorded it; "
-                 "scripts/dc_level_check.py reads its samples, and a rebuild records it")
 COLUMNS = ["site", "instrument", "latitude", "longitude", "elevation", "declination", "declination_model",
            "declination_epoch", "dipole_length_ex", "dipole_length_ey",
            "azimuth_ex", "azimuth_ey", "swap_e", "swap_h", "timing", "remote", "channels",
@@ -320,7 +316,7 @@ def derived_rebuilds(survey, site: str, has_archive) -> str:
 
 
 def _dc_level_item(survey_name: str, site: str, path) -> SortableItem:
-    """Return the dc level cell of a site: each channel's recorded verdict and median in counts.
+    """Return the dc level cell of a site, read from its archive now (`_dc_level_cell`).
 
     Args:
         survey_name (str): The survey's name.
@@ -328,36 +324,42 @@ def _dc_level_item(survey_name: str, site: str, path) -> SortableItem:
         path (Path | None): The site's archive; None without one.
 
     Returns:
-        SortableItem: "<channel> <verdict> <median>" per channel
-        (`mt_workbench.dclevel.channel_summary`), sorting open input? first, then
-        saturated?, ok and "-"; red text with an open input, yellow with a
-        saturated channel; the tooltip lists every run and channel.
+        SortableItem: As `_dc_level_cell`.
     """
     if path is None:
-        return SortableItem("-", NO_RECORD + 1)
+        return _dc_level_cell(None)
     try:
-        levels = recorded_levels(path, survey_name, site)
+        return _dc_level_cell(read_record(path, survey_name, site))
     except (OSError, KeyError) as exc:
+        return _dc_level_cell(exc)
+
+
+def _dc_level_cell(record) -> SortableItem:
+    """Return the dc level cell of a site: each channel's recorded verdict and median in counts.
+
+    Args:
+        record (ArchiveRecord | Exception | None): What the site's archive
+            records (`mt_workbench.gui.archive_records.read_record`), the
+            error its read raised, or None for a site without an archive.
+
+    Returns:
+        SortableItem: "<channel> <verdict> <median>" per channel
+        (`mt_workbench.gui.archive_records.dc_level_cell`), sorting open
+        input? first, then saturated?, ok and "-"; red text with an open
+        input, yellow with a saturated channel; the tooltip lists every run
+        and channel. "-" with the error in its tooltip for an archive that
+        does not open, and "-" with no tooltip for a site without an archive.
+    """
+    if record is None:
+        return SortableItem("-", NO_RECORD + 1)
+    if isinstance(record, Exception):
         item = SortableItem("-", NO_RECORD)
-        item.setToolTip(f"archive unreadable: {exc}")
+        item.setToolTip(f"archive unreadable: {record}")
         return item
-    if not levels:
-        item = SortableItem("-", NO_RECORD)
-        item.setToolTip(NO_RECORD_TIP)
-        return item
-    parts = []
-    for channel in channel_summary(levels):
-        runs = (f" in {channel['n_verdict']} of {channel['n_runs']} runs"
-                if channel["verdict"] != OK and channel["n_verdict"] < channel["n_runs"] else "")
-        parts.append(f"{channel['channel']} {channel['verdict']} {counts_text(channel['median_counts'])}{runs}")
-    worst = min(VERDICT_ORDER[row["verdict"]] for rows in levels.values() for row in rows)
-    item = SortableItem(", ".join(parts), worst)
-    if worst < VERDICT_ORDER[OK]:
-        item.setForeground(QColor(BAD_COLOUR if worst == VERDICT_ORDER[OPEN] else NOTICE_COLOUR))
-    lines = [f"{run} {row['channel']}: median {counts_text(row['median_counts'])} counts, "
-             f"rail {100 * row['rail_fraction']:.2f} %, {row['verdict']}"
-             for run, rows in levels.items() for row in rows]
-    item.setToolTip("\n".join(["raw DC level recorded at ingest, per run and channel:", *lines]))
+    item = SortableItem(record.dc_text, record.dc_key)
+    if record.dc_colour is not None:
+        item.setForeground(QColor(record.dc_colour))
+    item.setToolTip(record.dc_tip)
     return item
 
 
@@ -483,7 +485,9 @@ class MetadataTab(QWidget):
         self._stopped = False  # Cancel or Reset queue ended the rebuilds of the Save
         self._saved_tip = ""  # the status label's tooltip after the Save that started them
         self._wanted = None  # (selection, remote) to select again when its site's rebuild ends
-        self._recorded: dict[str, dict | None] = {}  # site -> `recorded_swaps` of its archive, read once per fill
+        # site -> the record of its archive (`State.archive_records`) or the error its read raised, once per fill
+        self._records: dict[str, ArchiveRecord | Exception] = {}
+        self._recorded: dict[str, dict | None] = {}  # site -> the swaps its archive records, once per fill
         self._broken: set[str] = set()  # the sites whose archive file is there and does not open (`_recorded_of`)
         self._reread: set[str] = set()  # the sites whose archive was read while the window held a file open
         # where "New survey..." writes <name>/survey.yaml; the smoke test points it at a scratch folder
@@ -593,6 +597,7 @@ class MetadataTab(QWidget):
         self.table.setRowCount(0)
         self._shown.clear()
         self.marks.clear()
+        self._records.clear()
         self._recorded.clear()
         self._broken.clear()
         self._reread.clear()
@@ -658,8 +663,7 @@ class MetadataTab(QWidget):
                 elif key == "archive":
                     item = self._archive_item(name, self.state.has_archive(name))
                 elif key == DC_LEVEL:
-                    item = _dc_level_item(survey.name, name, self.state.archive_path(name)
-                                          if self.state.has_archive(name) else None)
+                    item = _dc_level_cell(self._record_of(name) if self.state.has_archive(name) else None)
                 elif key == "filters":
                     item = _yes_no(bool(cfg.filters))
                 else:  # serial, firmware, start, end: header facts, read-only
@@ -719,8 +723,24 @@ class MetadataTab(QWidget):
         self.status_label.setText(text)
         self.status_label.setToolTip(tip)
 
+    def _record_of(self, site: str) -> ArchiveRecord | Exception:
+        """Return the record of a site's archive, or the error its read raised, taken once per fill of the table.
+
+        The record comes from `State.archive_records`, which reads the file
+        only when it changed since it was last read; the dc level cell and
+        the swap marks of the row take it from here, so a fill opens each
+        archive at most once. A failed read is held for this fill alone.
+        """
+        if site not in self._records:
+            try:
+                self._records[site] = self.state.archive_records.get(
+                    self.state.archive_path(site), self.state.survey.name, site)
+            except (OSError, KeyError) as exc:  # a partial file records nothing to compare
+                self._records[site] = exc
+        return self._records[site]
+
     def _recorded_of(self, site: str) -> dict | None:
-        """Return what a site's archive records (`recorded_swaps`), read once per fill of the table.
+        """Return the swaps a site's archive records (`_record_of`), once per fill of the table.
 
         None for a site with no archive (also while a job builds it), for an
         observatory, and for an archive file that does not open or holds no
@@ -735,14 +755,15 @@ class MetadataTab(QWidget):
             recorded = None
             self._broken.discard(site)
             if self.state.has_archive(site) and self.state.survey.instrument_of(site) != OBSERVATORY:
-                try:
-                    recorded = recorded_swaps(self.state.archive_path(site), self.state.survey.name, site)
-                except (OSError, KeyError) as exc:  # a partial file records nothing to compare
+                record = self._record_of(site)
+                if isinstance(record, Exception):
                     if self.state.archive_lock.busy:
                         self._reread.add(site)
                         return None
-                    logger.info(f"{site}: the archive does not open: {exc}")
+                    logger.info(f"{site}: the archive does not open: {record}")
                     self._broken.add(site)
+                else:
+                    recorded = record.swaps
             self._recorded[site] = recorded
         return self._recorded[site]
 
@@ -1008,8 +1029,10 @@ class MetadataTab(QWidget):
         """Return the sites a Save builds again, each with the keys that need it.
 
         A swap key whose value, as the reopened survey.yaml reads it, equals
-        what the archive records (`recorded_swaps`) needs no rebuild; one
-        whose archive does not open does. The electric gain always does.
+        what the archive records (`State.archive_records`, kept from the
+        fill of the reopened table while the file is unchanged) needs no
+        rebuild; one whose archive does not open does. The electric gain
+        always does.
 
         Args:
             sites (list[str]): The edited sites with an archive and a key of `APPLIED`.
@@ -1022,7 +1045,8 @@ class MetadataTab(QWidget):
         for site in sites:
             keys = set(edits[site]) & set(APPLIED)
             try:
-                recorded = recorded_swaps(self.state.archive_path(site), self.state.survey.name, site)
+                recorded = self.state.archive_records.get(self.state.archive_path(site), self.state.survey.name,
+                                                          site).swaps
             except (OSError, KeyError):
                 recorded = None
             if recorded is not None:
@@ -1385,7 +1409,12 @@ class MetadataTab(QWidget):
         return index
 
     def _refresh_archive_cells(self, site: str) -> None:
-        """Read the archive and dc level cells of one row again; the other cells, edited or not, stay as they are."""
+        """Read the archive and dc level cells of one row again; the other cells, edited or not, stay as they are.
+
+        The record is taken from `State.archive_records` after a stat: a
+        file the job built again, replaced or deleted is read again, and an
+        unchanged one is taken as kept.
+        """
         row = next((r for r in range(self.table.rowCount()) if self.table.item(r, 0).text() == site), None)
         if row is None or self.state.survey is None:
             return
@@ -1393,10 +1422,11 @@ class MetadataTab(QWidget):
         sorting = self.table.isSortingEnabled()
         self.table.setSortingEnabled(False)  # the row stays where it is while its cells are replaced
         self.table.blockSignals(True)
-        self._recorded.pop(site, None)  # the archive as the job left it
+        self._records.pop(site, None)  # the archive as the job left it
+        self._recorded.pop(site, None)
         self.table.setItem(row, COLUMNS.index("archive"), self._archive_item(site, archived))
-        self.table.setItem(row, COLUMNS.index(DC_LEVEL), _dc_level_item(
-            self.state.survey.name, site, self.state.archive_path(site) if archived else None))
+        self.table.setItem(row, COLUMNS.index(DC_LEVEL),
+                           _dc_level_cell(self._record_of(site) if archived else None))
         burst = self.state.survey.bursts_parent(site) and site in self.state.configured_sites()
         for key in SWAPS:
             ticked = bool(getattr(self.state.survey.site(site), key))

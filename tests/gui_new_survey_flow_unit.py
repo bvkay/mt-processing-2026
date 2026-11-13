@@ -1115,9 +1115,10 @@ def test_apply_broken(app, window, check) -> None:
 
 def test_apply_waiting(app, window, check) -> None:
     """A site whose rebuild waits behind another's carries no mark that sends the student to Rebuild archive."""
-    from mt_workbench.gui.tabs import metadata as metadata_module
-    real_read = metadata_module.recorded_swaps
-    metadata_module.recorded_swaps = lambda path, survey_name, site: {"swap_e": False, "swap_h": False}
+    from mt_workbench.gui import archive_records
+    real_read = archive_records.read_record
+    archive_records.read_record = lambda path, survey_name, site: archive_records.ArchiveRecord(
+        "-", archive_records.NO_RECORD, None, archive_records.NO_RECORD_TIP, False, False)
     try:
         path = archived_survey()
         window.open_survey(path)
@@ -1134,7 +1135,8 @@ def test_apply_waiting(app, window, check) -> None:
         end_rebuild(app, state, "S01")
         end_rebuild(app, state, "S02")
     finally:
-        metadata_module.recorded_swaps = real_read
+        archive_records.read_record = real_read
+        window.state.archive_records = archive_records.ArchiveRecords()  # the records the stand-in gave
 
 
 def test_apply_cancel(app, window, check) -> None:

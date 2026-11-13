@@ -39,6 +39,10 @@ that builds it, carry on.
 * `runs_cache`: the `mt_workbench.gui.availability_model.RunsCache` of each
   archive's runs, which the Stacks tab's availability chart reads in and the
   Process tab's recipe picker judges a base recipe's members from.
+* `archive_records`: the `mt_workbench.gui.archive_records.ArchiveRecords`
+  of each archive's dc levels and swaps, which the Metadata tab's table
+  shows; kept, like `spans` and `runs_cache`, across a survey being opened
+  again, and read again for a file that changed.
 * `goto_time`: emitted by any tab to put the Time Series view on a moment.
 * `archive_changed`: emitted when a site's archive is built, replaced or
   deleted. `State` itself emits it when a scripts/ingest_site.py job of a
@@ -80,6 +84,7 @@ from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox, QSplitter, 
 
 from mt_workbench.ingest import variant_path, variant_ready
 from mt_workbench.survey import OBSERVATORY, Survey
+from mt_workbench.gui.archive_records import ArchiveRecords
 from mt_workbench.gui.availability_model import RunsCache
 from mt_workbench.gui.console import ConsoleStrip, LoguruQtSink
 from mt_workbench.gui.jobs import JobRunner, ingested_site
@@ -135,6 +140,7 @@ class State(QObject):
         self.masks_reader = MasksReader(self, self)
         self.spans = SpanCache()  # archive spans for every window bar, kept across survey reloads
         self.runs_cache = RunsCache()  # archive runs for the Stacks chart and the recipe picker, kept likewise
+        self.archive_records = ArchiveRecords()  # the dc levels and swaps the Metadata table shows, kept likewise
         # a site whose archive a job is building has none until the job ends
         self.runner.job_started.connect(self._job_started)
         self.archive_changed.connect(self._forget_archive)
