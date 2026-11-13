@@ -573,6 +573,7 @@ class MetadataTab(QWidget):
         self.state.site_changed.connect(self.select_site)
         self.state.runner.job_finished.connect(self._job_finished)
         self.state.runner.queue_changed.connect(self._update_rebuild)  # a job started or ended
+        self.state.archive_lock.changed.connect(self._lock_changed)  # a read a Save's rebuild waits for ended
         self._set_enabled(False)
 
     # ------------------------------------------------------------ filling
@@ -873,6 +874,8 @@ class MetadataTab(QWidget):
         self._apply, self._apply_yaml, self._applied = list(jobs), self.state.survey_yaml, []
         self._stale, self._stopped = ([], []), False
         self._saved_tip = "\n".join(lines)
+        site, keys = jobs[0]
+        self._status(f"Saved. {site}: applying the {self._what(keys)} to its data ...", tip=self._saved_tip)
         self._advance()
         self._reselect(selection, remote)
         return True
@@ -952,10 +955,12 @@ class MetadataTab(QWidget):
     def _advance(self) -> None:
         """Start the next rebuild of a Save when none of them runs and the runner is free.
 
-        Called after a Save and after every job that ends: a job of the
-        Process tab's queue that runs meanwhile is waited for, and a survey
-        opened in between drops the sites still waiting (their marks show
-        on the swap boxes when the survey is opened again).
+        Called after a Save, after every job that ends and when the archive
+        lock is released: a job of the Process tab's queue that runs
+        meanwhile is waited for, and so is a read of an archive in flight
+        (`State.archive_lock`), which would hold the file the job deletes; a
+        survey opened in between drops the sites still waiting (their marks
+        show on the swap boxes when the survey is opened again).
         """
         if self._applying is not None or not self._apply:
             return
@@ -964,8 +969,8 @@ class MetadataTab(QWidget):
                         f"{', '.join(site for site, _keys in self._apply)}")
             self._apply = []
             return
-        if self.state.runner.running:
-            return  # the next job_finished calls this again
+        if self.state.runner.running or self.state.archive_lock.busy:
+            return  # the next job_finished, or the lock's release, calls this again
         site, keys = self._applying = self._apply.pop(0)
         self.state.runner.run_now(f"{REBUILD} {site}", self.rebuild_command(site), station=site)
         self._refresh_archive_cells(site)  # no archive and no mark while its job runs (`State.has_archive`)
@@ -976,6 +981,11 @@ class MetadataTab(QWidget):
         self._status(f"{'Saved. ' if not self._applied else before}{site}: applying the {self._what(keys)} to its "
                      f"data ...", tip=self._saved_tip)
         self._update_rebuild()
+
+    def _lock_changed(self) -> None:
+        """Start a Save's next rebuild once the archive lock is free, after the slot that released it returns."""
+        if self._apply and self._applying is None:
+            QTimer.singleShot(0, self._advance)
 
     def _stale_note(self, site: str) -> tuple[list[str], list[str]]:
         """Return the derived sites and time stacks a rebuild of `site` leaves with the old samples, and their commands."""

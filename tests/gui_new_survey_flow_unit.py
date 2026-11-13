@@ -115,7 +115,10 @@ This test fails if:
   Save of S01 and S02 that both end well, the last line does not name
   S01's derived site S01L and its time stack STK_A, or its tooltip lacks
   their commands; a failed rebuild that left no archive does not send the
-  student to Build MTH5 on the Time Series tab; Cancel or Reset queue
+  student to Build MTH5 on the Time Series tab; a Save while a read of an
+  archive holds `State.archive_lock` starts its rebuild before the read
+  ends, and a Save made while that rebuild waits (no job running) is not
+  refused; Cancel or Reset queue
   during S01's rebuild (two sites saved) is followed by a rebuild of S02,
   or the line does not say that both are stopped and not in their data;
   another survey opened during S01's rebuild has S02 built after it;
@@ -988,6 +991,39 @@ def test_apply_report(app, window, check) -> None:
                     "gone: select it on the Time Series tab and press Build MTH5.", repr(status))
 
 
+def test_apply_lock(app, window, check) -> None:
+    """A read of an archive in flight holds a Save's rebuild back, and a Save made meanwhile is refused."""
+    path = archived_survey()
+    window.open_survey(path)
+    pump(app)
+    tab, state = window.metadata_tab, window.state
+    lock, reader = state.archive_lock, object()  # a window read in flight, as the segment store holds the lock
+    lock.acquire(reader)
+    try:
+        find(tab.table, "S01", "swap_e").setCheckState(Qt.Checked)
+        saved = tab.save()
+        pump(app, 0.3)
+        status = tab.status_label.text()
+        check("a Save of S01's swap while a read of an archive holds the lock starts no rebuild yet and says it applies",
+              saved is True and INGESTS == [] and status == "Saved. S01: applying the swap to its data ...",
+              f"save() {saved}, queued {[argv[3] for argv in INGESTS]}, {status!r}")
+        before = path.read_bytes()
+        find(tab.table, "S02", "swap_e").setCheckState(Qt.Checked)
+        saved = tab.save()
+        pump(app, 0.2)
+        status = tab.status_label.text()
+        check("a Save of S02's swap while S01's rebuild waits, no job running, is refused and the file is as it was",
+              saved is False and path.read_bytes() == before and INGESTS == []
+              and status.startswith("S02: not saved while "), f"save() {saved}, {status!r}")
+    finally:
+        lock.release(reader)
+    pump(app, 0.3)
+    check("when the read ends, S01's rebuild starts", [argv[3] for argv in INGESTS] == ["S01"],
+          f"sites queued {[argv[3] for argv in INGESTS]}")
+    end_rebuild(app, state, "S01")
+    find(tab.table, "S02", "swap_e").setCheckState(Qt.Unchecked)
+
+
 def test_apply_cancel(app, window, check) -> None:
     """Cancel and Reset queue during a Save's first rebuild end the Save's rebuilds; another survey drops them too."""
     path = archived_survey()
@@ -1615,7 +1651,7 @@ def main() -> int:
         BOXES.clear()
 
     for part in (test_form, test_add_sites, test_check, test_save_held, test_swaps, test_gain, test_swap_rows,
-                 test_rebuild, test_apply_chain, test_apply_report, test_apply_cancel,
+                 test_rebuild, test_apply_chain, test_apply_report, test_apply_lock, test_apply_cancel,
                  test_apply_refused, test_apply_real, test_site_column):
         print(f"{part.__name__}:")
         BOXES.clear()
