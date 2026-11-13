@@ -141,7 +141,8 @@ This test fails if:
   survey.yaml and not in the data; unticking it and saving starts a job;
   with S01 shown in the Time Series tab, then ticked and saved, the
   window reads S01 as having an archive while the job runs, or the Time
-  Series tab's load of its window does not say that it is being built; the
+  Series tab's load of its window, or the tree row of S01, does not say
+  that it is being built; the
   job does not end with exit 0, the archive's ex samples are not its former
   ey samples (and the reverse), its run comment does not record the swap,
   the box is still marked, the status line is not "S01: swap applied.
@@ -1320,6 +1321,8 @@ def test_apply_real(app, window, check) -> None:
         pump(app, 0.5)
         # while the job writes the archive the window reads it as absent, and the tab's load says why
         during = (state.runner.running, state.has_archive("S01"), window.timeseries_tab.hint_label.text())
+        row = tree.site_items()[[item.text(0) for item in tree.site_items()].index("S01")]
+        row_during = [row.child(i).text(0) for i in range(row.childCount())]
         finished = wait_for(app, lambda: not state.runner.running and not getattr(tab, "applying", lambda: False)(),
                             300)
         pump(app, 0.5)
@@ -1333,8 +1336,10 @@ def test_apply_real(app, window, check) -> None:
     check("while the job runs S01 has no archive for the window, and the Time Series tab's load of its window says "
           "it is being built",
           during[0] is True and during[1] is False
-          and during[2] == "could not load the window: S01: its archive is being built, wait for the job to end",
+          and during[2] == "could not load the window: S01: being built, wait for the job to end",
           f"running {during[0]}, has_archive {during[1]}, hint {during[2]!r}")
+    check("while the job runs the Time Series tree row of S01 says it is being built",
+          row_during == ["S01: being built, wait for the job to end"], str(row_during))
     check("the job ends with exit 0", finished and job is not None and job.exit_code == 0,
           f"finished {finished}, exit {job.exit_code if job else None}, "
           f"{' | '.join((job.output if job else [])[-3:])}")

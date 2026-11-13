@@ -203,7 +203,7 @@ class SegmentStore(QObject):
         if not self.state.has_archive(params.station):  # a job is writing it, or it is gone
             self._running = None
             building = self.state.runner.ingesting() == params.station
-            self.qc_failed.emit(f"{params.station}: its archive is being built, wait for the job to end" if building
+            self.qc_failed.emit(f"{params.station}: being built, wait for the job to end" if building
                                 else f"{params.station} has no archive")
             return
         lock = self.state.archive_lock

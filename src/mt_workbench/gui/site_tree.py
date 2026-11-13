@@ -33,6 +33,7 @@ from mt_workbench.gui.windows import window_label, window_list
 SITE_ROLE = Qt.UserRole  # a site row's station name
 WINDOW_ROLE = Qt.UserRole + 1  # a window row's (start, end)
 NO_ARCHIVE = "no MTH5 yet - select the site and press Build MTH5"
+BUILDING = "{site}: being built, wait for the job to end"  # the row of a site whose archive a job builds
 READING = "reading the archive..."
 GREY = QBrush(QColor("#909090"))
 
@@ -87,7 +88,7 @@ class SiteTree(QTreeWidget):
             self._show_archive(site)
 
     def _show_archive(self, site: str) -> None:
-        """Show whether `site` has an archive: expandable, or grey with the Build MTH5 hint."""
+        """Show whether `site` has an archive: expandable, or grey with the Build MTH5 hint, or that a job builds it."""
         item, has = self._items[site], self.state.has_archive(site)
         self._archived[site] = has
         item.takeChildren()
@@ -99,7 +100,8 @@ class SiteTree(QTreeWidget):
         else:
             item.setToolTip(0, "")
             item.setForeground(0, GREY)
-            child = QTreeWidgetItem(item, [NO_ARCHIVE])
+            building = self.state.runner.ingesting() == site  # Build MTH5, Rebuild archive or a Save's rebuild
+            child = QTreeWidgetItem(item, [BUILDING.format(site=site) if building else NO_ARCHIVE])
             child.setFlags(Qt.NoItemFlags)
 
     def refresh_site(self, site: str, expand: bool = False) -> None:
