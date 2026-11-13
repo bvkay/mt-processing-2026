@@ -212,9 +212,11 @@ This test fails if:
   the same file; after a rebuild of S01 that wrote a new file its row
   does not show the new dc level and swap_h mark, or the file was opened
   other than once; an archive file that does not open is not marked, or
-  is not opened exactly once at each of two fills; a file read while a
-  window read holds it open is marked, or is not opened exactly once when
-  the lock is released;
+  is not opened exactly once at each of two fills, or its dc level cell
+  does not read "-" with "archive unreadable: " in its tooltip; a Save
+  that unticks a swap of that site does not build it again; a file read
+  while a window read holds it open is marked, or is not opened exactly
+  once when the lock is released;
 - drawn on screen, S02's marked Ex and Ey box is not in the notice colour
   at a point right of its tick box with its row not selected, selected,
   or selected with the focus elsewhere, or is in it inside its tick box
@@ -1856,6 +1858,19 @@ def test_kept_records(app, window, check) -> None:
         check("an archive that does not open is marked, and read again, once, at each fill",
               broken.get("S02") == 1 and again.get("S02") == 1 and ("S02", "archive") in tab.marks,
               f"openings at the first fill {broken}, at the next {again}, marks {sorted(tab.marks)}")
+        cell = find(tab.table, "S02", "dc level")
+        check("the dc level cell of an archive that does not open reads - and says in its tooltip it is unreadable",
+              cell.text() == "-" and cell.toolTip().startswith("archive unreadable: "),
+              f"text {cell.text()!r}, tooltip {cell.toolTip()!r}")
+        # a Save that unticks S02's swap_e while its archive does not open: what the file records is not known
+        find(tab.table, "S02", "swap_e").setCheckState(Qt.Unchecked)
+        saved = tab.save()
+        pump(app, 0.3)
+        queued = [argv[3] for argv in INGESTS]
+        check("a Save that unticks a swap of S02, whose archive does not open, builds S02 again",
+              saved is True and queued == ["S02"], f"save() {saved}, queued {queued}, boxes {BOXES}")
+        end_rebuild(app, state, "S02")
+        INGESTS.clear()
         # a read while a window read holds the file: neither kept nor marked, and read once at the lock's release
         write_archive(mth5 / "S02.h5", "S02", KEPT_COMMENTS["S02"])
         import h5py
