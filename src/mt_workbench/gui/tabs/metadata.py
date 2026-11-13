@@ -472,6 +472,8 @@ class MetadataTab(QWidget):
         self._applying: tuple[str, set] | None = None
         self._apply_yaml: Path | None = None
         self._applied: list[tuple[str, set, bool]] = []
+        # the derived sites and time stacks the finished rebuilds left with the old samples, and their commands
+        self._stale: tuple[list[str], list[str]] = ([], [])
         self._saved_tip = ""  # the status label's tooltip after the Save that started them
         self._wanted = None  # (selection, remote) to select again when its site's rebuild ends
         self._recorded: dict[str, dict | None] = {}  # site -> `recorded_swaps` of its archive, read once per fill
@@ -868,6 +870,7 @@ class MetadataTab(QWidget):
                          tip="\n".join(lines))
             return True
         self._apply, self._apply_yaml, self._applied = list(jobs), self.state.survey_yaml, []
+        self._stale = ([], [])
         self._saved_tip = "\n".join(lines)
         self._advance()
         self._reselect(selection, remote)
@@ -973,22 +976,19 @@ class MetadataTab(QWidget):
                      f"data ...", tip=self._saved_tip)
         self._update_rebuild()
 
-    def _stale_note(self, site: str) -> tuple[str, list[str]]:
-        """Return the words naming the derived sites and time stacks left with the old samples, and their commands."""
+    def _stale_note(self, site: str) -> tuple[list[str], list[str]]:
+        """Return the derived sites and time stacks a rebuild of `site` leaves with the old samples, and their commands."""
         survey, has = self.state.survey, self.state.has_archive
         derived = derived_sites(survey, site, has)
         stacked = member_stacks(survey, site, has)
         names = [name for name, _command in derived] + stacked
-        if not names:
-            return "", []
-        listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
         commands = [f"{name}: {command}" if command else f"{name}: derived from {site}" for name, command in derived]
         commands += [f"{name}: python scripts/build_stack.py survey.yaml --recipe {name} --overwrite"
                      for name in stacked]
-        return f" {listed} still {'holds' if len(names) == 1 else 'hold'} the old data.", commands
+        return names, commands
 
     def _apply_finished(self, site: str, ok: bool) -> None:
-        """Report one rebuild of a Save, then start the next one."""
+        """Record one rebuild of a Save, then start the next one, or report them all when it was the last."""
         _site, keys = self._applying
         self._applying = None
         self._applied.append((site, keys, ok))
@@ -997,29 +997,61 @@ class MetadataTab(QWidget):
             self._wanted = wanted  # its site's rebuild is still to come
         elif wanted is not None and self.state.selection is None:
             self._reselect(*wanted)
-        what = self._what(keys)
         if ok:
-            note, commands = self._stale_note(site)
+            names, commands = self._stale_note(site)
             for line in commands:
                 logger.info(f"{site} rebuilt, built again from it: {line}")
-            text = f"{site}: {what} applied. Process the site again for new results.{note}"
-            tip = "\n".join(["built again after it:", *commands]) if commands else ""
+            self._stale[0].extend(names)
+            self._stale[1].extend(commands)
         else:
-            logger.info(f"{site}: the {what} is saved in survey.yaml and not in the data")
-            text = (f"{site}: the change is saved but not in its data, and the console strip says why. Select the "
-                    f"site and press Rebuild archive to try again.")
-            tip = ""
+            logger.info(f"{site}: the {self._what(keys)} is saved in survey.yaml and not in the data")
         if self._apply:
             QTimer.singleShot(0, self._advance)  # after the runner has started any job of its own queue
             return
-        failed = [s for s, _keys, good in self._applied if not good]
-        if len(self._applied) > 1:
-            done = [s for s, _keys, good in self._applied if good]
-            text = (f"{', '.join(failed)}: the change is saved but not in the data, and the console strip says why. "
-                    f"Select each site and press Rebuild archive to try again." if failed
-                    else f"{', '.join(done)}: changes applied. Process the sites again for new results.")
+        text, failed = self._end_line()
+        tip = "\n".join(["to build again from the new data:", *self._stale[1]]) if self._stale[1] else ""
         self._status(text, BAD_COLOUR if failed else None, tip)
         self._update_rebuild()
+
+    def _end_line(self) -> tuple[str, bool]:
+        """Return the status line after the last rebuild of a Save, and whether a site's rebuild failed.
+
+        The sites whose rebuild ended well are named first, then those that
+        failed with what to do next: Rebuild archive while the site has an
+        archive, Build MTH5 on the Time Series tab when the job left none.
+        The derived sites and time stacks still holding the old samples are
+        named last; their commands are in the label's tooltip.
+        """
+        done = [(s, keys) for s, keys, good in self._applied if good]
+        failed = [s for s, _keys, good in self._applied if not good]
+        words = []
+        if done and not failed:
+            sites = ", ".join(s for s, _keys in done)
+            words.append(f"{sites}: {self._what(done[0][1]) if len(done) == 1 else 'changes'} applied. Process "
+                         f"{'the site' if len(done) == 1 else 'the sites'} again for new results.")
+        elif done:
+            words.append(f"{', '.join(s for s, _keys in done)}: applied.")
+        if failed:
+            words.append(f"{', '.join(failed)}: the change is saved but not in {'its' if len(failed) == 1 else 'their'}"
+                         f" data, and the console strip says why.")
+            words.append(self._try_again(failed))
+        names = self._stale[0]
+        if names:
+            listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+            words.append(f"{listed} still {'holds' if len(names) == 1 else 'hold'} the old data.")
+        return " ".join(words), bool(failed)
+
+    def _try_again(self, sites: list[str]) -> str:
+        """Return what to press for sites whose change is not in the data: Rebuild archive, or Build MTH5 without an archive."""
+        kept = [s for s in sites if self.state.has_archive(s)]
+        gone = [s for s in sites if s not in kept]
+        if not gone:
+            return f"Select {'the site' if len(kept) == 1 else 'each site'} and press Rebuild archive to try again."
+        if not kept:
+            return (f"{'Its' if len(gone) == 1 else 'Their'} data are gone: select {'it' if len(gone) == 1 else 'each'}"
+                    f" on the Time Series tab and press Build MTH5.")
+        return (f"{', '.join(kept)}: press Rebuild archive to try again. {', '.join(gone)}: the data are gone, press "
+                f"Build MTH5 on the Time Series tab.")
 
     def _choose_site_table(self) -> None:
         """Ask for a site table file and import it."""

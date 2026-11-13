@@ -110,8 +110,12 @@ This test fails if:
   before the first ends, or does not start when the first fails; a job of
   the Process tab's queue running when the first ends makes the second
   start before it ends, or changes whether the runner drains its queue; or
-  the last status line does not name the failed S01 in red with Rebuild
-  archive as the way to try again;
+  the last status line does not say that S02 was applied and name the
+  failed S01 in red with Rebuild archive as the way to try again; after a
+  Save of S01 and S02 that both end well, the last line does not name
+  S01's derived site S01L and its time stack STK_A, or its tooltip lacks
+  their commands; a failed rebuild that left no archive does not send the
+  student to Build MTH5 on the Time Series tab;
 - a Save with a swap pending at an archived site while a job runs, or with
   the site's raw data folder not found, writes the file, starts a job, or
   drops the edit from the table, or its red line does not say what to do;
@@ -937,11 +941,48 @@ def test_apply_chain(app, window, check) -> None:
           status == "S01: not applied. S02: applying the swap to its data ...", repr(status))
     end_rebuild(app, state, "S02")
     status, colour = tab.status_label.text(), tab.status_label.styleSheet()
-    check("the last status line names the failed S01 in red and says to press Rebuild archive",
-          status == "S01: the change is saved but not in the data, and the console strip says why. Select each site "
-                    "and press Rebuild archive to try again." and BAD_COLOUR in colour,
+    check("the last status line says S02 was applied and names the failed S01 in red with Rebuild archive",
+          status == "S02: applied. S01: the change is saved but not in its data, and the console strip says why. "
+                    "Select the site and press Rebuild archive to try again." and BAD_COLOUR in colour,
           f"{status!r}, style {colour!r}")
     check("no further job starts", [argv[3] for argv in INGESTS] == ["S01", "S02"], str(INGESTS))
+
+
+def test_apply_report(app, window, check) -> None:
+    """The last line of a Save of two sites: every site's derived sites and stacks, and Build MTH5 for a lost archive."""
+    path = archived_survey(("S01", "S02", "S01L", "STK_A"))
+    path.write_bytes(path.read_bytes() + b"  S01L:\n    derived_from: S01\n    sample_rate: 1.0\n")
+    (path.parent / "stacks.yaml").write_text(
+        "STK_A:\n  field: H\n  use: remote\n  method: time_mean\n  sample_rate: 1000.0\n  members: [S01, S03]\n"
+        "  start: 2021-06-24 05:00\n  end: 2021-06-24 06:00\n", encoding="utf-8")
+    window.open_survey(path)
+    pump(app)
+    tab, state = window.metadata_tab, window.state
+    for site in ("S01", "S02"):
+        find(tab.table, site, "swap_e").setCheckState(Qt.Checked)
+    tab.save()
+    pump(app, 0.3)
+    end_rebuild(app, state, "S01")
+    end_rebuild(app, state, "S02")
+    status, tip = tab.status_label.text(), tab.status_label.toolTip()
+    check("after a Save of S01 and S02 the last line names S01L and STK_A, the data S01 left old, and the tooltip "
+          "their commands",
+          status == "S01, S02: changes applied. Process the sites again for new results. S01L and STK_A still hold "
+                    "the old data."
+          and "S01L: python scripts/decimate_site.py survey.yaml S01 --rate 1" in tip
+          and "STK_A: python scripts/build_stack.py survey.yaml --recipe STK_A --overwrite" in tip,
+          f"{status!r}, tooltip {tip!r}")
+    (path.parent / "stacks.yaml").unlink()
+    # a failed job that left no archive: Rebuild archive is off, so the line sends the student to Build MTH5
+    find(tab.table, "S02", "swap_h").setCheckState(Qt.Checked)
+    tab.save()
+    pump(app, 0.3)
+    (path.parent / "work" / "mth5" / "S02.h5").unlink()
+    end_rebuild(app, state, "S02", ok=False)
+    status = tab.status_label.text()
+    check("a failed rebuild that left S02 no archive says to press Build MTH5 on the Time Series tab",
+          status == "S02: the change is saved but not in its data, and the console strip says why. Its data are "
+                    "gone: select it on the Time Series tab and press Build MTH5.", repr(status))
 
 
 def test_apply_refused(app, window, check) -> None:
@@ -1519,7 +1560,7 @@ def main() -> int:
         BOXES.clear()
 
     for part in (test_form, test_add_sites, test_check, test_save_held, test_swaps, test_gain, test_swap_rows,
-                 test_rebuild, test_apply_chain, test_apply_refused, test_apply_real, test_site_column):
+                 test_rebuild, test_apply_chain, test_apply_report, test_apply_refused, test_apply_real, test_site_column):
         print(f"{part.__name__}:")
         BOXES.clear()
         ANSWERS.clear()
