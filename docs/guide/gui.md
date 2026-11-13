@@ -56,9 +56,13 @@ column is red for an open input and yellow for a saturated channel.
   site's data again by itself, and the status line says when it is done.
   Then process the site again. The same goes for a new electric gain. A
   box marked yellow is ticked in the file and not in the data, or the
-  reverse; select the site and press Rebuild archive. Save waits while
-  another job runs, and needs the site's raw data folder (connect the
-  drive).
+  reverse; select the site and press Rebuild archive. An archive cell
+  marked yellow holds a file that does not open, as a job stopped while
+  writing leaves it: press Rebuild archive too. While another job runs,
+  such a Save is refused and the status line names the job: press Save
+  again when it ends. Save also needs the site's raw data folder (connect
+  the drive). Cancel in the queue stops the Save's rebuilds; the sites not
+  built keep their marks.
 - **Rebuild archive** builds the selected site's archive again from its raw
   data, after a question (`ingest_site.py <survey.yaml> SITE --force`, the
   job a Save of a tick or a gain starts by itself); a
