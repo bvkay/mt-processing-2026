@@ -485,6 +485,7 @@ class MetadataTab(QWidget):
         self._wanted = None  # (selection, remote) to select again when its site's rebuild ends
         self._recorded: dict[str, dict | None] = {}  # site -> `recorded_swaps` of its archive, read once per fill
         self._broken: set[str] = set()  # the sites whose archive file is there and does not open (`_recorded_of`)
+        self._reread: set[str] = set()  # the sites whose archive was read while the window held a file open
         # where "New survey..." writes <name>/survey.yaml; the smoke test points it at a scratch folder
         self.surveys_dir = state.repo_root / "surveys"
 
@@ -594,6 +595,7 @@ class MetadataTab(QWidget):
         self.marks.clear()
         self._recorded.clear()
         self._broken.clear()
+        self._reread.clear()
         self.status_label.clear()
         self.status_label.setToolTip("")
         self._clear_check()
@@ -723,7 +725,11 @@ class MetadataTab(QWidget):
         None for a site with no archive (also while a job builds it), for an
         observatory, and for an archive file that does not open or holds no
         station of the site, as a job stopped while it wrote the file
-        leaves it; such a site is listed in `_broken`.
+        leaves it; such a site is listed in `_broken`. An archive that does
+        not open while the window holds a file open (`State.archive_lock`)
+        may be held by that read, with other HDF5 lock settings: it is read
+        again when the lock is released (`_lock_changed`), and meanwhile
+        counts as neither read nor broken.
         """
         if site not in self._recorded:
             recorded = None
@@ -731,7 +737,11 @@ class MetadataTab(QWidget):
             if self.state.has_archive(site) and self.state.survey.instrument_of(site) != OBSERVATORY:
                 try:
                     recorded = recorded_swaps(self.state.archive_path(site), self.state.survey.name, site)
-                except (OSError, KeyError):  # a partial file records nothing to compare
+                except (OSError, KeyError) as exc:  # a partial file records nothing to compare
+                    if self.state.archive_lock.busy:
+                        self._reread.add(site)
+                        return None
+                    logger.info(f"{site}: the archive does not open: {exc}")
                     self._broken.add(site)
             self._recorded[site] = recorded
         return self._recorded[site]
@@ -1061,6 +1071,16 @@ class MetadataTab(QWidget):
         """Start a Save's next rebuild once the archive lock is free, after the slot that released it returns."""
         if self._apply and self._applying is None:
             QTimer.singleShot(0, self._advance)
+        if self._reread and not self.state.archive_lock.busy:
+            QTimer.singleShot(0, self._read_again)
+
+    def _read_again(self) -> None:
+        """Read again the archive and swap marks of the rows whose archive was read while a file was held open."""
+        if self.state.archive_lock.busy:
+            return  # the next release calls `_lock_changed` again
+        sites, self._reread = self._reread, set()
+        for site in sites:
+            self._refresh_archive_cells(site)
 
     def _stale_note(self, site: str) -> tuple[list[str], list[str]]:
         """Return the derived and burst sites and the time stacks a rebuild of `site` leaves old, and their commands.

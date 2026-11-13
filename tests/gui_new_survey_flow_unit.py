@@ -124,7 +124,8 @@ This test fails if:
   exchange is not marked once S01 is ticked and saved, or S01H and its
   ingest_site.py --force command are not named after S01's rebuild; an
   archive file that does not open leaves its archive cell unmarked, or the
-  mark stays once the file opens; a site whose rebuild waits behind
+  mark stays once the file opens, or a file held open by a window read
+  at the time is marked; a site whose rebuild waits behind
   another's carries the mark that sends the student to Rebuild archive;
   Cancel or Reset queue
   during S01's rebuild (two sites saved) is followed by a rebuild of S02,
@@ -1089,6 +1090,21 @@ def test_apply_broken(app, window, check) -> None:
     cell = find(tab.table, "S02", "archive")
     check("once S02's archive opens, its archive cell is no longer marked",
           ("S02", "archive") not in tab.marks and cell.toolTip() == "", f"marks {tab.marks}")
+    # a window read holds the file open with the HDF5 lock on: the table's read fails then, and is made again later
+    lock, reader = window.state.archive_lock, object()
+    held = h5py.File(archive, "r")
+    lock.acquire(reader)
+    try:
+        tab._refresh_archive_cells("S02")
+        during = dict(tab.marks)
+    finally:
+        held.close()
+        lock.release(reader)
+    pump(app, 0.3)
+    check("an archive read while a window read holds it open is not marked incomplete, and is read when the lock "
+          "is released", ("S02", "archive") not in during and ("S02", "archive") not in tab.marks
+          and tab._recorded.get("S02") == {"swap_e": False, "swap_h": False},
+          f"marks during {during}, after {tab.marks}, read {tab._recorded.get('S02')}")
 
 
 def test_apply_waiting(app, window, check) -> None:
