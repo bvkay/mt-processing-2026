@@ -23,7 +23,8 @@ with:
   observatory row, which takes no swap of its own (`_swap_elsewhere`); a box
   whose state differs from what the site's archive records
   (`mt_workbench.ingest.recorded_swaps`) is marked in the notice colour, with
-  a tooltip that says to press Rebuild archive;
+  a tooltip that says to press Rebuild archive; the mark stays in that
+  colour while its row is selected (`MarkDelegate`);
 * the site's usual remote-reference partner (`remote:`), which the Process,
   Spectra and Coherence tabs preselect;
 * its channels (`channels_column`);
@@ -45,6 +46,12 @@ with:
   reads its samples);
 * whether the site has a declared noise filter list (`<survey>/filters.yaml`,
   merged into `Survey.site()` and edited on the Filter Data tab).
+
+The dc level cell and the swap marks of a row come from one reading of the
+site's archive (`mt_workbench.gui.archive_records.read_record`), kept in
+`State.archive_records` under the file's path, modification time and size:
+a fill of the table, the reopening of a Save and the refresh of a row after
+a job open only the archives that changed since they were read.
 
 The `metadata_edit.EDITABLE` columns are edited in place, by double-click or
 with "Import site table..." from a CSV or XLSX (`mt_workbench.survey.merge_table_row`:
@@ -102,7 +109,7 @@ from PySide6.QtWidgets import (
 )
 
 from mt_workbench import stacks, survey_check, survey_file
-from mt_workbench.gui.archive_records import NO_RECORD, NO_RECORD_TIP, ArchiveRecord, read_record
+from mt_workbench.gui.archive_records import NO_RECORD, NO_RECORD_TIP, ArchiveRecord, read_record  # noqa: F401
 from mt_workbench.survey import OBSERVATORY, merge_table_row, read_site_table
 from mt_workbench.gui import channels_column, metadata_edit
 from mt_workbench.gui.jobs import RUNNING
@@ -834,12 +841,14 @@ class MetadataTab(QWidget):
     def _mark_swap(self, item, site: str, key: str, ticked: bool, tips: dict | None = None, plain: str = "") -> None:
         """Mark a tick box whose state, as survey.yaml reads it, differs from what the site's archive records.
 
-        The archive is read once per fill of the table (`_recorded_of`); a
-        site without an archive, or whose archive does not open (its archive
-        cell is marked instead, `_archive_item`), gets no mark, and neither
-        does a site whose rebuild after a Save is still to come
-        (`_waiting`), since Rebuild archive is off until those rebuilds end. A marked cell takes the notice colour as its background and a
-        tooltip from `SWAP_MARK_TIPS`, listed in `marks`; an unmarked one
+        What the archive records is taken once per fill of the table
+        (`_recorded_of`); a site without an archive, or whose archive does
+        not open (its archive cell is marked instead, `_archive_item`),
+        gets no mark, and neither does a site whose rebuild after a Save is
+        still to come (`_waiting`), since Rebuild archive is off until those
+        rebuilds end. A marked cell takes the notice colour as its
+        background and a tooltip from `SWAP_MARK_TIPS`, listed in `marks`
+        (`MarkDelegate` keeps the colour on a selected row); an unmarked one
         loses both.
 
         Args:
