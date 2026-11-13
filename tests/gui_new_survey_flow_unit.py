@@ -156,7 +156,13 @@ This test fails if:
   or does not keep the archive it was to replace;
   `recorded_swaps` does not read the swap_e piece of a Phoenix run, the
   swap_h piece of a burst run, or reads a swap in a comment that only
-  mentions one;
+  mentions one (a piece that holds "swap_h:" after its start);
+- with no survey reopened in between, the window keeps the segment it
+  holds of S01 after a Rebuild archive job of S01 that ended well, or
+  after one that failed, or holds it once such a job starts; or a new
+  archive of S01 leaves the Cross-powers tab's windows and store of S01;
+- a job of the Run queue that the runner starts when a Save's first
+  rebuild ends does not run before the Save's second rebuild;
 - with S02L, S02D and S02SL derived from S02 and holding archives (and
   S02X derived from it with none), the question of Rebuild archive does not
   name S02L with scripts/decimate_site.py at its rate, S02D with
@@ -1166,6 +1172,7 @@ def test_apply_cancel(app, window, check) -> None:
         if runner.running:
             runner.cancel()
     # another survey opened during S01's rebuild: S02 is not built in it, and the first survey's S02 waits for nothing
+    runner._cancelled = False  # as the start of a real job clears it; a recorded job starts none
     path = archived_survey()
     window.open_survey(path)
     pump(app)
@@ -1436,7 +1443,7 @@ def test_apply_real(app, window, check) -> None:
     pieces = root / "pieces.h5"
     comments = {"sr150_0001": f"phoenix: receiver 1; {PHOENIX_SWAP_E_NOTE}; dc level (median V, rail %): ex 0",
                 "sr24000_0002": "bursts: 2 s every 30 s; swap_h: hx and hy exchanged, each with the filter chain",
-                "sr150_0003": "flip_h: hy negated, after swap_h"}
+                "sr150_0003": "flip_h: hy negated, after swap_h: hx and hy exchanged"}
     with h5py.File(pieces, "w") as f5:
         station = f5.create_group("Experiment/Surveys/real/Stations/P01")
         for run, comment in comments.items():
@@ -1447,6 +1454,102 @@ def test_apply_real(app, window, check) -> None:
         if recorded_swaps else None
     check("recorded_swaps reads a Phoenix swap_e piece and a burst swap_h piece, and no swap in a mere mention",
           got == ({"swap_e": True, "swap_h": True}, {"swap_e": False, "swap_h": False}), str(got))
+
+
+def test_apply_drops(app, window, check) -> None:
+    """What the window holds of a site is dropped when a job builds it, with no survey reopened in between."""
+    from mt_workbench.gui.jobs import Job
+    path = SCRATCH / "real" / "survey.yaml"
+    if not (SCRATCH / "real" / "work" / "mth5" / "S01.h5").is_file():
+        check("the archive of test_apply_real is there for this part", False, "no S01.h5")
+        return
+    window.open_survey(path)
+    pump(app)
+    state, runner, store = window.state, window.state.runner, window.state.segment_store
+    tree = window.timeseries_tab.tree
+    tree.refresh_site("S01", expand=True)
+    wait_for(app, lambda: bool(tree.window_items("S01")), 30)
+    items = tree.window_items("S01")
+    if not items:
+        check("the Time Series tree lists a window of S01", False, "no window read")
+        return
+    state.set_selection("S01", *items[0].data(0, WINDOW_ROLE))
+
+    def loaded(old=None):
+        wait_for(app, lambda: store.segment is not None and store.segment is not old and not store.busy, 60)
+        return store.segment
+
+    def ended(label: str, argv: list, ok: bool) -> None:
+        job = Job(label=label, argv=argv)
+        job.status = "done" if ok else "failed"
+        runner.jobs.append(job)
+        runner.job_finished.emit(len(runner.jobs) - 1, ok)
+        pump(app, 0.2)
+
+    ingest = [sys.executable, str(REPO / "scripts" / "ingest_site.py"), str(path), "S01", "--force"]
+    held = loaded()
+    ended("rebuild MTH5 S01", ingest, True)  # the Rebuild archive button's job, ended well
+    after = loaded(held)
+    check("after a Rebuild archive job of S01 that ended well, the window loads S01's window again",
+          held is not None and after is not None and after is not held, f"held {held is not None}, new {after is not held}")
+    # a job of S01 starts: the window drops the segment at once, and S01 reads as having no archive
+    job = Job(label="rebuild MTH5 S01", argv=ingest)
+    job.status = "running"
+    runner.jobs.append(job)
+    runner._current, runner._process = len(runner.jobs) - 1, object()
+    try:
+        runner.job_started.emit(runner._current)
+        pump(app, 0.2)
+        during = (store.segment, state.has_archive("S01"))
+    finally:
+        runner._process, runner._current = None, -1
+        job.status = "done"
+    check("when a job of S01 starts, the segment store drops S01's data", during == (None, False),
+          f"segment held {during[0] is not None}, has_archive {during[1]}")
+    state.archive_changed.emit("S01")
+    held = loaded()
+    ended("rebuild MTH5 S01", [], False)  # a rebuild that failed: the window drops what it held as well
+    after = loaded(held)
+    check("after a rebuild of S01 that failed, the window loads S01's window again",
+          held is not None and after is not None and after is not held, f"new {after is not held}")
+    # the Cross-powers tab's windows and stores of S01
+    cross = window.crosspower_tab
+    cross._windows["S01"] = ["a window"]
+    cross.store, cross.store_key, cross.store_info = object(), ("S01", "S02", "store"), {"n": 1}
+    state.archive_changed.emit("S01")
+    check("a new archive of S01 drops the Cross-powers tab's windows and store of S01",
+          "S01" not in cross._windows and cross.store is None and cross.store_key is None,
+          f"windows {list(cross._windows)}, store key {cross.store_key}")
+
+
+def test_apply_order(app, window, check) -> None:
+    """A job of the Run queue the runner starts when a Save's rebuild ends runs before the next rebuild."""
+    from mt_workbench.gui.jobs import Job
+    path = archived_survey()
+    window.open_survey(path)
+    pump(app)
+    tab, runner = window.metadata_tab, window.state.runner
+    runner.reset()
+    for site in ("S01", "S02"):
+        find(tab.table, site, "swap_e").setCheckState(Qt.Checked)
+    tab.save()
+    pump(app, 0.3)
+    queued = runner.add("process_rr S03", [sys.executable, "-c", "import time; time.sleep(3)"])
+    job = Job(label="rebuild MTH5 S01", argv=[])
+    job.status = "running"
+    runner.jobs.append(job)
+    runner._current, runner._process = len(runner.jobs) - 1, object()
+    runner._draining, runner._cancelled = True, False
+    runner._on_finished(0, None)  # S01's rebuild ends as the runner sees it: the drained queue starts its job
+    pump(app, 0.5)
+    first = ([argv[3] for argv in INGESTS], runner.running)
+    wait_for(app, lambda: runner.jobs[queued].status in ("done", "failed"), 30)
+    pump(app, 0.3)
+    check("when S01's rebuild ends while Run queue drains, the queued job runs first and S02's rebuild after it",
+          first == (["S01"], True) and [argv[3] for argv in INGESTS] == ["S01", "S02"],
+          f"at the end of S01: queued {first[0]}, a job running {first[1]}; after: {[argv[3] for argv in INGESTS]}")
+    end_rebuild(app, window.state, "S02")
+    runner._draining = False
 
 
 def test_site_column(app, window, check) -> None:
@@ -1782,7 +1885,8 @@ def main() -> int:
     for part in (test_form, test_add_sites, test_check, test_save_held, test_swaps, test_gain, test_swap_rows,
                  test_rebuild, test_apply_chain, test_apply_report, test_apply_lock, test_apply_burst,
                  test_apply_broken, test_apply_waiting, test_apply_cancel,
-                 test_apply_refused, test_apply_real, test_site_column):
+                 test_apply_refused, test_apply_real, test_apply_drops,
+                 test_apply_order, test_site_column):
         print(f"{part.__name__}:")
         BOXES.clear()
         ANSWERS.clear()
