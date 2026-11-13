@@ -131,6 +131,8 @@ This test fails if:
   does not give a red line saying the change is saved but not in the data,
   leaves the box other than as saved, or leaves it unmarked with the
   tooltip of an exchange in the data that survey.yaml does not tick;
+  scripts/ingest_site.py --force on a raw file that cannot be read exits 0
+  or does not keep the archive it was to replace;
   `recorded_swaps` does not read the swap_e piece of a Phoenix run, the
   swap_h piece of a burst run, or reads a swap in a comment that only
   mentions one;
@@ -1149,6 +1151,24 @@ def test_apply_real(app, window, check) -> None:
           and marks.get(("S01", "swap_e")) == "not ticked in survey.yaml, exchanged in the data: select the site "
                                               "and press Rebuild archive"
           and cell.background().color().name() == NOTICE_COLOUR, f"marks {marks}")
+
+    # a raw file that cannot be read: the rebuild fails before it deletes the archive, which stays as it was
+    raw_file = root / "raw" / "S01" / f"{EPOCH}.B423"
+    raw_bytes = raw_file.read_bytes()
+    wait_for(app, lambda: not state.segment_store.busy, 60)
+    before = archive.stat()
+    raw_file.write_bytes(raw_bytes[:100])
+    try:
+        done = subprocess.run([sys.executable, str(REPO / "scripts" / "ingest_site.py"), str(path), "S01", "--force"],
+                              cwd=REPO, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=600)
+    finally:
+        raw_file.write_bytes(raw_bytes)
+    after = archive.stat() if archive.exists() else None
+    check("a rebuild whose raw file cannot be read exits other than 0 and keeps the archive it was to replace",
+          done.returncode != 0 and after is not None and (after.st_ino, after.st_mtime_ns, after.st_size)
+          == (before.st_ino, before.st_mtime_ns, before.st_size),
+          f"exit {done.returncode}, archive {'kept' if after else 'gone'}, {done.stderr.strip().splitlines()[-1:]}")
 
     # the pieces of the other recorders: a Phoenix run read exchanged, a burst run's swap_h, a mention that is none
     from mt_workbench.ingest import PHOENIX_SWAP_E_NOTE

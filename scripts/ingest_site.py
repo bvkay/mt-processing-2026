@@ -41,7 +41,9 @@ with coil tables that have not changed) is likewise kept unless --force is
 given; a variant built before a raw archive was rebuilt is rebuilt, with
 the reason in the log. A
 run that fails part-way removes the partial file it was writing (a variant's
-``.part`` file, never the variant it was to replace). A variant that another
+``.part`` file, never the variant it was to replace). A raw step that fails
+before it has deleted the archive in place (a raw file that cannot be read,
+an h_from that is refused) keeps that archive (`_identity`). A variant that another
 program holds open (the GUI) cannot be replaced on Windows: the new build is
 deleted, the variant on disk is kept, and the script exits 1 with one line
 naming the file. The Time
@@ -121,6 +123,19 @@ def build_parser() -> argparse.ArgumentParser:
                    help="sites of a batch built at once, each in its own process with a log in "
                         "<workspace>/logs (default 1: one after another in this process)")
     return p
+
+
+def _identity(path: Path) -> tuple[int, int, int] | None:
+    """Return the file id, modification time and size of a file, or None when there is none.
+
+    A raw step that fails is judged by it: the same identity as before the
+    step means the archive in place was never deleted, so it is kept.
+    """
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return info.st_ino, info.st_mtime_ns, info.st_size
 
 
 def _remove_partial(path: Path) -> None:
@@ -469,10 +484,14 @@ def main(argv=None) -> int:
         bursts = f"; the bursts of {raw} (bursts_of)" if raw != site else ""
         print(f"ingesting {site} ({survey.instrument_of(site)}) from {raw_sites[raw]} "
               f"(LEMI-423 runs of at most {args.max_run_files} files) -> {out}{borrowed}{bursts}", flush=True)
+        kept = _identity(out)  # with --force, the archive this step replaces
         try:
             path = ingest_site(survey, site, overwrite=args.force, max_run_files=args.max_run_files)
         except BaseException:
-            _remove_partial(out)
+            if kept is not None and _identity(out) == kept:
+                print(f"kept {out}: the build stopped before it replaced the archive", file=sys.stderr)
+            else:
+                _remove_partial(out)
             raise
         print(f"archive: {path}")
         unit = "V" if survey.instrument_of(site) == "phoenix" else "counts"  # a Phoenix archive stores volts
