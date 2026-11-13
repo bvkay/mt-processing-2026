@@ -483,6 +483,7 @@ class MetadataTab(QWidget):
         self._saved_tip = ""  # the status label's tooltip after the Save that started them
         self._wanted = None  # (selection, remote) to select again when its site's rebuild ends
         self._recorded: dict[str, dict | None] = {}  # site -> `recorded_swaps` of its archive, read once per fill
+        self._broken: set[str] = set()  # the sites whose archive file is there and does not open (`_recorded_of`)
         # where "New survey..." writes <name>/survey.yaml; the smoke test points it at a scratch folder
         self.surveys_dir = state.repo_root / "surveys"
 
@@ -591,6 +592,7 @@ class MetadataTab(QWidget):
         self._shown.clear()
         self.marks.clear()
         self._recorded.clear()
+        self._broken.clear()
         self.status_label.clear()
         self.status_label.setToolTip("")
         self._clear_check()
@@ -650,7 +652,7 @@ class MetadataTab(QWidget):
                 elif key == "raw folder":
                     item = _yes_no(name in raw_sites)
                 elif key == "archive":
-                    item = _yes_no(self.state.has_archive(name))
+                    item = self._archive_item(name, self.state.has_archive(name))
                 elif key == DC_LEVEL:
                     item = _dc_level_item(survey.name, name, self.state.archive_path(name)
                                           if self.state.has_archive(name) else None)
@@ -713,6 +715,46 @@ class MetadataTab(QWidget):
         self.status_label.setText(text)
         self.status_label.setToolTip(tip)
 
+    def _recorded_of(self, site: str) -> dict | None:
+        """Return what a site's archive records (`recorded_swaps`), read once per fill of the table.
+
+        None for a site with no archive (also while a job builds it), for an
+        observatory, and for an archive file that does not open or holds no
+        station of the site, as a job stopped while it wrote the file
+        leaves it; such a site is listed in `_broken`.
+        """
+        if site not in self._recorded:
+            recorded = None
+            self._broken.discard(site)
+            if self.state.has_archive(site) and self.state.survey.instrument_of(site) != OBSERVATORY:
+                try:
+                    recorded = recorded_swaps(self.state.archive_path(site), self.state.survey.name, site)
+                except (OSError, KeyError):  # a partial file records nothing to compare
+                    self._broken.add(site)
+            self._recorded[site] = recorded
+        return self._recorded[site]
+
+    def _archive_item(self, site: str, archived: bool):
+        """Build a row's archive cell: yes or no, marked in the notice colour when the file does not open.
+
+        A marked cell has a tooltip that says what to do, Rebuild archive for
+        a recorded site and a build from the parent for a derived one, and
+        is listed in `marks` under (site, "archive").
+        """
+        item = _yes_no(archived)
+        if archived:
+            self._recorded_of(site)
+        if archived and site in self._broken:
+            parent = self.state.survey.parent_of(site)
+            tip = (f"{site}: its data are incomplete. Build it again from {parent}'s data." if parent
+                   else f"{site}: its data are incomplete. Select the site and press Rebuild archive.")
+            item.setBackground(QColor(NOTICE_COLOUR))
+            item.setToolTip(tip)
+            self.marks[(site, "archive")] = tip
+        else:
+            self.marks.pop((site, "archive"), None)
+        return item
+
     def _mark_burst(self, item, site: str, key: str, ticked: bool) -> None:
         """Mark a burst row's greyed box whose state, its recorded site's, differs from what its own archive records.
 
@@ -728,9 +770,9 @@ class MetadataTab(QWidget):
     def _mark_swap(self, item, site: str, key: str, ticked: bool, tips: dict | None = None, plain: str = "") -> None:
         """Mark a tick box whose state, as survey.yaml reads it, differs from what the site's archive records.
 
-        The archive is read once per fill of the table (`recorded_swaps`); a
-        site without an archive, or whose archive does not open, gets no
-        mark. A marked cell takes the notice colour as its background and a
+        The archive is read once per fill of the table (`_recorded_of`); a
+        site without an archive, or whose archive does not open (its archive
+        cell is marked instead, `_archive_item`), gets no mark. A marked cell takes the notice colour as its background and a
         tooltip from `SWAP_MARK_TIPS`, listed in `marks`; an unmarked one
         loses both.
 
@@ -742,15 +784,7 @@ class MetadataTab(QWidget):
             tips (dict | None): The tooltips by `ticked`; `SWAP_MARK_TIPS` when None.
             plain (str): The tooltip of the box when it is not marked.
         """
-        if site not in self._recorded:
-            recorded = None
-            if self.state.has_archive(site):
-                try:
-                    recorded = recorded_swaps(self.state.archive_path(site), self.state.survey.name, site)
-                except (OSError, KeyError):  # an archive that does not open records nothing to compare
-                    recorded = None
-            self._recorded[site] = recorded
-        recorded = self._recorded[site]
+        recorded = self._recorded_of(site)
         tip = (tips or SWAP_MARK_TIPS)[ticked]
         if recorded is not None and recorded[key] != ticked:
             item.setBackground(QColor(NOTICE_COLOUR))
@@ -1320,10 +1354,10 @@ class MetadataTab(QWidget):
         sorting = self.table.isSortingEnabled()
         self.table.setSortingEnabled(False)  # the row stays where it is while its cells are replaced
         self.table.blockSignals(True)
-        self.table.setItem(row, COLUMNS.index("archive"), _yes_no(archived))
+        self._recorded.pop(site, None)  # the archive as the job left it
+        self.table.setItem(row, COLUMNS.index("archive"), self._archive_item(site, archived))
         self.table.setItem(row, COLUMNS.index(DC_LEVEL), _dc_level_item(
             self.state.survey.name, site, self.state.archive_path(site) if archived else None))
-        self._recorded.pop(site, None)  # the archive as the job left it
         burst = self.state.survey.bursts_parent(site) and site in self.state.configured_sites()
         for key in SWAPS:
             ticked = bool(getattr(self.state.survey.site(site), key))

@@ -120,7 +120,9 @@ This test fails if:
   ends, and a Save made while that rebuild waits (no job running) is not
   refused; a burst row S01H (bursts_of S01) whose archive records no
   exchange is not marked once S01 is ticked and saved, or S01H and its
-  ingest_site.py --force command are not named after S01's rebuild;
+  ingest_site.py --force command are not named after S01's rebuild; an
+  archive file that does not open leaves its archive cell unmarked, or the
+  mark stays once the file opens;
   Cancel or Reset queue
   during S01's rebuild (two sites saved) is followed by a rebuild of S02,
   or the line does not say that both are stopped and not in their data;
@@ -1053,6 +1055,29 @@ def test_apply_burst(app, window, check) -> None:
           and "S01H: python scripts/ingest_site.py survey.yaml S01H --force" in tip, f"{status!r}, tooltip {tip!r}")
 
 
+def test_apply_broken(app, window, check) -> None:
+    """An archive file that does not open, as a job stopped while writing leaves it, is marked on its archive cell."""
+    import h5py
+    path = archived_survey(("S02",))  # an empty S02.h5: no HDF5 file
+    window.open_survey(path)
+    pump(app)
+    tab = window.metadata_tab
+    cell = find(tab.table, "S02", "archive")
+    want = "S02: its data are incomplete. Select the site and press Rebuild archive."
+    check("the archive cell of S02, whose file does not open, reads yes and is marked with what to press",
+          cell.text() == "yes" and cell.toolTip() == want and cell.background().color().name() == NOTICE_COLOUR
+          and tab.marks.get(("S02", "archive")) == want and ("S01", "archive") not in tab.marks,
+          f"text {cell.text()!r}, tooltip {cell.toolTip()!r}, marks {tab.marks}")
+    archive = path.parent / "work" / "mth5" / "S02.h5"
+    archive.unlink()
+    with h5py.File(archive, "w") as f5:
+        f5.create_group("Experiment/Surveys/flow/Stations/S02/sr1000_0001").attrs["comments"] = "lemi423"
+    tab._refresh_archive_cells("S02")
+    cell = find(tab.table, "S02", "archive")
+    check("once S02's archive opens, its archive cell is no longer marked",
+          ("S02", "archive") not in tab.marks and cell.toolTip() == "", f"marks {tab.marks}")
+
+
 def test_apply_cancel(app, window, check) -> None:
     """Cancel and Reset queue during a Save's first rebuild end the Save's rebuilds; another survey drops them too."""
     path = archived_survey()
@@ -1681,7 +1706,7 @@ def main() -> int:
 
     for part in (test_form, test_add_sites, test_check, test_save_held, test_swaps, test_gain, test_swap_rows,
                  test_rebuild, test_apply_chain, test_apply_report, test_apply_lock, test_apply_burst,
-                 test_apply_cancel,
+                 test_apply_broken, test_apply_cancel,
                  test_apply_refused, test_apply_real, test_site_column):
         print(f"{part.__name__}:")
         BOXES.clear()
