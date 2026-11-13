@@ -1334,8 +1334,10 @@ def test_apply_real(app, window, check) -> None:
         find(tab.table, "S01", "swap_e").setCheckState(Qt.Checked)
         saved = tab.save()
         status = tab.status_label.text()
-        pump(app, 0.5)
-        # while the job writes the archive the window reads it as absent, and the tab's load says why
+        # while the job writes the archive the window reads it as absent, and the tab's load says why once the
+        # store's computation for the window shown before has ended
+        building = "could not load the window: S01: being built, wait for the job to end"
+        wait_for(app, lambda: window.timeseries_tab.hint_label.text() == building or not state.runner.running, 120)
         during = (state.runner.running, state.has_archive("S01"), window.timeseries_tab.hint_label.text())
         row = tree.site_items()[[item.text(0) for item in tree.site_items()].index("S01")]
         row_during = [row.child(i).text(0) for i in range(row.childCount())]
@@ -1344,6 +1346,7 @@ def test_apply_real(app, window, check) -> None:
         pump(app, 0.5)
         wait_for(app, lambda: window.timeseries_tab.segment is not None and window.timeseries_tab.segment is not shown,
                  60)
+        idle = wait_for(app, lambda: not state.segment_store.busy and not state.archive_lock.busy, 60)
     finally:
         RUN_INGESTS[0] = False
     job = next((j for j in reversed(state.runner.jobs) if j.label == "rebuild MTH5 S01"), None)
@@ -1352,14 +1355,14 @@ def test_apply_real(app, window, check) -> None:
     check("while the job runs S01 has no archive for the window, and the Time Series tab's load of its window says "
           "it is being built",
           during[0] is True and during[1] is False
-          and during[2] == "could not load the window: S01: being built, wait for the job to end",
+          and during[2] == building,
           f"running {during[0]}, has_archive {during[1]}, hint {during[2]!r}")
     check("while the job runs the Time Series tree row of S01 says it is being built",
           row_during == ["S01: being built, wait for the job to end"], str(row_during))
     check("the job ends with exit 0", finished and job is not None and job.exit_code == 0,
           f"finished {finished}, exit {job.exit_code if job else None}, "
           f"{' | '.join((job.output if job else [])[-3:])}")
-    now = archive_e(archive)
+    now = archive_e(archive) if idle else {"ex": np.zeros(0), "ey": np.zeros(0)}  # read when the window holds none
     check("the archive's ex samples are its former ey samples, and its ey samples its former ex",
           now["ex"].shape == was["ey"].shape and np.array_equal(now["ex"], was["ey"])
           and np.array_equal(now["ey"], was["ex"]),
