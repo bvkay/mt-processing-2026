@@ -337,12 +337,57 @@ def _text(value) -> str:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
+def run_comments(path: Path, survey_name: str, site: str) -> dict[str, str]:
+    """Read the comment of every run of a site's archive, in one opening of the file.
+
+    The archive is opened read-only with h5py, without an HDF5 file lock,
+    and closed before the function returns. `recorded_levels` and
+    `mt_workbench.ingest.recorded_swaps` read their records from these
+    comments, and the Metadata tab takes both from one call.
+
+    Args:
+        path (Path): The archive.
+        survey_name (str): The survey's name.
+        site (str): Station id.
+
+    Returns:
+        dict[str, str]: {run: comment} for the run groups (RUN_RE), in run
+        order; "" for a run without a comment.
+
+    Raises:
+        OSError: If the archive does not open.
+        KeyError: From `station_group`.
+    """
+    with h5py.File(path, "r", locking=False) as archive:
+        station = station_group(archive, survey_name, site)
+        return {run: _text(station[run].attrs.get("comments"))
+                for run in sorted(name for name in station if RUN_RE.match(name))}
+
+
+def levels_in(comments: dict[str, str], site: str) -> dict[str, list[dict]]:
+    """Return the channel levels recorded in a site's run comments.
+
+    Args:
+        comments (dict[str, str]): `run_comments` of the site's archive.
+        site (str): Station id.
+
+    Returns:
+        dict[str, list[dict]]: As `recorded_levels`.
+    """
+    out = {}
+    for run, comment in comments.items():
+        rows = parse_level_note(comment)
+        if rows:
+            out[run] = [dict(site=site, run=run, **row) for row in rows]
+    return out
+
+
 def recorded_levels(path: Path, survey_name: str, site: str) -> dict[str, list[dict]]:
     """Read the channel levels recorded in the run comments of a site's archive.
 
-    The archive is opened read-only with h5py, without an HDF5 file lock.
-    A derived site's run comment carries its source run's comment, and with
-    it the source run's levels, which decimation keeps.
+    The archive is opened read-only with h5py, without an HDF5 file lock
+    (`run_comments`). A derived site's run comment carries its source run's
+    comment, and with it the source run's levels, which decimation keeps.
 
     Args:
         path (Path): The archive.
@@ -358,14 +403,7 @@ def recorded_levels(path: Path, survey_name: str, site: str) -> dict[str, list[d
         OSError: If the archive does not open.
         KeyError: From `station_group`.
     """
-    out = {}
-    with h5py.File(path, "r", locking=False) as archive:
-        station = station_group(archive, survey_name, site)
-        for run in sorted(name for name in station if RUN_RE.match(name)):
-            rows = parse_level_note(_text(station[run].attrs.get("comments")))
-            if rows:
-                out[run] = [dict(site=site, run=run, **row) for row in rows]
-    return out
+    return levels_in(run_comments(path, survey_name, site), site)
 
 
 def channel_summary(levels: dict[str, list[dict]]) -> list[dict]:

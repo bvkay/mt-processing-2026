@@ -1444,9 +1444,10 @@ def recorded_swaps(path: Path, survey_name: str, site: str) -> dict[str, bool]:
     Phoenix run read exchanged, and from the burst runs of
     `_ingest_bursts`; "swap_h: ..." from `_swap_h` and from the burst runs.
     An MTU-5A or Orange Box run goes through `_swap_e` and `_swap_h` as
-    any other. A piece is a run comment's text between "; " separators.
-    The archive is opened read-only with h5py, without an HDF5 file lock,
-    and closed before the function returns.
+    any other. A piece is a run comment's text between "; " separators
+    (`swaps_in`). The archive is opened read-only with h5py, without an
+    HDF5 file lock, and closed before the function returns
+    (`mt_workbench.dclevel.run_comments`).
 
     Args:
         path (Path): The site's archive.
@@ -1462,19 +1463,27 @@ def recorded_swaps(path: Path, survey_name: str, site: str) -> dict[str, bool]:
         OSError: If the archive does not open.
         KeyError: If no survey group of the archive holds the station.
     """
-    import h5py
+    from .dclevel import run_comments
 
-    from .dclevel import RUN_RE, station_group
+    return swaps_in(run_comments(path, survey_name, site).values())
 
+
+def swaps_in(comments) -> dict[str, bool]:
+    """Return the exchanges a site's run comments record, as `recorded_swaps` reads them.
+
+    Args:
+        comments (Iterable[str]): The run comments
+            (`mt_workbench.dclevel.run_comments`).
+
+    Returns:
+        dict[str, bool]: ``{"swap_e": ..., "swap_h": ...}``, True when a
+        comment holds that key's piece.
+    """
     found = {key: False for key in SWAP_PIECES}
-    with h5py.File(path, "r", locking=False) as archive:
-        station = station_group(archive, survey_name, site)
-        for run in (name for name in station if RUN_RE.match(name)):
-            comment = station[run].attrs.get("comments")
-            text = comment.decode() if isinstance(comment, bytes) else str(comment or "")
-            pieces = [piece.strip() for piece in text.split(";")]
-            for key, prefix in SWAP_PIECES.items():
-                found[key] = found[key] or any(piece.startswith(prefix) for piece in pieces)
+    for text in comments:
+        pieces = [piece.strip() for piece in text.split(";")]
+        for key, prefix in SWAP_PIECES.items():
+            found[key] = found[key] or any(piece.startswith(prefix) for piece in pieces)
     return found
 
 
