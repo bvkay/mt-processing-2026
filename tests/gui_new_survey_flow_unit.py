@@ -217,9 +217,13 @@ This test fails if:
   the lock is released;
 - drawn on screen, S02's marked Ex and Ey box is not in the notice colour
   at a point right of its tick box with its row not selected, selected,
-  or selected with the focus elsewhere; the unmarked Hx and Hy box of the
-  selected row is not in the selection colour; or a click on the marked
-  box does not tick it.
+  or selected with the focus elsewhere, or is in it inside its tick box
+  (the box not drawn); the unmarked Hx and Hy box of the selected row is
+  not in the selection colour; the text of the unmarked archive cell of
+  the selected row is not in the selection text colour; a click on the
+  marked box does not tick it; or the marked archive cell of S01, whose
+  file does not open, is not in the notice colour with text in the text
+  colour, selected or not.
 
 Mutations that must make it fail: Save put back on a rewrite of the whole
 `sites:` block with `yaml.safe_dump`, as before the writer (the comments
@@ -1874,7 +1878,7 @@ def test_kept_records(app, window, check) -> None:
 
 
 def test_mark_selected(app, window, check) -> None:
-    """A marked tick box keeps the notice colour while its row is selected; an unmarked one takes the selection."""
+    """A marked cell keeps its colour, box and text while its row is selected; an unmarked one takes the selection."""
     from PySide6.QtGui import QPalette
     path = archived_survey()
     mth5 = path.parent / "work" / "mth5"
@@ -1890,36 +1894,69 @@ def test_mark_selected(app, window, check) -> None:
     row = next(r for r in range(table.rowCount()) if table.item(r, 0).text() == "S02")
     table.scrollTo(table.model().index(row, COLUMNS.index("swap_e")))
 
-    def colours() -> tuple[str, str]:
+    def drawn(site: str, column: str) -> tuple[str, str, set]:
+        """Return a cell as drawn: the colour right of its tick box, inside its tick box, and every colour in it."""
+        at = next(r for r in range(table.rowCount()) if table.item(r, 0).text() == site)
+        table.scrollTo(table.model().index(at, COLUMNS.index(column)))
         pump(app, 0.2)
         image = table.viewport().grab().toImage()
-        out = []
-        for key in ("swap_e", "swap_h"):  # a point right of the tick box, inside the cell
-            rect = table.visualRect(table.model().index(row, COLUMNS.index(key)))
-            out.append(image.pixelColor(rect.right() - 6, rect.center().y()).name())
-        return out[0], out[1]
+        rect = table.visualRect(table.model().index(at, COLUMNS.index(column)))
+        middle = rect.center().y()
+        every = {image.pixelColor(x, y).name() for x in range(rect.left(), rect.right() + 1)
+                 for y in range(rect.top(), rect.bottom() + 1)}
+        return (image.pixelColor(rect.right() - 6, middle).name(), image.pixelColor(rect.left() + 10, middle).name(),
+                every)
+
+    def colours() -> tuple[str, str, str]:
+        """Return Ex and Ey right of its box, Hx and Hy right of its box, and Ex and Ey inside its box."""
+        swap_e, swap_h = drawn("S02", "swap_e"), drawn("S02", "swap_h")
+        return swap_e[0], swap_h[0], swap_e[1]
 
     table.clearSelection()
     plain = colours()
     window.state.set_site("S02")
     table.setFocus()
     selected = colours()
+    archive = drawn("S02", "archive")[2]  # the unmarked archive cell of the selected row, its text "yes"
     tab.path_edit.setFocus()
     unfocused = colours()
-    highlight = {table.palette().color(group, QPalette.Highlight).name()
-                 for group in (QPalette.Active, QPalette.Inactive)}
+    palette = table.palette()
+    highlight = {palette.color(group, QPalette.Highlight).name() for group in (QPalette.Active, QPalette.Inactive)}
+    text, highlighted = palette.color(QPalette.Text).name(), palette.color(QPalette.HighlightedText).name()
     # a click on the marked box ticks it off, as on any box
     rect = table.visualRect(table.model().index(row, COLUMNS.index("swap_e")))
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(rect.left() + 10, rect.center().y()))
     pump(app, 0.2)
     clicked = find(table, "S02", "swap_e").checkState()
     check("S02's marked Ex and Ey box is in the notice colour with its row not selected, selected, and selected "
-          "with the focus elsewhere, while its unmarked Hx and Hy box takes the selection colour",
+          "with the focus elsewhere, its tick box drawn on it, while its unmarked Hx and Hy box takes the selection "
+          "colour",
           ("S02", "swap_e") in tab.marks and plain[0] == selected[0] == unfocused[0] == NOTICE_COLOUR
+          and NOTICE_COLOUR not in (plain[2], selected[2], unfocused[2])
           and selected[1] in highlight and unfocused[1] in highlight and plain[1] not in highlight
           and clicked == Qt.Checked,
-          f"(Ex and Ey, Hx and Hy) not selected {plain}, selected {selected}, without focus {unfocused}, "
-          f"selection colours {sorted(highlight)}, the box after a click {clicked}")
+          f"(Ex and Ey, Hx and Hy, inside the Ex and Ey box) not selected {plain}, selected {selected}, without "
+          f"focus {unfocused}, selection colours {sorted(highlight)}, the box after a click {clicked}")
+    check("the unmarked archive cell of the selected S02 row has its text in the selection text colour",
+          highlighted in archive and text not in archive,
+          f"the text colour {text} in the cell {text in archive}, the selection text colour {highlighted} in it "
+          f"{highlighted in archive}")
+    # the archive cell of a file that does not open, marked: yellow with readable text, selected or not
+    (mth5 / "S01.h5").unlink()
+    (mth5 / "S01.h5").write_bytes(b"")
+    tab.reload()
+    table.clearSelection()
+    tab.path_edit.setFocus()
+    before = drawn("S01", "archive")
+    window.state.set_site("S01")
+    table.setFocus()
+    during = drawn("S01", "archive")
+    check("S01's archive cell, its file not opening, is in the notice colour with readable text with its row "
+          "not selected and selected",
+          ("S01", "archive") in tab.marks and before[0] == during[0] == NOTICE_COLOUR and text in during[2]
+          and not highlight & during[2],
+          f"not selected {before[0]}, selected {during[0]}, the text colour {text} in the selected cell "
+          f"{text in during[2]}, selection colours in it {sorted(highlight & during[2])}, marks {sorted(tab.marks)}")
 
 
 def main() -> int:
