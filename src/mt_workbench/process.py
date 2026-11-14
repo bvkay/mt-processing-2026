@@ -759,14 +759,15 @@ def _keep_processed_runs(tf) -> int:
     square of the runs held (minutes at 3000 runs). Two kinds of station
     come out otherwise than with an update after each removal. On a station
     whose run list is out of step with its runs, every unused run is removed
-    here, where `Station.remove_run`, which looks in the run list, could
-    not find the first one and left it in. On a station whose period is
-    narrower than its runs, the period is widened here over the runs kept,
-    where an update after the first removal widened it over runs removed a
-    moment later. A station read through the archive's station getter
-    (`slim_station_metadata`) is of neither kind: the getter ends with an
-    update, which puts the run list in step and widens the period over
-    every run.
+    here, where removals with an update after each one (`Station.remove_run`
+    looks in the run list) left in every unused run that came before the
+    first run the list names, and still counted them as dropped. On a
+    station whose period is narrower than its runs, the period is widened
+    here over the runs kept, where an update after the first removal
+    widened it over runs removed a moment later. A station read through
+    the archive's station getter (`slim_station_metadata`) is of neither
+    kind: the getter ends with an update, which puts the run list in step
+    and widens the period over every run.
 
     Args:
         tf: The mt_metadata transfer function, modified in place.

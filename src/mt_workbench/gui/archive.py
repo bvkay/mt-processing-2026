@@ -196,7 +196,9 @@ def load_grid(mth5_path: str | Path, survey_name: str, station: str, comps=None)
     size after the read equal those before it, and a read that raises keeps
     nothing. An edit of the archive that keeps both its size and its
     modification time is not seen. The kept Grid is shared by every caller,
-    which must not change it.
+    which must not change it. Each caller gets a Grid whose `path` is the
+    path as it passed it: a kept Grid held under another spelling of the
+    same file is returned as a copy with the caller's path.
 
     A read opens the MTH5 once, read-only, and reads no samples. The scalar
     gain of each channel comes from the first run's filter chain

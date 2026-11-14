@@ -203,7 +203,11 @@ def _comment_attr(attrs) -> str:
     or list (``{...}``, ``[...]``), which it parses, and a text of three "|"
     pieces whose first piece is not a time, on which it raises. Here the
     first is returned as stored and the second as its last piece. No
-    comment the workbench writes is of either kind.
+    comment the workbench writes is of either kind. A ``comments.value``
+    of "none" beside a ``comments`` text gives "" here, and the
+    ``comments`` text through the getter, which drops the "none" key
+    first. A comment stored as a number or an array is returned as text,
+    where the getter raises.
 
     Args:
         attrs: The run group's HDF5 attributes.
@@ -234,7 +238,9 @@ def _all_real_run_comments(path: Path) -> list[str] | None:
     h5py order; its real runs are `mt_workbench.timefreq._real_runs_h5`,
     which skips the auxiliary station-level groups of mth5 and aurora, and
     each comment is read from the run's attributes (`_comment_attr`). No
-    mth5 or mt_metadata object is built.
+    mth5 or mt_metadata object is built. A first survey without stations
+    gives an empty list, also when a later survey holds one; the read
+    through mth5 raised there.
 
     Args:
         path (Path): MTH5 file with one station.

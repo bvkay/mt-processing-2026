@@ -201,7 +201,9 @@ def _utc(text: str) -> pd.Timestamp:
 
     A time without a zone is taken as UTC and one with another zone is
     converted to UTC. A "+00:00" time is parsed as it is, which gives the
-    same value as ``pd.Timestamp(str(MTime))``.
+    value of ``pd.Timestamp(str(MTime))`` for every text but one whose
+    part below the microsecond is above 500 ns: MTime rounds such a time
+    to the microsecond and this read keeps its nanoseconds.
 
     The texts MTime reads as its null time ("", "Na", and "None", "NaT"
     and "nan" in the letter cases of `_NULL_TEXTS`), and "none" in any
@@ -254,6 +256,19 @@ def _run_period(run: h5py.Group) -> tuple[pd.Timestamp, pd.Timestamp]:
     The stored strings of each channel are compared with the run's first,
     and the times are parsed only for a run whose channels differ, so the
     common case reads text alone.
+
+    Four stored forms give another period, or another run list, than the
+    getter; mth5 writes none of them. A channel holding only one of its
+    two ``time_period`` attributes is skipped here, where the getter
+    widens the run by the one it has. A start stored in another zone
+    within hours of the start of 1990 has its year read in UTC by the 1990
+    test of `_real_runs_h5`, and in the stored zone by the getter. A
+    ``channels_recorded_*`` text that is a comma list, not JSON, on a run
+    with the null period at both ends, is taken as no list, so the run is
+    widened to its channels and kept, where the getter reads the list as
+    it reads a JSON one and drops the run when the list matches its
+    datasets. A time whose part below the microsecond is above 500 ns
+    keeps its nanoseconds here, where the getter rounds it (`_utc`).
     """
     attrs = run.attrs
     start_text = _attr_text(attrs.get("time_period.start", _NULL_TIME_TEXT))
