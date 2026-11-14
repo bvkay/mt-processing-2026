@@ -33,6 +33,8 @@ This test fails if:
    end or a run start stored as "None" under channels as stored, or one
    channel end stored as "NaT" makes `_real_runs_h5` raise, or give
    another list than `reference_real_runs`.
+4. A run whose stored end equals its start, its channels the same, is
+   kept, where `reference_real_runs` drops it (a run case of clause 1).
 """
 
 from __future__ import annotations
@@ -242,6 +244,11 @@ def _dataset_among_runs(g):
     g.create_dataset("a_dataset", data=np.zeros(3))
 
 
+def _end_equals_start(g):
+    for target in ("sr1_001", "sr1_001/ex", "sr1_001/hx"):
+        set_period(g[target].attrs, "2020-01-01T00:00:00+00:00", "2020-01-01T00:00:00+00:00")
+
+
 def _r(run_id, start, end):
     return run_id, pd.Timestamp(start), pd.Timestamp(end)
 
@@ -270,6 +277,7 @@ RUN_CASES = [
     ("two runs with the same start", _same_start, None),
     ("a run group without channels", _no_channels, None),
     ("a dataset among the run groups", _dataset_among_runs, [R1, R2]),
+    ("run end equal to its start, channels the same", _end_equals_start, None),
 ]
 
 

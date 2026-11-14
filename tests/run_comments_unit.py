@@ -40,6 +40,9 @@ This test fails if:
    JSON object or list.
 7. A read of an HDF5 file without an ``Experiment/Surveys`` group does not
    raise the exception the reference raises (KeyError).
+8. On an archive of two stations in its first survey (S01, then S02 in
+   h5py order), the comments are not those of S01, or differ from the
+   reference's.
 """
 
 from __future__ import annotations
@@ -377,6 +380,39 @@ def test_written_kinds() -> None:
         check(not odd, f"no '|' and not JSON: {text[:70]!r}")
 
 
+def build_two_stations(path: Path) -> None:
+    """Write an archive of two stations in one survey: S01 as the base archive, then S02 of one run."""
+    build_base(path)
+    m = MTH5(file_version="0.2.0")
+    m.open_mth5(path, mode="a")
+    try:
+        station = m.add_station("S02", survey=SURVEY)
+        t0 = T0 - pd.Timedelta(hours=4)
+        run = station.add_run("sr1_001")
+        for comp in ("ex", "hx"):
+            md = Electric() if comp.startswith("e") else Magnetic()
+            md.component, md.sample_rate = comp, 1.0
+            md.time_period.start, md.time_period.end = t0.isoformat(), (t0 + pd.Timedelta(seconds=99)).isoformat()
+            run.add_channel(comp, md.type, np.zeros(100, np.int32), channel_metadata=md)
+        run.metadata.comments = "the second station"
+        run.metadata.update_time_period()
+        run.write_metadata()
+    finally:
+        m.close_mth5()
+
+
+def test_two_stations() -> None:
+    """Clause 8."""
+    print("two stations in the first survey (clause 8)")
+    path = SCRATCH / "two_stations.h5"
+    build_two_stations(path)
+    with h5py.File(path, "r") as handle:
+        order = list(handle[f"Experiment/Surveys/{SURVEY}/Stations"])
+    new, ref = outcome(ingest._all_real_run_comments, path), outcome(reference_comments, path)
+    check(order == ["S01", "S02"] and new == ref == ("ok", ["run 0", "run 1"]),
+          f"stations {order}: {new} (reference {ref})")
+
+
 def test_no_surveys_group() -> None:
     """Clause 7."""
     print("an HDF5 file without an Experiment/Surveys group (clause 7)")
@@ -397,6 +433,7 @@ def main() -> int:
     test_open_failures()
     test_written_kinds()
     test_no_surveys_group()
+    test_two_stations()
     if FAILS:
         print(f"FAIL  run_comments_unit ({len(FAILS)} checks failed)")
         for line in FAILS:

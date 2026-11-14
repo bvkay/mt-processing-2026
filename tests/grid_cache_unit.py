@@ -40,6 +40,11 @@ This test fails if:
    each return a Grid whose `path` is the spelling that call passed, or
    the second call opens a file, or the two Grids differ in any other
    field.
+9. After a Grid is kept for one survey of an archive that holds the
+   station under two surveys, a call under a survey name the archive does
+   not hold does not raise the exception a read without kept Grids
+   raises, or a call under the second survey does not return that
+   survey's Grid (equal to a read without kept Grids).
 """
 
 from __future__ import annotations
@@ -300,11 +305,62 @@ def test_path_spelling() -> None:
         os.chdir(here)
 
 
+def build_two_surveys(path: Path) -> None:
+    """Write an archive of station G01 in survey GC (three runs) and in survey GC2 (two runs, a day later)."""
+    build(path)
+    m = MTH5(file_version="0.2.0")
+    m.open_mth5(path, mode="a")
+    try:
+        m.add_survey("GC2")
+        station = m.add_station(STATION, survey="GC2")
+        for k in range(2):
+            t0 = T0 + pd.Timedelta(days=1, hours=k)
+            run = station.add_run(f"sr1_{k + 1:03d}")
+            for comp in ("ex", "hx"):
+                md = Electric() if comp.startswith("e") else Magnetic()
+                md.component, md.sample_rate = comp, 1.0
+                md.time_period.start = t0.isoformat()
+                md.time_period.end = (t0 + pd.Timedelta(seconds=99)).isoformat()
+                run.add_channel(comp, md.type, np.arange(100, dtype=np.int32), channel_metadata=md)
+            run.metadata.update_time_period()
+            run.write_metadata()
+    finally:
+        m.close_mth5()
+
+
+def outcome(fn, *args):
+    """Return ("ok", value) or ("raises", exception class name) of a call."""
+    try:
+        return "ok", fn(*args)
+    except Exception as error:  # noqa: BLE001 - the clause compares the class with a read without kept Grids
+        return "raises", type(error).__name__
+
+
+def test_survey_in_key() -> None:
+    """Clause 9."""
+    path = SCRATCH / "G03.h5"
+    build_two_surveys(path)
+    clear()
+    unkept_other = outcome(archive.load_grid, path, "NOT_HELD", STATION)
+    clear()
+    unkept_gc2 = archive.load_grid(path, "GC2", STATION)
+    clear()
+    kept_gc = archive.load_grid(path, SURVEY, STATION)
+    other = outcome(archive.load_grid, path, "NOT_HELD", STATION)
+    check(unkept_other[0] == "raises" and other == unkept_other,
+          f"after a Grid is kept for {SURVEY}, a survey the archive does not hold: {other[0]} {other[1] if other[0] == 'raises' else ''} "
+          f"(a read without kept Grids: {unkept_other[0]} {unkept_other[1] if unkept_other[0] == 'raises' else ''})")
+    gc2 = archive.load_grid(path, "GC2", STATION)
+    check(gc2 == unkept_gc2 and gc2.survey == "GC2" and gc2 != kept_gc and len(gc2.runs) == 2,
+          f"after a Grid is kept for {SURVEY}, survey GC2 gets its own Grid ({gc2.survey}, {len(gc2.runs)} runs, "
+          f"first {gc2.runs[0][1]})")
+
+
 def main() -> int:
     build(PATH)
     start = time.time()
     for test in (test_unchanged, test_changed, test_raise_not_kept, test_change_during_read,
-                 test_channel_choice, test_threads, test_clear, test_path_spelling):
+                 test_channel_choice, test_threads, test_clear, test_path_spelling, test_survey_in_key):
         test()
     if FAILS:
         print(f"FAIL  grid_cache_unit ({len(FAILS)} checks failed)")
