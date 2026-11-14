@@ -28,7 +28,13 @@ Usage:
 7. with `wanted` naming two runs, the station group's metadata holds other than those two with their channels,
    or a station read outside holds fewer than all;
 8. `_keep_processed_runs` on a station of 300 runs whose estimate used two leaves other than those two, in their
-   order, or drops anything when every run was used.
+   order, or drops anything when every run was used;
+9. with `wanted` naming 120 of the 240 runs, on the archive and on a copy whose station period is the 1980
+   default, the station getter inside the context gives a `to_dict` other than that of the earlier getter kept
+   here (`parent_station_getter`, an update after every run added) at a first or a second call, holds a run
+   twice, or does not find a wanted run with `has_run`;
+10. the station getter inside the context updates the station's time period other than once per call, with 30
+    or with 120 wanted runs, at a first or a second call.
 """
 from __future__ import annotations
 
@@ -36,6 +42,7 @@ import os
 import sys
 import time
 import types
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -70,8 +77,9 @@ def build(path: Path) -> Path:
     m.open_mth5(path, mode="a")
     try:
         st = m.get_station("S", "BURSTS")
+        station = st.metadata  # one read: the mth5 getter fills every run again at each call
         for k in range(1, N_RUNS + 1):
-            st.metadata.add_run(Run(id=f"sr24000_{k:05d}"))
+            station.add_run(Run(id=f"sr24000_{k:05d}"))
         st.write_metadata()
     finally:
         m.close_mth5()
@@ -108,6 +116,134 @@ def station_runs(h5: Path, wanted=None) -> list[str]:
             return [r.id for r in m.get_station("S", "BURSTS").metadata.runs if r.channels]
     finally:
         m.close_mth5()
+
+
+@contextmanager
+def counted(cls, name: str, box: list):
+    """Count the calls of the method `name` of `cls` in box[0] while the context is open."""
+    original = getattr(cls, name)
+
+    def wrapped(self, *args, **kwargs):
+        box[0] += 1
+        return original(self, *args, **kwargs)
+
+    setattr(cls, name, wrapped)
+    try:
+        yield box
+    finally:
+        setattr(cls, name, original)
+
+
+@contextmanager
+def parent_station_getter(wanted: set):
+    """The station getter of `process.slim_station_metadata` in its earlier form, as the reference.
+
+    It adds each wanted run with mt_metadata `Station.add_run` and its default update, which walks every run
+    already added.
+
+    Args:
+        wanted (set): Run ids whose metadata the getter fills.
+    """
+    from mt_metadata import timeseries as ts_metadata
+    from mth5.groups.station import StationGroup
+    from mth5.helpers import read_attrs_to_dict
+    from mth5.utils.exceptions import MTH5Error
+
+    prop = StationGroup.metadata
+
+    def getter(self):
+        if not self._has_read_metadata or len(self._metadata.runs) > len(wanted):
+            attrs = dict(self.hdf5_group.attrs)
+            attrs["run_list"] = [key for key in self.groups_list if key in wanted]
+            station = ts_metadata.Station()
+            station.from_dict({"station": read_attrs_to_dict(attrs, station)})
+            self._metadata = station
+            self._has_read_metadata = True
+        for key in self.groups_list:
+            if key not in wanted:
+                continue
+            try:
+                group = self.get_run(key)
+                if group.metadata.mth5_type.lower() in ["run"]:
+                    self._metadata.add_run(group.metadata)
+            except MTH5Error:
+                pass
+        return self._metadata
+
+    StationGroup.metadata = property(getter, prop.fset, prop.fdel)
+    try:
+        yield
+    finally:
+        StationGroup.metadata = prop
+
+
+def station_calls(h5: Path, context, wanted: set) -> list[dict]:
+    """Two calls of the station getter on one station group inside `context(wanted)`.
+
+    Args:
+        h5 (Path): The burst archive.
+        context: `process.slim_station_metadata` or `parent_station_getter`.
+        wanted (set): Run ids passed to the context.
+
+    Returns:
+        list of dict: Per call, the `to_dict`, the number of `Station.update_time_period` calls, the run ids
+        held, and whether `has_run` finds every wanted run.
+    """
+    from mt_metadata.timeseries import Station
+    from mth5.mth5 import MTH5
+
+    m = MTH5()
+    m.open_mth5(h5, mode="r")
+    try:
+        out = []
+        with context(wanted):
+            group = m.get_station("S", "BURSTS")
+            for _ in range(2):
+                box = [0]
+                with counted(Station, "update_time_period", box):
+                    station = group.metadata
+                out.append({"to_dict": station.to_dict(), "updates": box[0], "runs": [r.id for r in station.runs],
+                            "found": all(station.has_run(rid) for rid in wanted)})
+        return out
+    finally:
+        m.close_mth5()
+
+
+def default_period_copy(h5: Path) -> Path:
+    """A copy of the archive whose station period is the 1980 default, so the getter's update has a period to set."""
+    import shutil
+
+    import h5py
+
+    copy = h5.with_name(h5.stem + "_default_period.h5")
+    shutil.copyfile(h5, copy)
+    with h5py.File(copy, "r+") as fh:
+        attrs = fh["Experiment/Surveys/BURSTS/Stations/S"].attrs
+        attrs["time_period.start"] = "1980-01-01T00:00:00+00:00"
+        attrs["time_period.end"] = "1980-01-01T00:00:00+00:00"
+    return copy
+
+
+def getter_checks(h5: Path, ids_all: list[str]) -> None:
+    """Clauses 9 and 10: the station getter inside the context against the earlier getter, and its update count."""
+    many = set(ids_all[::2])
+    equal, once_each, found = [], True, True
+    new = []
+    for archive in (h5, default_period_copy(h5)):
+        new = station_calls(archive, process.slim_station_metadata, many)
+        ref = station_calls(archive, parent_station_getter, many)
+        equal += [a["to_dict"] == b["to_dict"] for a, b in zip(new, ref)]
+        once_each &= all(len(c["runs"]) == len(set(c["runs"])) == len(many) for c in new)
+        found &= all(c["found"] for c in new)
+    check(all(equal) and once_each and found,
+          f"(9) with {len(many)} wanted runs the getter equals the earlier one at the first and second call, on the "
+          f"archive and on a copy with the 1980 station period {equal}, each run held once {once_each}, every "
+          f"wanted run found {found}")
+    few = set(ids_all[:30])
+    counts = {len(many): [c["updates"] for c in new],
+              len(few): [c["updates"] for c in station_calls(h5, process.slim_station_metadata, few)]}
+    check(all(n == 1 for calls in counts.values() for n in calls),
+          f"(10) station period updates per getter call, by wanted runs: {counts} (one per call)")
 
 
 def main() -> int:
@@ -176,7 +312,8 @@ def main() -> int:
     none_dropped = process._keep_processed_runs(types.SimpleNamespace(station_metadata=full))
     check(dropped == 298 and kept == ["sr24000_00010", "sr24000_00011"] and none_dropped == 0,
           f"(8) the product keeps the estimate's runs: dropped {dropped}, kept {kept}; a full use drops none")
-    print(("FAIL  " if FAILED else "PASS  ") + f"burst_station_metadata_unit ({len(FAILED)} of 8 failed)")
+    getter_checks(h5, [f"sr24000_{k:05d}" for k in range(1, N_RUNS + 1)])
+    print(("FAIL  " if FAILED else "PASS  ") + f"burst_station_metadata_unit ({len(FAILED)} of 10 failed)")
     return 1 if FAILED else 0
 
 

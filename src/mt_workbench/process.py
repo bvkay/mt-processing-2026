@@ -581,7 +581,14 @@ def slim_station_metadata(wanted=None):
     from the file. The station's own metadata getter fills every run of the
     station from its group (tens of seconds for thousands of runs); with
     `wanted`, a set of run ids, it fills those and drops the rest, which the
-    run list only names.
+    run list only names. Each wanted run is added without an update of the
+    station and the station is updated once at the end of the call (its
+    period over the runs, its run list): mt_metadata `Station.add_run` with
+    its default update walks every run already added, which costs the
+    square of the wanted runs. The station read starts with a run list of
+    the wanted runs, so `Station.has_run`, which looks in the run list, finds
+    each one while they are added, and a second call updates the runs it
+    holds rather than adding them again.
 
     Args:
         wanted (set, optional): Run ids whose metadata the station getter
@@ -641,9 +648,10 @@ def slim_station_metadata(wanted=None):
             try:
                 group = self.get_run(key)
                 if group.metadata.mth5_type.lower() in ["run"]:
-                    self._metadata.add_run(group.metadata)
+                    self._metadata.add_run(group.metadata, update=False)
             except MTH5Error:
                 self.logger.warning(f"Could not find run {key}")
+        self._metadata.update_all()
         return self._metadata
 
     ChannelDataset._station_metadata_with = one_run
