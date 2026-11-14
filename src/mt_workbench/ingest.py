@@ -249,13 +249,19 @@ def _all_real_run_comments(path: Path) -> list[str] | None:
     Raises:
         OSError: If the file is not an HDF5 file or cannot be opened (held
             by a writer, for one).
+        KeyError: If the HDF5 file has no ``Experiment/Surveys`` group, as
+            the open through mth5 raises on an HDF5 file that is not an
+            MTH5 archive. A file of mth5 file version 0.1, which has no such
+            group, raises here as well, where mth5 reads it.
     """
     path = Path(path)
     if path.suffix == ".part" or not path.exists():
         return None
     with h5py.File(path, mode="r") as handle:
         surveys = handle.get("Experiment/Surveys")
-        if not isinstance(surveys, h5py.Group) or not len(surveys):
+        if not isinstance(surveys, h5py.Group):
+            raise KeyError(f"{path.name}: no Experiment/Surveys group, not an MTH5 archive of version 0.2")
+        if not len(surveys):
             return []
         stations = surveys[next(iter(surveys))].get("Stations")
         if not isinstance(stations, h5py.Group) or not len(stations):

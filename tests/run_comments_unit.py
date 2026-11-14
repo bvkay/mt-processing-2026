@@ -38,6 +38,8 @@ This test fails if:
    notes, the decimation and diagonal source notes) is of a kind the new read
    gives otherwise than the reference: one holding "|", or one written as a
    JSON object or list.
+7. A read of an HDF5 file without an ``Experiment/Surveys`` group does not
+   raise the exception the reference raises (KeyError).
 """
 
 from __future__ import annotations
@@ -375,6 +377,17 @@ def test_written_kinds() -> None:
         check(not odd, f"no '|' and not JSON: {text[:70]!r}")
 
 
+def test_no_surveys_group() -> None:
+    """Clause 7."""
+    print("an HDF5 file without an Experiment/Surveys group (clause 7)")
+    path = SCRATCH / "no_surveys_group.h5"
+    with h5py.File(path, "w") as handle:
+        handle.create_group("Other").attrs["note"] = "an HDF5 file that is not an MTH5 archive"
+    new, ref = outcome(ingest._all_real_run_comments, path), outcome(reference_comments, path)
+    check(new[0] == ref[0] == "raises" and new[1] == ref[1] == "KeyError",
+          f"no Experiment/Surveys group: {new} (reference {ref})")
+
+
 def main() -> int:
     build_base(BASE)
     start = time.time()
@@ -383,6 +396,7 @@ def main() -> int:
     test_variant_answers()
     test_open_failures()
     test_written_kinds()
+    test_no_surveys_group()
     if FAILS:
         print(f"FAIL  run_comments_unit ({len(FAILS)} checks failed)")
         for line in FAILS:
