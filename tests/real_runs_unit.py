@@ -28,6 +28,11 @@ This test fails if:
    mth5 run metadata: a call of `RunGroup.metadata` or of `read_metadata`
    on a run group during the call; or `_real_runs` gives another list than
    `_real_runs_h5`.
+3. A run end and its channels' ends stored as any text mt_metadata's
+   MTime reads as its null time (or "none" in another letter case), a run
+   end or a run start stored as "None" under channels as stored, or one
+   channel end stored as "NaT" makes `_real_runs_h5` raise, or give
+   another list than `reference_real_runs`.
 """
 
 from __future__ import annotations
@@ -308,10 +313,45 @@ def test_runs() -> None:
                 check(new == ref[1], f"{name}: the same instants as the reference")
 
 
+# the texts mt_metadata's MTime reads as its null time, and one more letter case of "none", which mth5
+# drops before MTime reads it
+NULL_TEXTS = ["", "None", "NONE", "none", "nOnE", "Na", "NaT", "nat", "NAT", "nan", "NaN", "NAN"]
+
+
+def test_null_texts() -> None:
+    """Clause 3."""
+    print("time texts read as the null time (clause 3)")
+    every = ("sr1_001", "sr1_001/ex", "sr1_001/hx")
+    cases = [(f"run and channel ends {text!r}", every, "time_period.end", text) for text in NULL_TEXTS]
+    cases += [("run end 'None', channels as stored", ("sr1_001",), "time_period.end", "None"),
+              ("run start 'None', channels as stored", ("sr1_001",), "time_period.start", "None"),
+              ("one channel end 'NaT'", ("sr1_001/hx",), "time_period.end", "NaT")]
+    for k, (name, targets, key, text) in enumerate(cases):
+        def edit(g, targets=targets, key=key, text=text):
+            for target in targets:
+                g[target].attrs[key] = text
+        path = edited(f"null_{k:02d}", edit)
+        m = MTH5()
+        m.open_mth5(path, mode="r")
+        try:
+            ref = outcome(reference_real_runs, m.get_station(STATION, survey=SURVEY))
+        finally:
+            m.close_mth5()
+        with h5py.File(path, "r") as handle:
+            new = outcome(_real_runs_h5, handle[GROUP])
+
+        def shown(out):
+            return [(r, str(s), str(e)) for r, s, e in out[1]] if out[0] == "ok" else out
+
+        same = ref[0] == new[0] == "ok" and new[1] == ref[1] and shown(new) == shown(ref)
+        check(same, f"{name}: {shown(new)} (reference {shown(ref)})")
+
+
 def main() -> int:
     build_base(BASE)
     start = time.time()
     test_runs()
+    test_null_texts()
     if FAILS:
         print(f"FAIL  real_runs_unit ({len(FAILS)} checks failed)")
         for line in FAILS:

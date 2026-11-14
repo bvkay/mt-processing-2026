@@ -184,6 +184,9 @@ def _scalar_gain(channel) -> tuple[float, bool]:
 # the null time mt_metadata writes for an unset time period
 _NULL_TIME = pd.Timestamp("1980-01-01T00:00:00+00:00")
 _NULL_TIME_TEXT = "1980-01-01T00:00:00+00:00"
+# stored time texts mt_metadata's MTime reads as its null time; mth5 also
+# drops an attribute "none" in any letter case before MTime sees it
+_NULL_TEXTS = frozenset({"", "None", "NONE", "none", "Na", "NaT", "nat", "NAT", "nan", "NaN", "NAN"})
 
 
 def _attr_text(value) -> str:
@@ -199,9 +202,18 @@ def _utc(text: str) -> pd.Timestamp:
     A time without a zone is taken as UTC and one with another zone is
     converted to UTC. A "+00:00" time is parsed as it is, which gives the
     same value as ``pd.Timestamp(str(MTime))``.
+
+    The texts MTime reads as its null time ("", "Na", and "None", "NaT"
+    and "nan" in the letter cases of `_NULL_TEXTS`), and "none" in any
+    letter case, which mth5 drops before MTime reads it, give the null
+    time 1980-01-01. A text on which MTime itself raises (another letter
+    case of "NaT", or "null") raises here as well, though not always with
+    the same exception.
     """
     if text.endswith("+00:00"):
         return pd.Timestamp(text)
+    if text in _NULL_TEXTS or text.lower() == "none":
+        return _NULL_TIME
     t = pd.Timestamp(text)
     t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
     return pd.Timestamp(t.isoformat())
