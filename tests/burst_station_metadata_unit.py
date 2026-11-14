@@ -28,13 +28,18 @@ Usage:
 7. with `wanted` naming two runs, the station group's metadata holds other than those two with their channels,
    or a station read outside holds fewer than all;
 8. `_keep_processed_runs` on a station of 300 runs whose estimate used two leaves other than those two, in their
-   order, or drops anything when every run was used;
+   order, or a station metadata whose `to_dict` differs from that of the earlier form kept here
+   (`parent_keep`, an update after every removal), or drops anything when every run was used;
 9. with `wanted` naming 120 of the 240 runs, on the archive and on a copy whose station period is the 1980
    default, the station getter inside the context gives a `to_dict` other than that of the earlier getter kept
    here (`parent_station_getter`, an update after every run added) at a first or a second call, holds a run
    twice, or does not find a wanted run with `has_run`;
 10. the station getter inside the context updates the station's time period other than once per call, with 30
-    or with 120 wanted runs, at a first or a second call.
+    or with 120 wanted runs, at a first or a second call;
+11. `_keep_processed_runs` updates the station's time period other than the same small number of times (at most
+    two) on a station of 60 runs and of 300 runs;
+12. with the station's run list out of step with its runs (an unused run missing from `run_list`),
+    `_keep_processed_runs` leaves any unused run in the station metadata.
 """
 from __future__ import annotations
 
@@ -246,6 +251,77 @@ def getter_checks(h5: Path, ids_all: list[str]) -> None:
           f"(10) station period updates per getter call, by wanted runs: {counts} (one per call)")
 
 
+def parent_keep(tf) -> int:
+    """`process._keep_processed_runs` in its earlier form, as the reference: an update after every removal."""
+    sm = tf.station_metadata
+    used = set(sm.transfer_function.runs_processed or [])
+    if not used or len(sm.runs) <= len(used):
+        return 0
+    unused = [run.id for run in sm.runs if run.id not in used]
+    for run_id in unused:
+        sm.remove_run(run_id)
+    return len(unused)
+
+
+def keep_station(n: int):
+    """A transfer function holding a station of `n` runs an hour apart, the 10th and 11th used, run list in step."""
+    import pandas as pd
+    from mt_metadata.timeseries import Run
+    from mt_metadata.transfer_functions.tf import Station
+
+    station = Station(id="S")
+    t0 = pd.Timestamp("2020-11-06T00:00:00", tz="UTC")
+    for k in range(1, n + 1):
+        run = Run(id=f"sr24000_{k:05d}")
+        run.time_period.start = (t0 + pd.Timedelta(hours=k)).isoformat()
+        run.time_period.end = (t0 + pd.Timedelta(hours=k, minutes=30)).isoformat()
+        station.add_run(run, update=False)
+    station.update_all()
+    station.transfer_function.runs_processed = ["sr24000_00010", "sr24000_00011"]
+    return types.SimpleNamespace(station_metadata=station)
+
+
+def keep_checks() -> None:
+    """Clauses 8, 11 and 12: `_keep_processed_runs` against the earlier form, its update count, a run list out of step."""
+    import copy
+
+    from mt_metadata.timeseries import Run
+    from mt_metadata.timeseries import Station as TsStation
+    from mt_metadata.transfer_functions.tf import Station
+
+    tf = keep_station(300)
+    reference = copy.deepcopy(tf)
+    box = [0]
+    with counted(TsStation, "update_time_period", box):
+        dropped = process._keep_processed_runs(tf)
+    updates_300 = box[0]
+    parent_keep(reference)
+    kept = [r.id for r in tf.station_metadata.runs]
+    same = tf.station_metadata.to_dict() == reference.station_metadata.to_dict()
+    full = Station(id="S")
+    full.add_run(Run(id="a"))
+    full.transfer_function.runs_processed = ["a"]
+    none_dropped = process._keep_processed_runs(types.SimpleNamespace(station_metadata=full))
+    check(dropped == 298 and kept == ["sr24000_00010", "sr24000_00011"] and same and none_dropped == 0,
+          f"(8) the product keeps the estimate's runs: dropped {dropped}, kept {kept}, to_dict equal to the earlier "
+          f"form {same}; a full use drops {none_dropped}")
+    small = keep_station(60)  # built outside the count: its own update is not the removal's
+    box = [0]
+    with counted(TsStation, "update_time_period", box):
+        process._keep_processed_runs(small)
+    updates_60 = box[0]
+    check(updates_60 == updates_300 <= 2,
+          f"(11) station period updates during the removal: {updates_60} at 60 runs, {updates_300} at 300 runs "
+          f"(the same, at most two)")
+    tf = keep_station(300)
+    tf.station_metadata.run_list.remove("sr24000_00001")  # in place: the validator does not put it back
+    process._keep_processed_runs(tf)
+    kept = [r.id for r in tf.station_metadata.runs]
+    check(kept == ["sr24000_00010", "sr24000_00011"],
+          f"(12) with the run list out of step every unused run goes: kept {kept[:4]}{' ...' if len(kept) > 4 else ''}"
+          f" ({len(kept)} runs)")
+
+
 def main() -> int:
     scratch = scratch_dir("burst_station_metadata_unit")
     h5 = build(scratch / "S.h5")
@@ -297,23 +373,9 @@ def main() -> int:
     check(set(filled) == want and filled_all == N_RUNS,
           f"(7) the station getter holds the wanted runs inside ({filled}) and every run outside "
           f"({filled_all} of {N_RUNS})")
-    from mt_metadata.timeseries import Run
-    from mt_metadata.transfer_functions.tf import Station
-
-    station = Station(id="S")
-    for k in range(1, 301):
-        station.add_run(Run(id=f"sr24000_{k:05d}"))
-    station.transfer_function.runs_processed = ["sr24000_00010", "sr24000_00011"]
-    dropped = process._keep_processed_runs(types.SimpleNamespace(station_metadata=station))
-    kept = [r.id for r in station.runs]
-    full = Station(id="S")
-    full.add_run(Run(id="a"))
-    full.transfer_function.runs_processed = ["a"]
-    none_dropped = process._keep_processed_runs(types.SimpleNamespace(station_metadata=full))
-    check(dropped == 298 and kept == ["sr24000_00010", "sr24000_00011"] and none_dropped == 0,
-          f"(8) the product keeps the estimate's runs: dropped {dropped}, kept {kept}; a full use drops none")
+    keep_checks()
     getter_checks(h5, [f"sr24000_{k:05d}" for k in range(1, N_RUNS + 1)])
-    print(("FAIL  " if FAILED else "PASS  ") + f"burst_station_metadata_unit ({len(FAILED)} of 10 failed)")
+    print(("FAIL  " if FAILED else "PASS  ") + f"burst_station_metadata_unit ({len(FAILED)} of 12 failed)")
     return 1 if FAILED else 0
 
 

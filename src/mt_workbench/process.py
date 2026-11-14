@@ -752,6 +752,22 @@ def _keep_processed_runs(tf) -> int:
     and the XML writer spends minutes on them; the estimate's own runs are
     ``transfer_function.runs_processed``.
 
+    The run list is first brought in step with the runs held, then each
+    unused run is removed without an update of the station, and the station
+    is updated once at the end. mt_metadata `Station.remove_run` with its
+    default update walks every run left after each removal, which costs the
+    square of the runs held (minutes at 3000 runs). Two kinds of station
+    come out otherwise than with an update after each removal. On a station
+    whose run list is out of step with its runs, every unused run is removed
+    here, where `Station.remove_run`, which looks in the run list, could
+    not find the first one and left it in. On a station whose period is
+    narrower than its runs, the period is widened here over the runs kept,
+    where an update after the first removal widened it over runs removed a
+    moment later. A station read through the archive's station getter
+    (`slim_station_metadata`) is of neither kind: the getter ends with an
+    update, which puts the run list in step and widens the period over
+    every run.
+
     Args:
         tf: The mt_metadata transfer function, modified in place.
 
@@ -762,9 +778,11 @@ def _keep_processed_runs(tf) -> int:
     used = set(sm.transfer_function.runs_processed or [])
     if not used or len(sm.runs) <= len(used):
         return 0
+    sm.update_run_list()
     unused = [run.id for run in sm.runs if run.id not in used]
     for run_id in unused:
-        sm.remove_run(run_id)
+        sm.remove_run(run_id, update=False)
+    sm.update_all()
     return len(unused)
 
 
