@@ -26,6 +26,13 @@ Channels keep the archive's own names (`mt_workbench.gui.channels`). `load_grid`
 takes every electric and magnetic channel by default, in stack order, or the
 requested names that exist.
 
+`load_grid` keeps the Grid it built for each archive, survey, station and
+channel choice, with the archive's modification time and size, and returns
+the kept Grid while both are unchanged, without opening the file. The Time
+Series tree and the window chooser read the same grid many times. An
+edit of the archive that keeps both its size and its modification time is
+not seen.
+
 `read_span` returns the grid's span alone (its first sample and one past its
 last) from the HDF5 attributes `load_grid` builds the grid from: the runs'
 `time_period` and the first channel's `sample_rate` and length. It opens the
@@ -44,6 +51,8 @@ Cross-powers tabs' window bars read every archive's span this way.
 
 from __future__ import annotations
 
+import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -156,11 +165,41 @@ def _grid(handle: MTH5, station: str, survey: str, comps):
     return runs, comps, sample_rate, t0, n, station_group.hdf5_group.name
 
 
-def load_grid(mth5_path: str | Path, survey_name: str, station: str, comps=None) -> Grid:
-    """Build the station's `Grid` from its run metadata.
+# kept Grids: (resolved path, survey, station, channel choice) -> (stamp, Grid)
+_KEPT: dict[tuple, tuple[tuple[int, int], Grid]] = {}
+_KEPT_LOCK = threading.Lock()
 
-    Opens the MTH5 once, read-only, and reads no samples. The scalar gain of
-    each channel comes from the first run's filter chain
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    """Return (modification time in ns, size) of a file, or None when it cannot be stat'ed."""
+    try:
+        status = os.stat(path)
+    except OSError:
+        return None
+    return status.st_mtime_ns, status.st_size
+
+
+def clear_kept_grids() -> None:
+    """Empty the store of Grids `load_grid` keeps."""
+    with _KEPT_LOCK:
+        _KEPT.clear()
+
+
+def load_grid(mth5_path: str | Path, survey_name: str, station: str, comps=None) -> Grid:
+    """Return the station's `Grid`, built from its run metadata or kept from an earlier call.
+
+    The Grid is kept for the resolved path, the survey, the station and the
+    channel choice, with the archive's modification time (ns) and size taken
+    before the read. A later call that finds both unchanged returns the kept
+    Grid and opens no file; a changed archive is read again and its Grid
+    replaces the kept one. A Grid is kept only when the archive's time and
+    size after the read equal those before it, and a read that raises keeps
+    nothing. An edit of the archive that keeps both its size and its
+    modification time is not seen. The kept Grid is shared by every caller,
+    which must not change it.
+
+    A read opens the MTH5 once, read-only, and reads no samples. The scalar
+    gain of each channel comes from the first run's filter chain
     (`mt_workbench.timefreq._scalar_gain`).
 
     Args:
@@ -178,6 +217,23 @@ def load_grid(mth5_path: str | Path, survey_name: str, station: str, comps=None)
     Raises:
         ValueError: If the station has no runs with data.
     """
+    resolved = Path(mth5_path).resolve()
+    key = (str(resolved), survey_name, station, None if comps is None else tuple(comps))
+    before = _stamp(resolved)
+    if before is not None:
+        with _KEPT_LOCK:
+            kept = _KEPT.get(key)
+        if kept is not None and kept[0] == before:
+            return kept[1]
+    grid = _read_grid(mth5_path, survey_name, station, comps)
+    if before is not None and _stamp(resolved) == before:
+        with _KEPT_LOCK:
+            _KEPT[key] = (before, grid)
+    return grid
+
+
+def _read_grid(mth5_path: str | Path, survey_name: str, station: str, comps) -> Grid:
+    """Read the station's `Grid` from the archive (`load_grid` without the kept Grids)."""
     handle = _open(mth5_path)
     try:
         runs, comps, sample_rate, t0, n, group = _grid(handle, station, survey_name, comps)
