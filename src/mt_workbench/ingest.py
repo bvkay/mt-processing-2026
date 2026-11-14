@@ -115,6 +115,7 @@ import re
 import time
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pandas as pd
 from loguru import logger
@@ -131,7 +132,7 @@ from .instruments import (  # noqa: F401
 from .noise import apply_filters_arrays
 from .products import H_TILT_PREFIX, ROT_H_PARTS_PREFIX, ROT_H_PREFIX, apply_site_frame, parse_h_tilt, parse_rot_h_part
 from .survey import SiteConfig, Survey, distance_km
-from .timefreq import _real_runs
+from .timefreq import _attr_text, _real_runs, _real_runs_h5
 
 
 def default_archive_path(survey: Survey, site_name: str, ignore_filters: bool = False) -> Path:
@@ -190,36 +191,77 @@ def _run_comment(run_group) -> str:
     return "" if comment is None else str(getattr(comment, "value", comment) or "")
 
 
+def _comment_attr(attrs) -> str:
+    """Return a run's comment from its HDF5 attributes as the mth5 run metadata gives it.
+
+    mth5 reads the ``comments`` attribute, or ``comments.value`` when that is
+    stored (it wins over ``comments``), into an mt_metadata `Comment`: a
+    stored "none" in any case is no comment, and a text holding "|" is
+    split on it as "time | author | text", the last piece kept without its
+    surrounding spaces. Bytes are decoded as UTF-8, where the getter raises.
+    Two kinds of text give another result through the getter: a JSON object
+    or list (``{...}``, ``[...]``), which it parses, and a text of three "|"
+    pieces whose first piece is not a time, on which it raises. Here the
+    first is returned as stored and the second as its last piece. No
+    comment the workbench writes is of either kind.
+
+    Args:
+        attrs: The run group's HDF5 attributes.
+
+    Returns:
+        str: The comment, "" for no comment.
+    """
+    if "comments.value" in attrs:
+        value = attrs["comments.value"]
+    elif "comments" in attrs:
+        value = attrs["comments"]
+    else:
+        return ""
+    text = _attr_text(value)
+    if text.lower() == "none":
+        return ""
+    if "|" in text:
+        text = text.split("|")[-1].strip()
+    return text
+
+
 def _all_real_run_comments(path: Path) -> list[str] | None:
     """Return the comment of every real run in an archive's station, earliest first.
 
-    Real runs come from `_real_runs`, which skips the auxiliary station-level
-    groups of mth5 and aurora. The archive is opened read-only.
+    The archive is opened read-only with h5py, as `MTH5.open_mth5` opens it
+    in mode "r" (with the HDF5 file lock), and closed before the function
+    returns. The station is the first one of the first survey group, in
+    h5py order; its real runs are `mt_workbench.timefreq._real_runs_h5`,
+    which skips the auxiliary station-level groups of mth5 and aurora, and
+    each comment is read from the run's attributes (`_comment_attr`). No
+    mth5 or mt_metadata object is built.
 
     Args:
         path (Path): MTH5 file with one station.
 
     Returns:
         list of str or None: The comments; an empty list for an archive with
-        no real run; None when the file does not exist or is a ``.part``
-        temporary file of `build_variant`, which is moved onto the final
-        name with `os.replace` once every run is written and both files are
-        closed.
+        no survey, no station or no real run; None when the file does not
+        exist or is a ``.part`` temporary file of `build_variant`, which is
+        moved onto the final name with `os.replace` once every run is
+        written and both files are closed.
+
+    Raises:
+        OSError: If the file is not an HDF5 file or cannot be opened (held
+            by a writer, for one).
     """
     path = Path(path)
     if path.suffix == ".part" or not path.exists():
         return None
-    m = MTH5()
-    m.open_mth5(path, mode="r")
-    try:
-        stations = m.station_list
-        if not stations:
+    with h5py.File(path, mode="r") as handle:
+        surveys = handle.get("Experiment/Surveys")
+        if not isinstance(surveys, h5py.Group) or not len(surveys):
             return []
-        survey_name = m.surveys_group.groups_list[0]
-        station = m.get_station(stations[0], survey=survey_name)
-        return [_run_comment(station.get_run(run_id)) for run_id, _start, _end in _real_runs(station)]
-    finally:
-        m.close_mth5()
+        stations = surveys[next(iter(surveys))].get("Stations")
+        if not isinstance(stations, h5py.Group) or not len(stations):
+            return []
+        group = stations[next(iter(stations))]
+        return [_comment_attr(group[run_id].attrs) for run_id, _start, _end in _real_runs_h5(group)]
 
 
 def _earliest_real_run_comment(path: Path) -> str | None:
