@@ -34,6 +34,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `crosspower_workers_unit.py`: Cross-powers tab: the worker count. *external*
 - `crosspower_unit.py`: `mt_workbench.crosspower`: windows, bins, chunks, stacked impedance.
 - `span_cache_unit.py`: record spans read for the window bars. *external*
+- `grid_cache_unit.py`: the Grids `load_grid` keeps: no file opened while the archive is unchanged, read again after a change, per survey, channel choice and path spelling.
 - `windows_unit.py`: the windows offered for a record.
 - `segment_unit.py`: spectra, spectrogram and coherence of a loaded window.
 - `psd_ladder_unit.py`: the whole-spectrum PSD, with gaps.
@@ -52,6 +53,8 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 ## Ingest
 
 - `ingest_unit.py`: `mt_workbench.ingest`: raw archive, variant, real LEMI-424 and EDL hours. *external*
+- `real_runs_unit.py`: a station's runs read from HDF5 attributes, against the mth5 run metadata getter, with no run metadata built.
+- `run_comments_unit.py`: run comments read from HDF5 attributes, against the read through mth5; `variant_ready` and `archive_filter_kinds` on a built variant.
 - `ingest_site_cli_unit.py`: `ingest_site.py`: `--all`, `--parallel`, the DC level line. *external*
 - `lemi424_ingest_unit.py`: LEMI-424 ingest: names, E sign, metadata. *external*
 - `b423_cut_file_unit.py`: a LEMI-423 file cut short ends its run.
