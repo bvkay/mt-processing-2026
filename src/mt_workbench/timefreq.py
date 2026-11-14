@@ -51,12 +51,14 @@ rather than drawn as a hole.
 
 from __future__ import annotations
 
+import json
 import time
 import warnings
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pandas as pd
 from loguru import logger
@@ -179,24 +181,146 @@ def _scalar_gain(channel) -> tuple[float, bool]:
     return gain, skipped
 
 
+# the null time mt_metadata writes for an unset time period
+_NULL_TIME = pd.Timestamp("1980-01-01T00:00:00+00:00")
+_NULL_TIME_TEXT = "1980-01-01T00:00:00+00:00"
+
+
+def _attr_text(value) -> str:
+    """Return an HDF5 attribute value as text, bytes decoded as UTF-8."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return str(value)
+
+
+def _utc(text: str) -> pd.Timestamp:
+    """Parse a stored time as mt_metadata's MTime reads it, in UTC.
+
+    A time without a zone is taken as UTC and one with another zone is
+    converted to UTC. A "+00:00" time is parsed as it is, which gives the
+    same value as ``pd.Timestamp(str(MTime))``.
+    """
+    if text.endswith("+00:00"):
+        return pd.Timestamp(text)
+    t = pd.Timestamp(text)
+    t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+    return pd.Timestamp(t.isoformat())
+
+
+def _recorded_channels(attrs) -> list[str] | None:
+    """Return the channels a run's ``channels_recorded_*`` attributes list, None when they cannot be read."""
+    names = []
+    for kind in ("auxiliary", "electric", "magnetic"):
+        key = f"channels_recorded_{kind}"
+        if key not in attrs:
+            continue
+        value = attrs[key]
+        if isinstance(value, (str, bytes)):
+            text = _attr_text(value).strip()
+            if not (text.startswith("[") and text.endswith("]")):
+                return None
+            try:
+                value = json.loads(text)
+            except ValueError:
+                return None
+        names.extend(_attr_text(v) for v in value)
+    return names
+
+
+def _run_period(run: h5py.Group) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """Return a run group's period as the mth5 run metadata getter returns it.
+
+    mth5 `RunGroup.metadata` widens the stored run period to its channels
+    (mt_metadata `Run.update_time_period`): the earliest channel start and
+    the latest channel end, the null 1980 time ignored, a null run end or
+    start replaced, never narrowed. It does so whenever the run has a stored
+    period other than the null time at both ends, when the run lists no
+    recorded channels, or when the channels it lists differ in number and
+    in name from the datasets it holds. A missing ``time_period``
+    attribute is the null time.
+
+    The stored strings of each channel are compared with the run's first,
+    and the times are parsed only for a run whose channels differ, so the
+    common case reads text alone.
+    """
+    attrs = run.attrs
+    start_text = _attr_text(attrs.get("time_period.start", _NULL_TIME_TEXT))
+    end_text = _attr_text(attrs.get("time_period.end", _NULL_TIME_TEXT))
+    members = []
+    for name, member in run.items():
+        if name == "Features" or not isinstance(member, h5py.Dataset):
+            continue
+        ch = member.attrs
+        if "time_period.start" not in ch or "time_period.end" not in ch:
+            continue
+        cs, ce = ch["time_period.start"], ch["time_period.end"]
+        if _attr_text(cs) != start_text or _attr_text(ce) != end_text:
+            members.append((_attr_text(cs), _attr_text(ce)))
+    start, end = _utc(start_text), _utc(end_text)
+    if not members:
+        return start, end
+    if start == _NULL_TIME and end == _NULL_TIME:
+        # the getter re-reads the channels of a null-period run only when the
+        # run lists none, or lists others than it holds
+        recorded = _recorded_channels(attrs)
+        held = list(run)
+        if recorded and not (len(recorded) != len(held) and set(recorded) != set(held)):
+            return start, end
+    starts = [t for t in (_utc(a) for a, _ in members) if t != _NULL_TIME]
+    ends = [t for t in (_utc(b) for _, b in members) if t != _NULL_TIME]
+    if starts and (start == _NULL_TIME or start > min(starts)):
+        start = min(starts)
+    if ends and (end == _NULL_TIME or end < max(ends)):
+        end = max(ends)
+    return start, end
+
+
+def _real_runs_h5(group: h5py.Group) -> list[tuple[str, pd.Timestamp, pd.Timestamp]]:
+    """List every run group of a station holding data, earliest first, from HDF5 attributes.
+
+    Gives what `_real_runs` gave through the mth5 run metadata getter, with
+    no mth5 or mt_metadata object built. Each subgroup of the station is a
+    candidate, in h5py order; its period is `_run_period`. A run is kept
+    when it starts in 1990 or later and ends after it starts, so the
+    auxiliary station groups of mth5 and aurora (Features,
+    Fourier_Coefficients, Transfer_Functions), whose period is the null
+    1980-01-01, are left out. A dataset among the run groups is skipped
+    (the getter raises on it).
+
+    Args:
+        group (h5py.Group): The station's open HDF5 group.
+
+    Returns:
+        list of tuple: ``(run_id, start, end)``, UTC, sorted by start, runs
+        with the same start in h5py order.
+    """
+    runs = []
+    for run_id, run in group.items():
+        if not isinstance(run, h5py.Group):
+            continue
+        start, end = _run_period(run)
+        if start.year < 1990 or end <= start:
+            continue
+        runs.append((run_id, start, end))
+    return sorted(runs, key=lambda r: r[1])
+
+
 def _real_runs(station_group) -> list[tuple[str, pd.Timestamp, pd.Timestamp]]:
     """List every run group holding data, earliest first.
 
     Aurora and mth5 write auxiliary station-level groups (Features,
     Fourier_Coefficients, Transfer_Functions) whose time period is the null
     1980-01-01; they are skipped, as `mt_workbench.qc.longest_run` skips them.
+    The runs are read from the HDF5 attributes of the station's group
+    (`_real_runs_h5`), which gives the periods the mth5 run metadata gives.
+
+    Args:
+        station_group: An mth5 station group.
 
     Returns:
         list of tuple: ``(run_id, start, end)``.
     """
-    runs = []
-    for run_id in station_group.groups_list:
-        t = station_group.get_run(run_id).metadata.time_period
-        start, end = pd.Timestamp(str(t.start)), pd.Timestamp(str(t.end))
-        if start.year < 1990 or end <= start:
-            continue
-        runs.append((run_id, start, end))
-    return sorted(runs, key=lambda r: r[1])
+    return _real_runs_h5(station_group.hdf5_group)
 
 
 def load_station(

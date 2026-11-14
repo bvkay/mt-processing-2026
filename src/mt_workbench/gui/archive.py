@@ -52,7 +52,7 @@ import pandas as pd
 from mth5.helpers import validate_name
 from mth5.mth5 import MTH5
 
-from mt_workbench.timefreq import _real_runs, _scalar_gain
+from mt_workbench.timefreq import _real_runs, _real_runs_h5, _scalar_gain
 from mt_workbench.gui import channels
 
 
@@ -199,10 +199,11 @@ def load_grid(mth5_path: str | Path, survey_name: str, station: str, comps=None)
 def read_span(mth5_path: str | Path, survey_name: str, station: str) -> tuple[pd.Timestamp, pd.Timestamp]:
     """Return the span of a station's `Grid` from the archive's HDF5 attributes alone.
 
-    The same arithmetic as `load_grid` on the same values: the runs are the
-    station's groups with a `time_period` from 1990 on and an end after the
-    start (`mt_workbench.timefreq._real_runs`), earliest first; the sample
-    rate is the first run's first channel's (`channels.display` order), and
+    The same arithmetic as `load_grid` on the same values: the runs are
+    those `load_grid` reads (`mt_workbench.timefreq._real_runs_h5`, the
+    groups with a period from 1990 on and an end after the start), earliest
+    first; the sample rate is the first run's first channel's
+    (`channels.display` order), and
     the grid ends one sample past the last run's start plus that channel's
     length in the last run. Both names are first made group names as mth5
     makes them for `load_grid` (`MTH5._make_h5_path` applies
@@ -232,18 +233,9 @@ def read_span(mth5_path: str | Path, survey_name: str, station: str) -> tuple[pd
         if survey_key not in surveys or station_key not in surveys[survey_key]["Stations"]:
             raise KeyError(f"{station}: not in survey {survey_name} of {Path(mth5_path).name}")
         group = surveys[survey_key]["Stations"][station_key]
-        runs = []
-        for name, run in group.items():
-            if "time_period.start" not in run.attrs:
-                continue
-            start = pd.Timestamp(str(run.attrs["time_period.start"]))
-            end = pd.Timestamp(str(run.attrs["time_period.end"]))
-            if start.year < 1990 or end <= start:
-                continue
-            runs.append((name, start, end))
+        runs = _real_runs_h5(group)
         if not runs:
             raise ValueError(f"{station}: no runs with data")
-        runs.sort(key=lambda r: r[1])
         first = group[runs[0][0]]
         comp = channels.display(list(first))[0]
         sample_rate = float(first[comp].attrs["sample_rate"])
