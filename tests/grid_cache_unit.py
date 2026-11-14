@@ -35,6 +35,11 @@ This test fails if:
    the archive.
 7. `clear_kept_grids` leaves a Grid kept: the next call does not open the
    file.
+8. Two calls for one archive under two spellings of its path (relative,
+   then absolute; and absolute, then relative on a second archive) do not
+   each return a Grid whose `path` is the spelling that call passed, or
+   the second call opens a file, or the two Grids differ in any other
+   field.
 """
 
 from __future__ import annotations
@@ -44,6 +49,7 @@ import shutil
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import h5py
@@ -270,11 +276,35 @@ def test_clear() -> None:
     check(opened > 0, f"after clear_kept_grids the next call reads the archive ({opened} opens)")
 
 
+def test_path_spelling() -> None:
+    """Clause 8."""
+    second = SCRATCH / "G02.h5"
+    shutil.copy(PATH, second)
+    here = os.getcwd()
+    os.chdir(SCRATCH)
+    try:
+        for path, relative_first in ((PATH, True), (second, False)):
+            relative, absolute = Path(path.name), path.resolve()
+            spellings = (relative, absolute) if relative_first else (absolute, relative)
+            clear()
+            first = archive.load_grid(spellings[0], SURVEY, STATION)
+            OPENS["n"] = 0
+            later = archive.load_grid(spellings[1], SURVEY, STATION)
+            opened = OPENS["n"]
+            rest_equal = replace(later, path=first.path) == first
+            check(first.path == spellings[0] and later.path == spellings[1] and opened == 0 and rest_equal,
+                  f"{path.name}, {'relative then absolute' if relative_first else 'absolute then relative'}: "
+                  f"paths {str(first.path)!r} and {str(later.path)!r}, {opened} opens on the second call, "
+                  f"other fields equal {rest_equal}")
+    finally:
+        os.chdir(here)
+
+
 def main() -> int:
     build(PATH)
     start = time.time()
     for test in (test_unchanged, test_changed, test_raise_not_kept, test_change_during_read,
-                 test_channel_choice, test_threads, test_clear):
+                 test_channel_choice, test_threads, test_clear, test_path_spelling):
         test()
     if FAILS:
         print(f"FAIL  grid_cache_unit ({len(FAILS)} checks failed)")

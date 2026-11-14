@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import h5py
@@ -224,7 +224,9 @@ def load_grid(mth5_path: str | Path, survey_name: str, station: str, comps=None)
         with _KEPT_LOCK:
             kept = _KEPT.get(key)
         if kept is not None and kept[0] == before:
-            return kept[1]
+            grid = kept[1]
+            path = Path(mth5_path)
+            return grid if grid.path == path else replace(grid, path=path)
     grid = _read_grid(mth5_path, survey_name, station, comps)
     if before is not None and _stamp(resolved) == before:
         with _KEPT_LOCK:
