@@ -139,7 +139,8 @@ def load(archive_dir) -> dict[tuple[str, str], tuple[tuple, dict]]:
     Returns:
         dict: (survey, site) to (stamp, runs); {} when the file is missing,
         does not parse, is of another layout or another version, or when
-        any record in it is damaged.
+        any record in it is damaged (any error while the file is read or a
+        record is decoded, with a line in the log).
     """
     version = code_version()
     if not version:
@@ -159,7 +160,7 @@ def load(archive_dir) -> dict[tuple[str, str], tuple[tuple, dict]]:
         return out
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, KeyError, TypeError) as exc:  # a damaged, cut or foreign file starts empty
+    except Exception as exc:  # noqa: BLE001 (a file that cannot be used starts empty, whatever it holds)
         logger.info(f"{index_path(archive_dir)} not used: {type(exc).__name__}: {exc}")
         return {}
 

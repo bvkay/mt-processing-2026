@@ -12,8 +12,10 @@ S1's modification time alone (os.utime), S2's size alone (an attribute
 written with h5py, the old modification time put back), S3 both (an
 attribute written with h5py). Then the file is replaced by one of another
 version, by random bytes, by its first half, and by a JSON file of another
-layout. Last, a folder where the file cannot be written (a directory named
-runs_index.json in its place) opened in an `AvailabilityChart`.
+layout, and by two JSON files nested 100,000 deep (at the top, and inside
+the list of records). Last, a folder where the file cannot be written (a
+directory named runs_index.json in its place) opened in an
+`AvailabilityChart`.
 
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/runs_index_unit.py
@@ -37,7 +39,11 @@ Usage:
    reads do not all land with their runs, a Qt slot raises, or no line
    saying the file was not written reaches the log;
 5. a mutant `RunsCache.kept` that matches a record on the path alone
-   passes clause 2 (so clause 2 can tell a changed archive).
+   passes clause 2 (so clause 2 can tell a changed archive);
+6. a file nested 100,000 deep, at the top or inside the list of records,
+   makes `load_kept` raise or give any record, leaves no line in the log
+   saying the file is not used, or is not replaced by the next save with
+   a file that loads every record.
 """
 
 from __future__ import annotations
@@ -180,9 +186,14 @@ def step_answer() -> dict:
 
 
 def step_load() -> dict:
-    """Load the file in a new cache; return how many records it gave."""
+    """Load the file in a new cache; return how many records it gave and the log lines saying it is not used."""
+    from loguru import logger
+
+    said: list[str] = []
+    logger.add(lambda message: said.append(str(message)), level="INFO")
     cache = am.RunsCache()
-    return {"taken": cache.load_kept(MTH5_DIR) if hasattr(cache, "load_kept") else None}
+    taken = cache.load_kept(MTH5_DIR) if hasattr(cache, "load_kept") else None
+    return {"taken": taken, "said": sum("not used" in line for line in said)}
 
 
 def step_answer_mutant() -> dict:
@@ -337,6 +348,18 @@ def main() -> int:
         check(3, loaded.get("taken") == 0 and again.get("taken") == 3,
               f"file of {case}: records taken {loaded.get('taken')} (want 0); after the next save "
               f"{again.get('taken')} (want 3)")
+    deep = 100_000
+    nested = {"at the top": "[" * deep + "]" * deep,
+              "inside the records": json.dumps(dict(doc, records=["@"])).replace('"@"', "[" * deep + "]" * deep)}
+    for case, data in nested.items():
+        index.write_text(data, encoding="utf-8")
+        loaded = in_new_process("load")
+        in_new_process("fill")
+        again = in_new_process("load")
+        check(6, loaded.get("taken") == 0 and (loaded.get("said") or 0) >= 1 and again.get("taken") == 3,
+              f"file nested {deep:,} deep {case}: records taken {loaded.get('taken')} (want 0; "
+              f"{loaded.get('error', 'no raise')}); log lines saying not used {loaded.get('said')} (want 1); after "
+              f"the next save {again.get('taken')} (want 3)")
 
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
