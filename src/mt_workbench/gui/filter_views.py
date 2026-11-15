@@ -8,7 +8,9 @@ Draws a `mt_workbench.gui.filter_preview.PreviewResult`; the computation is done
 * `SeriesPreview`: Bx, By, Ex, Ey stacked on one x axis
   (`plots.stack_plots`, gaps as holes, peak decimation; only the samples that
   hold data are handed on, `plots.covered_series`), the raw trace light
-  grey behind the filtered one in the channel colour. Zoom is locked to the
+  grey behind the filtered one in the channel colour. Each of the three
+  curves gets the lines at the edges of its gaps (`plots.GapEdges`) in its
+  own pen while it is on show. Zoom is locked to the
   window as on the Time Series tab: x only, clamped to the window's ends, y
   following the visible data. With no filters the raw trace is drawn alone
   in the channel colour. The series are offset-removed, the segment's
@@ -38,7 +40,9 @@ from PySide6.QtWidgets import (
 )
 
 from mt_workbench.gui import channels, theme
-from mt_workbench.gui.plots import clear_layout, covered_series, follow_visible_y, share_x_axis, stack_plots
+from mt_workbench.gui.plots import (
+    clear_layout, covered_series, follow_visible_y, gap_edges, share_x_axis, stack_plots,
+)
 from mt_workbench.gui.qc_plots import draw_psd, psd_plot
 from mt_workbench.gui.tabs.spectra import PANELS, legend_name, panel
 
@@ -133,6 +137,9 @@ class SeriesPreview(QWidget):
             self.raw_items[comp] = plot.getPlotItem().listDataItems()[0]
             self.filtered_items[comp] = plot.plot(pen=theme.pen(comp), connect="finite")
             self.removed_items[comp] = plot.plot(pen=theme.pen(comp), connect="finite")
+            edges = gap_edges(plot)  # the samples beside the gaps of the filtered and removed curves too
+            edges.add_curve(self.filtered_items[comp])
+            edges.add_curve(self.removed_items[comp])
             box = plot.getViewBox()
             box.setMouseEnabled(x=True, y=False)
             box.setLimits(xMin=0.0, xMax=duration, maxXRange=duration,

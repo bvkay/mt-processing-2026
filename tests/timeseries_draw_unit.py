@@ -5,9 +5,13 @@ Unit test for what the Time Series tab hands its plots (run headless)
 The tab draws Segments built here, in a MainWindow with no survey open:
 a burst-like window (2400 Hz, 30 min, a 2 s burst every 30 s from 7 s, so
 it starts and ends in a gap), a continuous window (1000 Hz, 10 min) and the
-same with one 30 s gap. The reference is a draw of every sample, kept
+same with one 30 s gap, and windows with short runs between gaps
+(`run_segment`). The reference is a draw of every sample, kept
 here (`every_sample_series`: one float64 value per sample, offsets added,
 NaN in the gaps), drawn through `stack_plots` into a box of the same size.
+The draw without lines is the tab's own draw of a Segment with a plain
+`WindowSpan` in place of each panel's span item (`without_lines`), so it
+draws no line at the gap edges.
 
 **This test fails if**
 
@@ -77,7 +81,40 @@ NaN in the gaps), drawn through `stack_plots` into a box of the same size.
     holes listed in order, a break point falls on a sample with data, or
     two handed samples that are not neighbours have no break between them;
 (15) a window that is all gap raises in the draw, or a panel holds a
-    finite point or curve ink.
+    finite point or curve ink;
+(16) at the full view of two Segments with short runs (the burst window with
+    a run of 40 samples alone inside a gap, and a 10 Hz window of 42 h with
+    four gaps and two runs of 80 samples between gaps), the runs holding
+    values a little above the rest of the window: a pixel column that holds
+    a sample of a run has no ink in the run's colour in the rows of the run
+    that no other sample within one column reaches; or a sample the curve
+    leaves out of what it hands to the paint (a decimation block that holds
+    a break, found from the curve's display data) is not among the samples
+    a line of the span item stands for; or a line stands for a sample more
+    than one pixel column from its x;
+(17) on those two Segments and on the burst window, at the full view, at a
+    view of three bursts (an hour across the 57 s gap for the 42 h window)
+    and at 200 samples across the start of a run, a pixel column farther
+    than one column from every span of data holds ink in the channel's
+    colour (gaps drawn as holes);
+(18) at each of those views a panel's y range differs from the y range of
+    the same Segment drawn in the tab without the lines (`without_lines`),
+    each worked out again from what the curve paints (`settle_y`);
+(19) at 200 samples across the start of a run (of a burst on the burst
+    window), and at the full view, an hour and 200 samples of a 42 h window
+    without a gap, a grab of the tab differs from the draw without the lines
+    in any pixel, or the span item draws a line;
+(20) on the window with the lone run at the full view, with Log X or Log Y
+    on in the panels' menu or the FFT on in the top panel's menu, the span
+    item of that panel draws a line; or in the linear mode, before and after,
+    a panel's span item draws none;
+(21) the Filter Data preview of the window with the lone run, with
+    filtered arrays: at the full view the run is not inked in the modes
+    that show the curve it belongs to: its filtered curve in After and
+    Both, its removed curve in Removed (in the channel colour, in the rows
+    of the run that no other sample within one column reaches), and its
+    raw curve in Before (the grab differs in the run's columns from the
+    same grab with the span items hidden).
 
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/timeseries_draw_unit.py
@@ -113,7 +150,7 @@ from mt_workbench.gui import channels, theme  # noqa: E402
 from mt_workbench.gui.app import MainWindow  # noqa: E402
 from mt_workbench.gui.filter_views import SeriesPreview  # noqa: E402
 from mt_workbench.gui.jobs import JobRunner  # noqa: E402
-from mt_workbench.gui.plots import follow_visible_y, stack_plots  # noqa: E402
+from mt_workbench.gui.plots import WindowSpan, covered_series, follow_visible_y, stack_plots  # noqa: E402
 from mt_workbench.gui.segment import Segment  # noqa: E402
 from mt_workbench.gui.tabs.timeseries import MIN_SPAN_SAMPLES  # noqa: E402
 
@@ -297,6 +334,174 @@ def set_view(app, plots, lo, hi) -> None:
 def y_ranges(plots) -> list:
     """Return each panel's y range."""
     return [tuple(float(v) for v in p.getViewBox().viewRange()[1]) for p in plots]
+
+
+def run_segment(lone: bool) -> tuple[Segment, list]:
+    """Return a Segment with short runs between gaps, and the runs as (first, end) samples.
+
+    `lone`: the burst window with a run of 40 samples alone inside its first
+    gap; else a 10 Hz window of 42 h with a 6 h gap, a run of 80 samples, a
+    57 s gap, data, a 13 h gap, a run of 80 samples, a 57 s gap and data.
+    The runs hold values a little above the largest of the rest of the
+    window, inside the margin the y range leaves above the data.
+    """
+    if lone:
+        fs, duration = 2400.0, 1800.0
+        covered = np.zeros(int(duration * fs), bool)
+        for start in np.arange(7.0, duration, 30.0):
+            a = int(round(start * fs))
+            covered[a:a + int(2 * fs)] = True
+        a = int(round(21.3 * fs))  # inside the first gap, off the grid lines
+        runs = [(a, a + 40)]
+        seed = 1
+    else:
+        fs, duration = 10.0, 42 * 3600.0
+        covered = np.ones(int(duration * fs), bool)
+        runs = []
+        for g0, r0 in ((20000.0, 41600.0), (80000.0, 126800.0)):
+            covered[int(g0 * fs):int(r0 * fs)] = False
+            covered[int((r0 + 8) * fs):int((r0 + 65) * fs)] = False
+            runs.append((int(r0 * fs), int((r0 + 8) * fs)))
+        seed = 3
+    for a, b in runs:
+        covered[a:b] = True
+    segment = make_segment(fs, duration, covered, seed)
+    rest = covered.copy()
+    for a, b in runs:
+        rest[a:b] = False
+    rng = np.random.default_rng(7)
+    for values in segment.arrays.values():
+        hi, lo = float(values[rest].max()), float(values[rest].min())
+        for a, b in runs:
+            values[a:b] = (hi + (hi - lo) * rng.uniform(0.01, 0.06, b - a)).astype("float32")
+    return segment, runs
+
+
+def without_lines(plots) -> None:
+    """Replace the span item of each plot by a plain `WindowSpan` of the same extent, which draws nothing."""
+    for plot in plots:
+        item = plot.getPlotItem()
+        for span in [i for i in item.items if isinstance(i, WindowSpan)]:
+            item.removeItem(span)
+            item.addItem(WindowSpan(*span.span, plot_item=item))
+
+
+def settle_y(app: QApplication, plots) -> None:
+    """Work each panel's y range out again from what its curve now paints.
+
+    The y range a panel holds after a change of the x range can depend on
+    the views before it; worked out again here, it depends on the present
+    view alone, so two draws can be compared.
+    """
+    for plot in plots:
+        plot.getViewBox().updateAutoRange()
+    pump(app, 0.3)
+
+
+def span_item(plot):
+    """Return the item of a plot that gives the window's extent."""
+    return next(i for i in plot.getPlotItem().items if isinstance(i, WindowSpan))
+
+
+def item_lines(plot) -> list:
+    """Return the lines the span item of a plot draws at the present view (none for an item without lines)."""
+    item = span_item(plot)
+    return list(item.lines()) if hasattr(item, "lines") else []
+
+
+def colour_mask(rgb: np.ndarray, colour) -> np.ndarray:
+    """Return the pixels of an RGB array within 60 of a colour (the sum of the three differences)."""
+    c = QColor(colour)
+    return np.abs(rgb.astype(int) - np.array([c.red(), c.green(), c.blue()])).sum(axis=2) < 60
+
+
+def panel_frame(plot) -> tuple:
+    """Return the view rectangle in widget pixels and the view range: (left, top, width, height, x0, x1, y0, y1)."""
+    vb = plot.getViewBox()
+    r = vb.sceneBoundingRect()
+    (x0, x1), (y0, y1) = vb.viewRange()
+    return r.left(), r.top(), r.width(), r.height(), x0, x1, y0, y1
+
+
+def run_columns_unlinked(plot, colour, t, v, run, rgb=None) -> tuple[int, int, int]:
+    """Return the columns of the runs in view, those with no ink in the rows only a run reaches, and those without such rows.
+
+    t, v: times and values of the samples with data; run: which of them
+    belong to a short run.
+    """
+    left, top, width, height, x0, x1, y0, y1 = panel_frame(plot)
+    ink = colour_mask(grab(plot) if rgb is None else rgb, colour)
+    c_lo, c_hi = int(np.ceil(left)), int(np.floor(left + width)) - 1
+    r_lo, r_hi = int(np.ceil(top)), int(np.floor(top + height)) - 1
+    col = np.floor(left + (t - x0) / (x1 - x0) * width).astype(np.int64)
+    row = np.floor(top + (y1 - v) / (y1 - y0) * height).astype(np.int64)
+    cols = [c for c in np.unique(col[run]) if c_lo <= c <= c_hi]
+    missing = bare = 0
+    for c in cols:
+        mine = run & (col == c)
+        rows = np.arange(max(int(row[mine].min()), r_lo), min(int(row[mine].max()), r_hi) + 1)
+        near = ~run & (np.abs(col - c) <= 1)
+        if near.any():
+            rows = rows[(rows < row[near].min() - 1) | (rows > row[near].max() + 1)]
+        if rows.size == 0:
+            bare += 1
+        elif not ink[rows, c].any():
+            missing += 1
+    return len(cols), missing, bare
+
+
+def left_out(curve, x0: float, x1: float) -> tuple[np.ndarray, np.ndarray]:
+    """Return the samples with data in x0 to x1 that the curve hands no point of to the paint.
+
+    Worked out from the curve's display data: with peak decimation it holds
+    two points a block at the time of the block's middle sample, NaN for a
+    block that holds a break. Returns the samples of such blocks, and those
+    after the last whole block when that stretch holds a break.
+    """
+    x, y = curve.xData, curve.yData
+    xd, yd = curve.getData()
+    none = np.empty(0, np.int64)
+    if xd is None or xd.size < 4 or xd.size % 2 or not np.array_equal(xd[0::2], xd[1::2]):
+        return none, none  # not reduced: every handed point is painted
+    centre = np.searchsorted(x, xd[0::2])
+    ds = int(centre[1] - centre[0])
+    first = int(centre[0]) - ds // 2
+    blocks = np.flatnonzero(np.isnan(yd[0::2]))
+    idx = (first + blocks[:, None] * ds + np.arange(ds)).ravel()
+    tail = np.arange(first + centre.size * ds, min(x.size, first + (centre.size + 1) * ds))
+    if not np.isnan(y[tail]).any():
+        tail = none
+    out = []
+    for part in (idx, tail):
+        part = part[(part >= 0) & (part < x.size)]
+        out.append(part[np.isfinite(y[part]) & (x[part] >= x0) & (x[part] <= x1)])
+    return out[0], out[1]
+
+
+def ink_in_gaps(plot, colour, spans_t, rgb=None) -> int:
+    """Return the pixel columns of a panel that hold ink and lie farther than one column from every span of data."""
+    left, _top, width, _height, x0, x1, _y0, _y1 = panel_frame(plot)
+    ink = colour_mask(grab(plot) if rgb is None else rgb, colour)
+    c_lo, c_hi = int(np.ceil(left)), int(np.floor(left + width)) - 1
+    data = np.zeros(ink.shape[1] + 2, bool)
+    for a, b in spans_t:
+        if b < x0 or a > x1:
+            continue
+        ca = int(np.floor(left + (max(a, x0) - x0) / (x1 - x0) * width))
+        cb = int(np.floor(left + (min(b, x1) - x0) / (x1 - x0) * width))
+        data[max(ca - 1, 0):cb + 2] = True
+    inked = np.flatnonzero(ink[:, c_lo:c_hi + 1].any(axis=0)) + c_lo
+    return int(np.sum(~data[inked]))
+
+
+def spans_in_time(segment) -> list:
+    """Return the first and last time of each span of data of a Segment."""
+    covered = np.ones(segment.n, bool)
+    for a, b in segment.gaps:
+        covered[a:b] = False
+    d = np.diff(np.r_[0, covered.astype(np.int8), 0])
+    fs = segment.sample_rate
+    return [(a / fs, (b - 1) / fs) for a, b in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1))]
 
 
 def main() -> int:
@@ -615,6 +820,140 @@ def main() -> int:
         print(f"  (15) all gap: finite points per panel {finite}, ink columns {inks}")
         check(not any(finite) and not any(inks), 15, f"an all-gap window: finite points {finite}, ink {inks}")
 
+    # (16) to (20): short runs between gaps, the tab with its span items against the same draw without lines
+    lone, lone_runs = run_segment(lone=True)
+    long_win, long_runs = run_segment(lone=False)
+    no_gap = make_segment(10.0, 42 * 3600.0, np.ones(42 * 36000, bool), 4)
+    cases = {"lone run": (lone, lone_runs), "42 h": (long_win, long_runs), "burst": (burst, []),
+             "42 h without a gap": (no_gap, [])}
+    for name, (seg, runs) in cases.items():
+        fs, n = seg.sample_rate, seg.n
+        spans_t = spans_in_time(seg)
+        inner = [b for a, b in seg.gaps if 0 < a and b < n]
+        if name == "42 h":
+            g = seg.gaps[1]  # the 57 s gap after the first run
+            mid = 0.5 * (g[0] + g[1]) / fs
+            middle = ("an hour across the 57 s gap", mid - 1800.0, mid + 1800.0)
+        elif name == "42 h without a gap":
+            middle = ("an hour", n / fs / 2 - 1800.0, n / fs / 2 + 1800.0)
+        else:
+            k = spans_t[10][0]
+            middle = ("three bursts", k - 1.0, k + 63.0)
+        start = runs[0][0] if runs else (inner[10] if inner else n // 2)
+        views = [("full", 0.0, n / fs), middle, ("200 samples", (start - 100) / fs, (start + 100) / fs)]
+        idx = covered_index(seg)
+        t = idx / fs
+        run = np.zeros(idx.size, bool)
+        for a, b in runs:
+            run |= (idx >= a) & (idx < b)
+        seen = {}
+        for bare in (False, True):  # the tab as drawn, then the same draw with a plain `WindowSpan`
+            tab.draw(seg)
+            if bare:
+                without_lines(tab.plots)
+            pump(app, 1.0)
+            for label, lo, hi in views:
+                set_view(app, tab.plots, lo, hi)
+                settle_y(app, tab.plots)
+                seen[bare, label] = (grab(tab.plot_box), y_ranges(tab.plots), [len(item_lines(p)) for p in tab.plots])
+                if bare:
+                    continue
+                holes = [ink_in_gaps(plot, theme.colour(comp), spans_t) for comp, plot in zip(tab.comps, tab.plots)]
+                print(f"  (17) {name}, {label}: lines per panel {seen[bare, label][2]}; ink columns away from the "
+                      f"data {holes}")
+                check(not any(holes), 17, f"{name}, {label}: {holes} ink columns farther than one column from the data")
+                if label != "full" or not runs:
+                    continue
+                for comp, plot in zip(tab.comps, tab.plots):
+                    v = seg.arrays[comp][idx].astype("float64") + seg.offsets[comp]
+                    cols, missing, none = run_columns_unlinked(plot, theme.colour(comp), t, v, run)
+                    curve = plot.getPlotItem().listDataItems()[0]
+                    x_view = plot.getViewBox().viewRange()[0]
+                    pixel = (x_view[1] - x_view[0]) / plot.getViewBox().width()
+                    blocks, tail = left_out(curve, *x_view)
+                    under = np.zeros(curve.xData.size, bool)
+                    far = 0
+                    for _c, at, _low, _high, first, end in (ln for ln in item_lines(plot) if ln[0] is curve):
+                        under[first:end] = True
+                        far += int(max(abs(curve.xData[first] - at), abs(curve.xData[end - 1] - at)) > pixel)
+                    left = np.r_[blocks, tail]
+                    not_under = int((~under[left]).sum())
+                    print(f"  (16) {name} {comp}: {cols} run columns, {missing} without ink in the rows only the run "
+                          f"reaches, {none} without such rows; {left.size} samples left out of the paint beside a "
+                          f"break ({tail.size} after the last block), {not_under} not under a line; {far} lines "
+                          f"standing for a sample over a pixel away")
+                    check(cols > 0 and missing == 0 and none == 0, 16,
+                          f"{name} {comp}: {cols} run columns, {missing} without ink, {none} without rows of the run alone")
+                    check(left.size > 0 and not_under == 0 and far == 0, 16,
+                          f"{name} {comp}: {not_under} of {left.size} samples left out of the paint not under a line, "
+                          f"{far} lines over a pixel from their samples")
+            if name == "lone run" and not bare:
+                # (20) the plot menu's transforms
+                set_view(app, tab.plots, 0.0, n / fs)
+                before = [len(item_lines(plot)) for plot in tab.plots]
+                got = {}
+                for mode, on in (("Log X", lambda s: [p.getPlotItem().setLogMode(x=s) for p in tab.plots]),
+                                 ("Log Y", lambda s: [p.getPlotItem().setLogMode(y=s) for p in tab.plots]),
+                                 ("FFT", lambda s: tab.plots[0].getPlotItem().ctrl.fftCheck.setChecked(s))):
+                    on(True)
+                    pump(app, 0.5)
+                    got[mode] = [len(item_lines(plot)) for plot in (tab.plots[:1] if mode == "FFT" else tab.plots)]
+                    on(False)
+                    pump(app, 0.4)
+                set_view(app, tab.plots, 0.0, n / fs)
+                again = [len(item_lines(plot)) for plot in tab.plots]
+                print(f"  (20) lone run, full view: lines {before}; in {got}; linear again {again}")
+                check(all(k > 0 for k in before) and not any(sum(v) for v in got.values())
+                      and all(k > 0 for k in again), 20,
+                      f"lines {before} linear, {got} in the transforms, {again} linear again")
+        for label, _lo, _hi in views:
+            (a, yt, lines), (b, yb, _none) = seen[False, label], seen[True, label]
+            differ = int((a != b).any(axis=2).sum()) if a.shape == b.shape else -1
+            same_y = all(abs(p - q) <= 1e-9 * max(1.0, abs(q)) for r1, r2 in zip(yt, yb) for p, q in zip(r1, r2))
+            print(f"  (18) {name}, {label}: y ranges as the draw without lines: {same_y}; {differ} pixels differ")
+            check(same_y, 18, f"{name}, {label}: y ranges {yt} against {yb} without lines")
+            if label == "200 samples" or name == "42 h without a gap":
+                print(f"  (19) {name}, {label}: {differ} pixels differ from the draw without lines; lines {lines}")
+                check(differ == 0 and not any(lines), 19,
+                      f"{name}, {label}: {differ} pixels differ from the draw without lines, lines {lines}")
+
+    # (21) the preview of the window with the lone run
+    lone_filtered = mains_filtered(lone)
+    preview.show_result(SimpleNamespace(segment=lone, filtered=lone_filtered))
+    pump(app, 0.8)
+    idx = covered_index(lone)
+    t = idx / lone.sample_rate
+    run = (idx >= lone_runs[0][0]) & (idx < lone_runs[0][1])
+    for mode in ("After", "Both", "Removed", "Before"):
+        preview.mode = mode
+        preview.restyle()
+        pump(app, 0.6)
+        result = {}
+        for comp, plot in preview.plots.items():
+            raw = lone.arrays[comp][idx].astype("float64")
+            if mode == "Before":
+                spans = [span_item(p) for p in preview.plots.values()]
+                shown = grab(plot)
+                for item in spans:
+                    item.setVisible(False)
+                pump(app, 0.3)
+                hidden = grab(plot)
+                for item in spans:
+                    item.setVisible(True)
+                pump(app, 0.3)
+                left, top, width, height, x0, x1, _y0, _y1 = panel_frame(plot)
+                cols = np.unique(np.floor(left + (t[run] - x0) / (x1 - x0) * width).astype(np.int64))
+                rows = slice(int(np.ceil(top)), int(np.floor(top + height)))
+                differs = [bool((shown[rows, c] != hidden[rows, c]).any()) for c in cols]
+                result[comp] = (len(cols), len(cols) - sum(differs), 0)
+            else:
+                values = lone_filtered[comp][idx].astype("float64") if mode != "Removed" else raw - lone_filtered[comp][idx]
+                result[comp] = run_columns_unlinked(plot, theme.colour(comp), t, values, run)
+        print(f"  (21) preview {mode}, full view: (run columns, without ink, without rows of the run alone) {result}")
+        for comp, (cols, missing, bare) in result.items():
+            check(cols > 0 and missing == 0 and bare == 0, 21,
+                  f"preview {mode} {comp}: {cols} run columns, {missing} without ink, {bare} without rows of the run alone")
+
     window.close()
     print(f"\nmt_workbench {mt_workbench.__file__}")
     if FAILS:
@@ -622,7 +961,7 @@ def main() -> int:
         for line in FAILS:
             print(f"  {line}")
         return 1
-    print("PASS  timeseries_draw_unit (15 clauses)")
+    print("PASS  timeseries_draw_unit (21 clauses)")
     return 0
 
 
