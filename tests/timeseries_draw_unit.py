@@ -136,6 +136,14 @@ draws no line at the gap edges.
     raw pen differs by more than 12 (the sum of the three colour
     differences) from one stroke of that pen over the panel's background
     in any row of the run;
+(28) at the full view of a 42 h window with two runs alone inside two long
+    gaps (`off_scale_segment`), the first five to ten ranges above the rest
+    and the second as far below, a panel holds fewer than two lines wholly
+    beyond its y range, or no ink within one column of a run's column in
+    the three rows at the top edge (first run) or at the bottom edge
+    (second run), or a panel's y range differs from the draw without lines;
+    or at an hour across the first run (the run in the y range) a line lies
+    wholly beyond the y range;
 (22) with the work of the span item's lines made to raise, at the full
     view of the window with the lone run and through four more changes of
     the view: the test process ends, a panel shows fewer than 50 pixel
@@ -430,6 +438,33 @@ def many_gaps_segment(count: int) -> Segment:
     pieces.append(np.ones(7, bool))
     covered = np.concatenate(pieces)
     return make_segment(100.0, covered.size / 100.0, covered, 5)
+
+
+def off_scale_segment() -> tuple[Segment, list]:
+    """Return a 10 Hz window of 42 h with two runs of 80 samples alone inside its two long gaps.
+
+    The gaps run from 20,000 to 41,600 s and from 80,000 to 126,800 s; the
+    runs start at 30,000 s and 100,000 s. The first run holds values five
+    to ten ranges of the rest above it, the second as far below.
+    """
+    fs, duration = 10.0, 42 * 3600.0
+    covered = np.ones(int(duration * fs), bool)
+    for g0, g1 in ((20000.0, 41600.0), (80000.0, 126800.0)):
+        covered[int(g0 * fs):int(g1 * fs)] = False
+    runs = [(int(30000 * fs), int(30000 * fs) + 80), (int(100000 * fs), int(100000 * fs) + 80)]
+    for a, b in runs:
+        covered[a:b] = True
+    segment = make_segment(fs, duration, covered, 3)
+    rest = covered.copy()
+    for a, b in runs:
+        rest[a:b] = False
+    rng = np.random.default_rng(8)
+    for values in segment.arrays.values():
+        hi, lo = float(values[rest].max()), float(values[rest].min())
+        (a1, b1), (a2, b2) = runs
+        values[a1:b1] = (hi + (hi - lo) * rng.uniform(5.0, 10.0, b1 - a1)).astype("float32")
+        values[a2:b2] = (lo - (hi - lo) * rng.uniform(5.0, 10.0, b2 - a2)).astype("float32")
+    return segment, runs
 
 
 def without_lines(plots) -> None:
@@ -1159,6 +1194,56 @@ def main() -> int:
     check(all(r > 0 and d <= 12 for r, d in strokes.values()), 27,
           f"the lone run in the faint pen differs from one stroke: {strokes}")
 
+    # (28) runs wholly beyond the y range leave a mark at the panel's edge
+    off, off_runs = off_scale_segment()
+    window.tabs.setCurrentWidget(tab)
+    fs = off.sample_rate
+    idx = covered_index(off)
+    t = idx / fs
+    r1 = (idx >= off_runs[0][0]) & (idx < off_runs[0][1])
+    r2 = (idx >= off_runs[1][0]) & (idx < off_runs[1][1])
+    mid = off_runs[0][0] / fs
+    seen = {}
+    for bare in (False, True):
+        tab.draw(off)
+        if bare:
+            without_lines(tab.plots)
+        pump(app, 1.0)
+        for label, lo, hi in (("full", 0.0, off.n / fs), ("an hour across the first run", mid - 1800.0, mid + 1800.0)):
+            set_view(app, tab.plots, lo, hi)
+            settle_y(app, tab.plots)
+            seen[bare, label] = y_ranges(tab.plots)
+            if bare:
+                continue
+            marks, outside = {}, {}
+            for comp, plot in zip(tab.comps, tab.plots):
+                left, top, width, height, x0, x1, y0, y1 = panel_frame(plot)
+                outside[comp] = sum(1 for c, _t, p, q in item_lines(plot) if p > y1 or q < y0)
+                if label != "full":
+                    continue
+                ink = colour_mask(grab(plot), theme.colour(comp))
+                r_lo, r_hi = int(np.ceil(top)), int(np.floor(top + height)) - 1
+                got = []
+                for run, rows in ((r1, slice(r_lo, r_lo + 3)), (r2, slice(r_hi - 2, r_hi + 1))):
+                    col = int(np.floor(left + (t[run][0] - x0) / (x1 - x0) * width))
+                    others = ~(r1 | r2) & (np.abs(np.floor(left + (t - x0) / (x1 - x0) * width) - col) <= 1)
+                    v = off.arrays[comp][idx[others]].astype(float) + off.offsets[comp]
+                    near_edge = bool(v.size) and (v.max() >= y1 - 4 * (y1 - y0) / height or
+                                                  v.min() <= y0 + 4 * (y1 - y0) / height)
+                    got.append("data at the edge" if near_edge else bool(ink[rows, col - 1:col + 2].any()))
+                marks[comp] = got
+            print(f"  (28) runs off the scale, {label}: ink at the top and the bottom edge in the runs' columns {marks}; "
+                  f"lines wholly beyond the y range {outside}")
+            if label == "full":
+                check(all(m == [True, True] for m in marks.values()) and all(k >= 2 for k in outside.values()), 28,
+                      f"{label}: ink at the edges in the runs' columns {marks}, lines beyond the y range {outside}")
+            else:
+                check(not any(outside.values()), 28, f"{label}: lines wholly beyond the y range {outside}")
+    for label in ("full", "an hour across the first run"):
+        same = seen[False, label] == seen[True, label]
+        print(f"  (28) runs off the scale, {label}: y ranges as the draw without lines: {same}")
+        check(same, 28, f"{label}: y ranges {seen[False, label]} against {seen[True, label]} without lines")
+
     # (22) a failure in the work of the lines
     from loguru import logger
     tab.draw(lone)
@@ -1194,7 +1279,7 @@ def main() -> int:
         for line in FAILS:
             print(f"  {line}")
         return 1
-    print("PASS  timeseries_draw_unit (27 clauses)")
+    print("PASS  timeseries_draw_unit (28 clauses)")
     return 0
 
 

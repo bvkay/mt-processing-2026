@@ -53,6 +53,7 @@ from mt_workbench.gui import theme
 
 AXIS_WIDTH = 72  # px, every left axis in a stack: see `stack_plots`
 CHUNK = 64  # samples a chunk whose extremes `GapEdges` keeps for a curve with gaps
+MARK_PX = 5  # px, the mark `GapEdges` draws at the edge of a panel for samples wholly beyond its y range
 
 
 def covered_series(segment, arrays=None, offsets=None, dtype=None):
@@ -212,7 +213,11 @@ class GapEdges(WindowSpan):
     between two gaps is a dot at a coarse view, and is not drawn at a fine
     view (the curve draws no point without a neighbour). The lines set no
     bounds: the y range follows the curve alone, as with `WindowSpan`, and a
-    line that leaves the visible range is cut by the panel.
+    line that leaves the visible range is cut by the panel. A line whose
+    samples all lie above the visible range, or all below it, would be cut
+    whole; it is drawn instead as a mark `MARK_PX` pixels long at the top or
+    the bottom edge of the panel, in its column: there are samples beyond
+    the scale here, and narrowing the view shows them.
 
     The item is not a data item: the plot does not list it, and the CSV
     export and the legend do not see it. It draws nothing while a transform
@@ -415,14 +420,15 @@ class GapEdges(WindowSpan):
             logger.warning(f"the lines beside the gaps of a plot are not drawn: {type(exc).__name__}: {exc}")
 
     def boundingRect(self) -> QRectF:  # noqa: N802 (Qt name)
-        """Return the rectangle of the lines, a pixel wider, or an empty one (also when the lines fail)."""
+        """Return the rectangle of the lines and the marks, a pixel wider, or an empty one (also when the lines fail)."""
         try:
             lines = self.lines()
             if not lines:
                 return QRectF()
             xs = np.concatenate([line[1] for line in lines])
-            low = min(float(line[2].min()) for line in lines)
-            high = max(float(line[3].max()) for line in lines)
+            y0, y1 = self.getViewBox().viewRange()[1]
+            low = min(min(float(line[2].min()) for line in lines), y0)
+            high = max(max(float(line[3].max()) for line in lines), y1)
             px, py = self.pixelWidth() or 0.0, self.pixelHeight() or 0.0
             return QRectF(float(xs.min()) - px, low - py, float(xs.max() - xs.min()) + 2 * px, high - low + 2 * py)
         except Exception as exc:  # noqa: BLE001 (Qt calls this from the paint: a raise would end the window)
@@ -430,11 +436,20 @@ class GapEdges(WindowSpan):
             return QRectF()
 
     def paint(self, painter, *args) -> None:
-        """Draw the lines in the pens of their curves, for the curves on show; nothing when they fail."""
+        """Draw the lines in the pens of their curves, for the curves on show; nothing when they fail.
+
+        A line wholly above or below the visible y range is drawn as a mark
+        `MARK_PX` pixels long at that edge of the panel.
+        """
         try:
+            y0, y1 = self.getViewBox().viewRange()[1]
+            mark = MARK_PX * abs(self.pixelHeight() or 0.0)
             for curve, xs, lows, highs in self.lines():
                 if not curve.isVisible() or curve.opts.get("pen") is None:
                     continue
+                above, below = lows > y1, highs < y0
+                lows = np.where(above, y1 - mark, np.where(below, y0, lows))
+                highs = np.where(above, y1, np.where(below, y0 + mark, highs))
                 painter.setRenderHint(painter.RenderHint.Antialiasing, bool(curve.opts.get("antialias")))
                 painter.setPen(pg.mkPen(curve.opts["pen"]))
                 painter.drawLines([QLineF(t, p, t, q) for t, p, q in zip(xs.tolist(), lows.tolist(), highs.tolist())])
