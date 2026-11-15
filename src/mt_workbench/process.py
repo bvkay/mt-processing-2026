@@ -744,13 +744,24 @@ def _restore_survey_ids(rs) -> int:
     return restored
 
 
-def _keep_processed_runs(tf) -> int:
+def _keep_processed_runs(tf, local_runs=None) -> int:
     """Keep, in the transfer function's station metadata, only the runs the estimate used.
 
     aurora copies the station's whole run list into the product, so a burst
     station of thousands of runs writes every one into the EDI and the XML
-    and the XML writer spends minutes on them; the estimate's own runs are
-    ``transfer_function.runs_processed``.
+    and the XML writer spends minutes on them.
+
+    A held run is unused when its id is not among the used names. The used
+    names are `local_runs`, the runs of the local station's rows of the
+    kernel dataset the estimate ran on, when the caller gives them; without
+    them they are ``transfer_function.runs_processed``, which aurora fills
+    with the runs of every row of the kernel dataset, the remote's as well.
+    A name alone cannot tell a remote run from a local run of the same id:
+    without `local_runs`, an unused local run whose id is also that of a
+    used remote run (both sites of a pair often hold ``sr10_0001``) stays
+    in. When no held run is among the used names (no names, or names of
+    another naming, or of the remote alone), the station is left as it is
+    and 0 is returned, rather than stripped of every run.
 
     The run list is first brought in step with the runs held, then each
     unused run is removed without an update of the station, and the station
@@ -771,13 +782,19 @@ def _keep_processed_runs(tf) -> int:
 
     Args:
         tf: The mt_metadata transfer function, modified in place.
+        local_runs (iterable of str, optional): The run ids of the local
+            station's rows of the kernel dataset; None takes
+            ``transfer_function.runs_processed``.
 
     Returns:
         int: The number of runs dropped.
     """
     sm = tf.station_metadata
-    used = set(sm.transfer_function.runs_processed or [])
-    if not used or len(sm.runs) <= len(used):
+    if local_runs is None:
+        local_runs = sm.transfer_function.runs_processed or []
+    used = set(local_runs)
+    held = [run.id for run in sm.runs]
+    if not any(run_id in used for run_id in held) or all(run_id in used for run_id in held):
         return 0
     sm.update_run_list()
     unused = [run.id for run in sm.runs if run.id not in used]
@@ -1174,7 +1191,8 @@ def process_station(
 
     label = station + (f" ({start or 'start'} to {end or 'end'})" if start or end else "")
     drop_short_bands(tf, min_band_windows, label)
-    dropped = _keep_processed_runs(tf)
+    # The local rows of the kernel dataset aurora ran on (its runs_processed names the remote's runs as well).
+    dropped = _keep_processed_runs(tf, kd.df.loc[~kd.df["remote"].astype(bool), "run"])
     if dropped:
         logger.info(f"{label}: {dropped} run(s) the estimate did not use left out of the product's station metadata")
     drop_bad_errors(tf, label)

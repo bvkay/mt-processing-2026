@@ -39,7 +39,17 @@ Usage:
 11. `_keep_processed_runs` updates the station's time period other than the same small number of times (at most
     two) on a station of 60 runs and of 300 runs;
 12. with the station's run list out of step with its runs (an unused run missing from `run_list`),
-    `_keep_processed_runs` leaves any unused run in the station metadata.
+    `_keep_processed_runs` leaves any unused run in the station metadata;
+13. on a remote-reference station of 4 runs whose estimate used 3, with the remote's run, an id the station
+    does not hold, among the used names (as many names as runs held), `_keep_processed_runs` on the names
+    alone leaves the unused run in, or removes a used one;
+14. with the remote's used run named as the unused local run, the unused run stays when the local station's
+    run names are passed, or goes on the names alone (a name cannot tell the two runs apart);
+15. when no run the station holds is among the used names (fewer names than runs, or as many), anything is
+    removed or other than 0 returned;
+16. when every run held was used, with more names than runs (the remote's and a repeated one), on the names
+    alone or with the local names, anything is removed, other than 0 returned, or the station's `to_dict`
+    changes.
 """
 from __future__ import annotations
 
@@ -322,6 +332,67 @@ def keep_checks() -> None:
           f" ({len(kept)} runs)")
 
 
+def pair_station(names: list[str]):
+    """A transfer function holding a local station of 4 runs a day apart, `names` as the used names."""
+    import pandas as pd
+    from mt_metadata.timeseries import Run
+    from mt_metadata.transfer_functions.tf import Station
+
+    station = Station(id="L")
+    t0 = pd.Timestamp("2016-11-01T00:00:00", tz="UTC")
+    for k in range(1, 5):
+        run = Run(id=f"sr10_{k:04d}")
+        run.time_period.start = (t0 + pd.Timedelta(days=k)).isoformat()
+        run.time_period.end = (t0 + pd.Timedelta(days=k, hours=20)).isoformat()
+        station.add_run(run, update=False)
+    station.update_all()
+    station.transfer_function.runs_processed = list(names)
+    return types.SimpleNamespace(station_metadata=station)
+
+
+def keep_call(tf, local_runs=None):
+    """Call `_keep_processed_runs`, with the local names only when given; an exception is returned as text."""
+    try:
+        if local_runs is None:
+            dropped = process._keep_processed_runs(tf)
+        else:
+            dropped = process._keep_processed_runs(tf, local_runs)
+    except Exception as exc:  # the earlier form takes no local names
+        return f"{type(exc).__name__}: {exc}", [r.id for r in tf.station_metadata.runs]
+    return dropped, [r.id for r in tf.station_metadata.runs]
+
+
+def guard_checks() -> None:
+    """Clauses 13 to 16: the decision is made on the runs held, not on the count of used names."""
+    used = ["sr10_0001", "sr10_0002", "sr10_0003"]
+    dropped, kept = keep_call(pair_station(used + ["sr10_0042"]))
+    check(dropped == 1 and kept == used,
+          f"(13) 4 runs held, 3 used, the remote run sr10_0042 among the names: dropped {dropped}, kept {kept}")
+    named = used + ["sr10_0004"]
+    d_local, k_local = keep_call(pair_station(named), local_runs=list(used))
+    d_names, k_names = keep_call(pair_station(named))
+    check(d_local == 1 and k_local == used and d_names == 0 and k_names == used + ["sr10_0004"],
+          f"(14) the remote run named as the unused local run: with the local names dropped {d_local}, kept "
+          f"{k_local}; on the names alone dropped {d_names}, kept {k_names} (stays)")
+    answers = {}
+    for label, names in (("two names", ["sr10_0042", "sr10_0043"]),
+                         ("four names", ["a1", "a2", "a3", "a4"])):
+        answers[label] = keep_call(pair_station(names))
+    answers["local names of no held run"] = keep_call(pair_station(used), local_runs=["x1"])
+    held = ["sr10_0001", "sr10_0002", "sr10_0003", "sr10_0004"]
+    check(all(d == 0 and k == held for d, k in answers.values()),
+          f"(15) no held run among the used names, station left as it is: {answers}")
+    more = held + ["sr10_0042", "sr10_0001"]
+    results = {}
+    for label, local in (("names alone", None), ("local names", list(held) + ["sr10_0001"])):
+        tf = pair_station(more)
+        before = tf.station_metadata.to_dict()
+        d, k = keep_call(tf, local_runs=local)
+        results[label] = (d, k, tf.station_metadata.to_dict() == before)
+    check(all(d == 0 and k == held and same for d, k, same in results.values()),
+          f"(16) every held run used, more names than runs: (dropped, kept, to_dict unchanged) {results}")
+
+
 def main() -> int:
     scratch = scratch_dir("burst_station_metadata_unit")
     h5 = build(scratch / "S.h5")
@@ -374,8 +445,9 @@ def main() -> int:
           f"(7) the station getter holds the wanted runs inside ({filled}) and every run outside "
           f"({filled_all} of {N_RUNS})")
     keep_checks()
+    guard_checks()
     getter_checks(h5, [f"sr24000_{k:05d}" for k in range(1, N_RUNS + 1)])
-    print(("FAIL  " if FAILED else "PASS  ") + f"burst_station_metadata_unit ({len(FAILED)} of 12 failed)")
+    print(("FAIL  " if FAILED else "PASS  ") + f"burst_station_metadata_unit ({len(FAILED)} of 16 failed)")
     return 1 if FAILED else 0
 
 
