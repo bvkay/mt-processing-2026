@@ -1425,7 +1425,7 @@ def main() -> int:
             plots_module.reduce_again = kept_reduce
     per_plot = [calls.get(id(plot), 0) for plot in tab.plots]
     print(f"  (33) 20 resize events in a row: the curves of each plot told to reduce again {per_plot} times")
-    check(kept_reduce is not None and all(k <= 1 for k in per_plot) and any(per_plot), 33,
+    check(kept_reduce is not None and all(k == 1 for k in per_plot), 33,
           f"reduce calls per plot over 20 resize events {per_plot}")
 
     # (34) a run that crosses the y range is a line, never a mark
