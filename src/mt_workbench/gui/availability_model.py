@@ -105,8 +105,8 @@ def summary_runs(path, site: str) -> dict | None:
 
     mth5 rewrites the table `Experiment/channel_summary` at every close of
     a file opened for writing: one row per channel dataset, with its
-    station, run, component and time period. One read of five of its
-    columns gives the runs of `intersite.archive_runs` without opening a
+    station, run, component and time period. One read of six of its
+    columns (`SUMMARY_FIELDS`) gives the runs of `intersite.archive_runs` without opening a
     run group or a channel: a run is the rows of one (survey, run) of the
     station, its start the earliest channel start and its end the latest
     channel end, its roles those of its components (`crosspower._roles`).

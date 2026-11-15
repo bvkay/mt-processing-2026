@@ -34,9 +34,9 @@ recipe, the window, the references, the masks) marks them stale, and
 they are rebuilt once, when `rows()` or `window()` is next read or on the
 next turn of the event loop, so a survey reload that sets the references,
 the night, the window and the recipe costs one pass. Reads landing mark
-the rows stale once, when the last queued batch has landed: a pass after
-every batch took 31 to 54 s of GUI time over a survey of 426 sites. While
-batches land, the status line counts the archives read. A pass stats each
+the rows stale once, when the last queued batch has landed, not after
+every batch. While batches land, the status line counts the archives
+read. A pass stats each
 archive once and answers `runs_of` from those stats. The runs are read off
 the GUI thread: batches of up to 16 stale archives in one `ReadThread`
 holding `State.archive_lock` as a background reader

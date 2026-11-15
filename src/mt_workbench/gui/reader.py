@@ -22,11 +22,16 @@ line of a tensor run. A background reader fills a view the user is not
 waiting on: the availability chart's batches and the window bars' span
 reads. A foreground reader that finds the lock held calls `wait_for`: the
 lock notes it, and when a background reader holds the lock it emits
-`give_up`, on which the chart's batch stops at its next archive. A
-background reader asks with ``background=True`` and is refused while a
-foreground reader waits or holds a claim (`hold_back`). On a release the
-foreground readers retry first; a waiter that does not take the lock then
-no longer waits, and the background readers are called again.
+`give_up`, on which the chart's batch stops at its next archive. The
+Process tab's command line is the one foreground reader that does not
+wait: it takes the lock once for a press of its button and, when the lock
+is held, says so and asks for another press. A background reader asks
+with ``background=True`` and is refused while a foreground reader waits or
+holds a claim (`hold_back`). On a release the foreground readers retry
+first; a waiter that does not take the lock then no longer waits, and the
+background readers are called again. The Metadata tab's rebuild after a
+Save takes no part in this: it is not a taker of the lock, and waits until
+the lock is free before its job starts.
 
 @author: ben kay (ben@auscope.org.au)
 

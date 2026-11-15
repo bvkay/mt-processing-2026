@@ -4,13 +4,13 @@ The runs the Stacks tab's chart read, kept beside the archives, `<workspace>/mth
 
 The availability chart reads every archive's run lists and dc verdicts
 (`mt_workbench.gui.availability_model.read_runs`) into
-`availability_model.RunsCache`, which lives in memory: without this file a
-Kalkaroo launch read every archive again. The file keeps one record per
+`availability_model.RunsCache`, which lives in memory, so without this file
+every launch reads every archive again. The file keeps one record per
 archive read, with the stamp the read was made at (path, modification time
 in ns and size, as `RunsCache.stamp` gives them)::
 
     {"format": "mt_workbench runs index", "version": "3f2a...",
-     "records": [{"survey": "Kalkaroo", "site": "J2H", "path": ".../mth5/J2H.h5",
+     "records": [{"survey": "my_survey", "site": "S01", "path": ".../mth5/S01.h5",
                   "mtime_ns": 1758695400000000000, "size": 1333842,
                   "all": [start_0, end_0, start_1, end_1], "H": "all", "E": [], "dc": {"hx": "ok"}}]}
 
@@ -20,7 +20,10 @@ while the archive's three stamp values are as they were. `version` is a
 digest of the source of the functions that make a record (`code_version`),
 so a file written by other reading code is not used: a change of those
 functions, of the roles or of the dc rule changes it without anyone
-remembering to. The file is JSON, which runs no code when it is read.
+remembering to. The digest does not cover the code that chooses which
+record answers (`RunsCache.stamp`, `RunsCache.kept` and `load`), nor the
+libraries a record depends on (the time parse of pandas, the reads of
+h5py). The file is JSON, which runs no code when it is read.
 
 `load` reads the file when a survey opens; a missing, damaged, cut,
 foreign or other-version file answers no record, and the next `save`
