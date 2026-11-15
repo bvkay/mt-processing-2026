@@ -158,6 +158,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `stacks_unit.py`: `stacks.yaml` recipes: saving, validation, members.
 - `stack_recipe_cli_unit.py`: `process_intersite.py --stack`, `build_stack.py --recipe` (`--quick`: without five other tests). *external*
 - `availability_model_unit.py`: Stacks tab: availability rows.
+- `summary_runs_unit.py`: Stacks tab: run lists from the archive's stored channel summary, and the walk of the run groups where it cannot be trusted.
 - `availability_chart_unit.py`: Stacks tab: availability chart. *window*
 - `availability_pass_unit.py`: Stacks tab: the chart works its rows out once, after the last batch of reads. *window*
 - `stack_check_unit.py`: Stacks tab: the member check. *window*

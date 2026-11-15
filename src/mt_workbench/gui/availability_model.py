@@ -20,10 +20,12 @@ the chart, the tab and the scripts give one answer in one wording.
 `build_rows` only puts those two lists beside the cached runs, the masks and
 the read errors.
 
-Runs are `mt_workbench.intersite.archive_runs`: (start, end) ns since the
-epoch, the end being the run's last sample (`time_period.end`), read from the
-HDF5 attributes alone. All channels of a run share its time period, so a
-field's runs are the runs holding both of its channels. The cache is keyed and
+Runs are those of `mt_workbench.intersite.archive_runs`: (start, end) ns
+since the epoch, the end being the run's last sample (`time_period.end`),
+taken from the archive's stored channel summary when it can be trusted
+(`summary_runs`) and from the HDF5 attributes of the run groups otherwise.
+All channels of a run share its time period, so a field's runs are the runs
+holding both of its channels. The cache is keyed and
 stamped as `mt_workbench.gui.window_bar.SpanCache` is: (survey name, site),
 then (path, st_mtime_ns, st_size); a stat answers whether the kept runs are
 current, and no file is opened to answer it.
@@ -41,15 +43,20 @@ from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 from typing import Callable
 
+import h5py
 import numpy as np
 import pandas as pd
 
 from mt_workbench import intersite
+from mt_workbench.crosspower import _roles
 from mt_workbench.dclevel import channel_summary, recorded_levels
 from mt_workbench.gui.windows import MIN_COVERED_S, window_hours
 
 # the roles of each kept run list, in the order `read_runs` reads them
 FIELD_ROLES = {"all": (), "H": ("hx", "hy"), "E": ("ex", "ey")}
+SUMMARY_TABLE = "Experiment/channel_summary"  # the table mth5 rewrites at every writable close
+SUMMARY_FIELDS = ("survey", "station", "run", "component", "start", "end")
+AUX_GROUPS = {"fourier_coefficients", "transfer_functions", "features"}  # station groups that are not runs
 ROLE_KEYS = {roles: key for key, roles in FIELD_ROLES.items()}
 NO_REFERENCE = ""  # the group of the sites under no reference
 UNREADABLE = "archive unreadable: "  # a row's reason when its archive did not open
@@ -92,11 +99,97 @@ class Row:
     reason: str | None = None
 
 
+def summary_runs(path, site: str) -> dict | None:
+    """Return a site's run lists from the archive's stored channel summary, or None when it cannot be trusted.
+
+    mth5 rewrites the table `Experiment/channel_summary` at every close of
+    a file opened for writing: one row per channel dataset, with its
+    station, run, component and time period. One read of five of its
+    columns gives the runs of `intersite.archive_runs` without opening a
+    run group or a channel: a run is the rows of one (survey, run) of the
+    station, its start the earliest channel start and its end the latest
+    channel end, its roles those of its components (`crosspower._roles`).
+    The rules of `archive_runs` follow: a run starting before 1990, or
+    ending at or before its start, is left out; each list is earliest
+    first.
+
+    The table is not used (None) when it is missing or empty, when it holds
+    no row of the station (a name over its 30 characters among them), when
+    a time of a row does not parse, or when the station's run groups (a
+    listing of the station group, the Fourier_Coefficients,
+    Transfer_Functions and Features groups apart, with no attribute read)
+    are not as many as the runs it lists, which is how a writer that
+    stopped before its close leaves the file. What the table cannot show:
+    a time period, or a channel, changed in place with h5py after the last
+    close, and a run whose stored time period is not its channels'. No
+    writer of the workbench edits an archive in place.
+
+    Args:
+        path: The site's raw archive, which exists.
+        site (str): Station name in the archive.
+
+    Returns:
+        dict | None: ``"all"``, ``"H"`` and ``"E"``: lists of (start_ns,
+        end_ns), as `read_runs` gives them; None when the walk of the run
+        groups has to answer.
+
+    Raises:
+        OSError: If the archive is not HDF5 or is locked by a writer.
+    """
+    with h5py.File(Path(path), "r") as f:
+        table = f.get(SUMMARY_TABLE)
+        if not isinstance(table, h5py.Dataset) or table.ndim != 1 or table.shape[0] == 0:
+            return None
+        try:
+            rows = table.fields(list(SUMMARY_FIELDS))[()]
+        except (KeyError, ValueError):  # a table of another layout
+            return None
+        groups = 0
+        for survey_group in f.get("Experiment/Surveys", {}).values():
+            station = survey_group.get(f"Stations/{site}")
+            if station is None:
+                continue
+            groups += sum(1 for name in station
+                          if name.lower() not in AUX_GROUPS and station.get(name, getclass=True) is h5py.Group)
+    mine = rows["station"] == site.encode("utf-8")
+    if not mine.any():
+        return None
+    runs: dict[tuple[bytes, bytes], list] = {}
+    for survey, run, comp, start, end in zip(rows["survey"][mine], rows["run"][mine], rows["component"][mine],
+                                             rows["start"][mine], rows["end"][mine]):
+        runs.setdefault((survey, run), []).append((comp.decode("utf-8"), start, end))
+    if len(runs) != groups:
+        return None
+    parsed: dict[bytes, int] = {}
+    try:
+        for text in {t for chans in runs.values() for _comp, s, e in chans for t in (s, e)}:
+            parsed[text] = intersite._ns(text)
+    except (ValueError, TypeError):
+        return None
+    out = {key: [] for key in FIELD_ROLES}
+    for chans in runs.values():
+        start = min(parsed[s] for _comp, s, _e in chans)
+        end = max(parsed[e] for _comp, _s, e in chans)
+        if pd.Timestamp(start).year < 1990 or end <= start:
+            continue
+        comps = [comp for comp, _s, _e in chans]
+        for key, roles in FIELD_ROLES.items():
+            if roles:
+                try:
+                    _roles(comps, roles)
+                except ValueError:
+                    continue
+            out[key].append((start, end))
+    return {key: sorted(spans) for key, spans in out.items()}
+
+
 def read_runs(path, site: str, survey_name: str) -> dict:
     """Read a site's runs and dc-level verdicts from its archive.
 
-    Four reads of HDF5 attributes: `intersite.archive_runs` for every run,
-    the runs holding hx and hy, and the runs holding ex and ey, then
+    The run lists come from the archive's stored channel summary
+    (`summary_runs`); when it cannot be trusted, from three walks of the
+    run groups, `intersite.archive_runs` for every run, the runs holding
+    hx and hy, and the runs holding ex and ey. The dc verdicts come from
     `dclevel.recorded_levels` (opened without an HDF5 file lock). Runs in a
     read thread.
 
@@ -116,7 +209,9 @@ def read_runs(path, site: str, survey_name: str) -> dict:
             writer. The chart shows the row unreadable and reads it again on
             its next refresh.
     """
-    out: dict = {key: intersite.archive_runs(path, site, roles) for key, roles in FIELD_ROLES.items()}
+    out = summary_runs(path, site) if Path(path).exists() else None
+    if out is None:
+        out = {key: intersite.archive_runs(path, site, roles) for key, roles in FIELD_ROLES.items()}
     try:
         levels = recorded_levels(Path(path), survey_name, site)
     except KeyError:  # the archive holds no such station: no record
