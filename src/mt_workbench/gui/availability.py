@@ -566,12 +566,14 @@ class AvailabilityChart(QWidget):
         self._thread = None
         self._reads_landed += len(self._in_flight)
         self._in_flight = []
-        if self._queue:
-            self._update_status()
-        else:
-            self._recompute()
-            self._save_kept()
-        self.state.archive_lock.release(self)  # its `changed` runs _kick for the next batch
+        try:
+            if self._queue:
+                self._update_status()
+            else:
+                self._recompute()
+                self._save_kept()
+        finally:  # a save that cannot start its thread still frees the lock
+            self.state.archive_lock.release(self)  # its `changed` runs _kick for the next batch
 
     def _save_kept(self, wait: bool = False) -> None:
         """Write the workspace's runs_index.json in a thread when a read kept a new record since the last save.

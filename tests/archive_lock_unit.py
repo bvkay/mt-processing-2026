@@ -52,7 +52,9 @@ Usage:
    the last (none for the three between);
 10. a worker that ends without a result or a failure leaves the store
     busy or a claim on the lock, or the chart's batches do not read every
-    archive afterwards.
+    archive afterwards;
+11. the chart holds the lock after its last batch when the save of the
+    kept runs raises, or a batch queued afterwards does not run.
 """
 
 from __future__ import annotations
@@ -395,6 +397,54 @@ def run_silent_worker(app, label: str) -> dict:
         app.processEvents()
 
 
+MARK = "stand-in: no thread can be started"
+
+
+def run_save_raises(app, label: str) -> dict:
+    """Let the chart read every archive with a save of the kept runs that raises; then queue two more reads."""
+    READS.clear()
+    ASKED.clear()
+    survey_yaml = write_survey(SCRATCH / label)
+    state = State(REPO)
+    chart = availability.AvailabilityChart(state)
+
+    def raising_save(wait: bool = False):
+        raise RuntimeError(MARK)
+
+    chart._save_kept = raising_save  # as `threading.Thread.start` raises when no thread can be made
+    errors_before = len(SLOT_ERRORS)
+    try:
+        state.open_survey(survey_yaml, fetch_basemap=False)
+        chart.reload()
+        end = time.time() + 60
+        while time.time() < end:
+            app.processEvents()
+            if (chart.reads_pending() == 0 and not chart._dirty and len(READS) >= len(SITES)
+                    and chart._thread is None):
+                break
+            time.sleep(0.005)
+        for _ in range(20):
+            app.processEvents()
+            time.sleep(0.005)
+        holder = type(state.archive_lock.holder).__name__ if state.archive_lock.busy else None
+        ASKED.clear()
+        chart._queue_reads(["P01", "P02"])
+        end = time.time() + 10
+        while time.time() < end and not ({"P01", "P02"} <= set(ASKED) and chart._thread is None):
+            app.processEvents()
+            time.sleep(0.005)
+        raised = [e for e in SLOT_ERRORS[errors_before:] if MARK in e]
+        SLOT_ERRORS[errors_before:] = [e for e in SLOT_ERRORS[errors_before:] if MARK not in e]  # the case
+        return {"holder": holder, "asked": sorted(set(ASKED)), "raised": len(raised),
+                "free_at_end": not state.archive_lock.busy}
+    finally:
+        del chart._save_kept
+        chart.wait()
+        state.masks_reader.wait()
+        chart.close()
+        app.processEvents()
+
+
 def run_compute(app, label: str) -> dict:
     """Open the survey and let the chart read; press Compute on a Cross-powers tab once a batch is in flight.
 
@@ -537,6 +587,11 @@ def main() -> int:
               f"a worker that ended with no result: workers {silent['workers']}; store busy afterwards "
               f"{silent['busy']}; claims left on the lock {silent['claims']}; archives the chart read afterwards "
               f"{silent['read']} of {len(SITES)}")
+        saved = run_save_raises(app, "save_raises")
+        check(11, saved["raised"] >= 1 and saved["holder"] is None and saved["asked"] == ["P01", "P02"],
+              f"the save raised {saved['raised']} times; lock holder after the last batch: {saved['holder']} "
+              f"(want None); the batch queued afterwards asked {saved['asked']} (want P01, P02); lock free at "
+              f"the end: {saved['free_at_end']}")
     finally:
         segment_store.SegmentWorker.run = _real_worker_run
         model.read_runs = _real_read_runs
