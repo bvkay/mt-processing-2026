@@ -54,7 +54,10 @@ Usage:
     busy or a claim on the lock, or the chart's batches do not read every
     archive afterwards;
 11. the chart holds the lock after its last batch when the save of the
-    kept runs raises, or a batch queued afterwards does not run.
+    kept runs raises, or a batch queued afterwards does not run;
+12. right after a batch is stopped for a foreground reader, the archives
+    it left are not at the head of the chart's queue in their order, or
+    no batch was stopped.
 """
 
 from __future__ import annotations
@@ -229,6 +232,16 @@ def run_opening(app, label: str, click: bool) -> dict:
     store.qc_ready.connect(lambda _q: EVENTS.setdefault("result", time.perf_counter()))
     store.qc_failed.connect(lambda m: EVENTS.setdefault("failed", time.perf_counter()))
     real_loaded = store._on_loaded
+    real_batch_read = chart._batch_read
+    stops: list[tuple[list, list]] = []  # (archives a stopped batch left, the queue's head right after)
+
+    def batch_read(tag, value):
+        real_batch_read(tag, value)
+        left = value[1] if isinstance(value, tuple) else []
+        if left:
+            stops.append((list(left), list(chart._queue[:len(left)])))
+
+    chart._batch_read = batch_read
 
     def on_loaded(params):
         EVENTS.setdefault("loaded", time.perf_counter())
@@ -253,7 +266,8 @@ def run_opening(app, label: str, click: bool) -> dict:
         for _ in range(20):
             app.processEvents()
             time.sleep(0.005)
-        return {"reads": list(READS), "events": dict(EVENTS), "holders": holders, "asked": list(ASKED)}
+        return {"reads": list(READS), "events": dict(EVENTS), "holders": holders, "asked": list(ASKED),
+                "stops": stops}
     finally:
         chart.wait()
         store.wait()
@@ -543,6 +557,11 @@ def main() -> int:
         check(4, lo is not None and hi is not None and not between,
               f"background reads started between the worker's loaded and its result: {between or 'none'} "
               f"(loaded {when['loaded']} s, result {when['result']} s after the request)")
+        stops = seen["stops"]
+        check(12, bool(stops) and all(left == head for left, head in stops),
+              f"{len(stops)} batch stopped; the archives it left at the head of the queue in their order: "
+              f"{[left == head for left, head in stops]} (left {[s[0][:3] for s in stops]}, queue head "
+              f"{[s[1][:3] for s in stops]})")
         BATCHES.clear()
         plain = run_opening(app, "plain", click=False)
         counts = {site: sum(r[0] == site for r in plain["reads"]) for site in SITES}
