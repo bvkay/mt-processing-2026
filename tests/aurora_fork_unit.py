@@ -40,7 +40,7 @@ The aurora tested is the installed one (what this interpreter imports) when
 its `aurora.__version__` carries `+mtproc`; otherwise the clone of the fork
 at `MT_WORKBENCH_FORKS/aurora` (MT_WORKBENCH_FORKS defaults to `_scratch.DEFAULT_FORKS`)
 when its `aurora/__init__.py` carries `+mtproc`, run with
-PYTHONPATH=<clone> ahead of site-packages. With neither, check 0 alone runs
+PYTHONPATH=<clone> ahead of site-packages. With neither, checks 0 and 4 alone run
 and the fork checks are reported as skipped. When the installed aurora is
 the fork and a clone of it exists too, one estimate is also made with the
 clone and compared with the installed fork's, for information (a clone
@@ -84,6 +84,21 @@ Usage:
    campaign runs (stock's best: 15.7 s when the fixtures were made, 18.2 s
    in the bisect an hour later), so a recorded time is compared only when
    stock cannot be run. Memory is steady to 1 %.
+4. the runs a product lists (runs under whichever aurora is installed,
+   before the fork checks and when they are skipped): on a pair of its own
+   from crosspower_unit's field, L in two runs, sr100_0001 over [T0, T0 +
+   300 s) and sr100_0002 over [T0 + 400 s, T0 + 3100 s), and R in one run
+   of hx hy over [T0 - 50 s, T0 + 3150 s) that carries the id sr100_0001,
+   processed with `min_run_seconds` 600 (L's first run too short): the
+   kernel dataset does not hold L's sr100_0002 and R's sr100_0001 alone, or
+   its station metadata for L (which aurora copies into the TF) does not
+   hold both of L's runs, or the TF's `runs_processed` is not those two ids
+   (then the case is not the one meant); or the product of
+   `process_station(out_dir=...)` lists, in the TF's station metadata (its
+   runs and run list) or in the EMTF XML's `FieldNotes run=` ids, any run
+   but sr100_0002. L's sr100_0001 is not used and shares its id with R's
+   used run: on the names of `runs_processed` alone it stays in, and with
+   R's rows taken for L's the used sr100_0002 goes and sr100_0001 stays.
 """
 
 from __future__ import annotations
@@ -475,9 +490,75 @@ def _scheme_edges() -> tuple[float, float]:
     return float(lo), float(hi)
 
 
+PR_L_RUNS_S = [(0.0, 300.0), (400.0, 3100.0)]  # check 4: L's sr100_0001 and sr100_0002, s after T0
+PR_R_RUN_S = (-50.0, 3150.0)  # check 4: R's one run (id sr100_0001), over both of L's runs
+PR_MIN_RUN_S = 600.0  # check 4: min_run_seconds, longer than L's first run
+
+
+def check_product_runs() -> None:
+    """Run check 4: the product of a pair lists the local runs the estimate used, and no other.
+
+    L's first run is shorter than `PR_MIN_RUN_S`. mth5's KernelDataset
+    takes the local station's metadata, with both of L's runs, when it is
+    built, and the short run's rows go after that
+    (`KernelDataset.drop_runs_shorter_than`), so the TF's station metadata
+    still holds the short run when `process_station` decides which runs
+    stay. A local run with no remote time over it would not test that
+    decision: mth5 leaves it out of the station metadata itself. R's one
+    run carries the id of L's short run. The estimate runs in this process
+    on the installed aurora (the runs a product lists do not depend on
+    which aurora estimates).
+    """
+    import re
+
+    sys.path.insert(0, str(REPO / "src"))
+    sys.path.insert(0, str(REPO / "tests"))
+    import crosspower_unit as cu
+    import pandas as pd
+    from loguru import logger
+
+    import mt_workbench.process as mp
+    from mt_workbench.bands import build_band_scheme
+
+    logger.remove()  # after aurora's and mth5's imports, which add their own sinks
+    logger.add(sys.stderr, level="WARNING", filter=lambda r: r["name"].startswith("mt_workbench"))
+    data = cu.field_and_channels()
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        local, remote = tmp / "L.h5", tmp / "R.h5"
+        cu.write_archive(local, "L", [(cu.T0 + pd.Timedelta(seconds=a),
+                                       {c: data[c][cu.index(a): cu.index(b)] for c in ("ex", "ey", "hx", "hy")})
+                                      for a, b in PR_L_RUNS_S])
+        a, b = PR_R_RUN_S
+        cu.write_archive(remote, "R", [(cu.T0 + pd.Timedelta(seconds=a),
+                                        {"hx": data["r_hx"][cu.index(a): cu.index(b)],
+                                         "hy": data["r_hy"][cu.index(a): cu.index(b)]})])
+        kd = mp.kernel_dataset(local, "L", remote, "R", min_run_seconds=PR_MIN_RUN_S)
+        rows = sorted(set(zip(kd.df["station"], kd.df["run"], kd.df["remote"].astype(bool))))
+        assert rows == [("L", "sr100_0002", False), ("R", "sr100_0001", True)], \
+            f"4. the kernel dataset holds {rows}, not L's sr100_0002 and R's sr100_0001 alone"
+        kd_runs = sorted(r.id for r in kd.survey_metadata.stations["L"].runs)
+        assert kd_runs == ["sr100_0001", "sr100_0002"], \
+            f"4. the kernel dataset's station metadata for L holds {kd_runs}, not both of L's runs"
+        out = tmp / "out"
+        tf = mp.process_station(local, "L", remote, "R", out_dir=out, tag="runs", min_run_seconds=PR_MIN_RUN_S,
+                                band_scheme=build_band_scheme(cu.FS, max_period=10.0), output_channels=OUTPUTS)
+        sm = tf.station_metadata
+        processed = sorted(sm.transfer_function.runs_processed or [])
+        assert processed == ["sr100_0001", "sr100_0002"], f"4. runs_processed is {processed}"
+        runs, run_list = [r.id for r in sm.runs], list(sm.run_list)
+        xml_runs = re.findall(r'<FieldNotes run="([^"]*)"', (out / "runs.xml").read_text(encoding="utf-8"))
+    listed = {"station runs": runs, "run list": run_list, "XML FieldNotes": xml_runs}
+    assert all(v == ["sr100_0002"] for v in listed.values()), \
+        f"4. the product lists {listed}, not the used local run sr100_0002 alone"
+    print(f"  4. product runs: L holds sr100_0001 (too short, unused) and sr100_0002, R's used run is sr100_0001, "
+          f"runs_processed {processed}; the product lists {runs} (station runs, run list, XML FieldNotes)")
+
+
 def main() -> int:
-    """Check the fixtures, pick the fork to test and run checks 1-3; return 0."""
+    """Check the fixtures and the runs a product lists, pick the fork to test and run checks 1-3; return 0."""
     fx, info = check_fixtures()
+    check_product_runs()
     import aurora
 
     installed = aurora.__version__
@@ -493,7 +574,7 @@ def main() -> int:
         path, where = clone, f"the clone at {clone} (installed: aurora {installed})"
     else:
         print(f"  aurora {installed} installed and no fork clone at {forks_dir('aurora')}: fork checks 1-3 SKIPPED")
-        print("\nPASS  aurora_fork_unit (fixtures only)")
+        print("\nPASS  aurora_fork_unit (checks 0 and 4 only)")
         return 0
     print(f"  fork checks on {where}")
     check_fork(fx, info, path, clone_too)
