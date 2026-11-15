@@ -6,7 +6,8 @@ Draws a `mt_workbench.gui.filter_preview.PreviewResult`; the computation is done
 `mt_workbench.gui.filter_preview`.
 
 * `SeriesPreview`: Bx, By, Ex, Ey stacked on one x axis
-  (`plots.stack_plots`, gaps as holes, peak decimation), the raw trace light
+  (`plots.stack_plots`, gaps as holes, peak decimation; only the samples that
+  hold data are handed on, `plots.covered_series`), the raw trace light
   grey behind the filtered one in the channel colour. Zoom is locked to the
   window as on the Time Series tab: x only, clamped to the window's ends, y
   following the visible data. With no filters the raw trace is drawn alone
@@ -37,7 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from mt_workbench.gui import channels, theme
-from mt_workbench.gui.plots import clear_layout, follow_visible_y, share_x_axis, stack_plots
+from mt_workbench.gui.plots import clear_layout, covered_series, follow_visible_y, share_x_axis, stack_plots
 from mt_workbench.gui.qc_plots import draw_psd, psd_plot
 from mt_workbench.gui.tabs.spectra import PANELS, legend_name, panel
 
@@ -51,16 +52,6 @@ def _faint(pen):
     colour.setAlpha(115)
     pen.setColor(colour)
     return pen
-
-
-def _with_gaps(a: np.ndarray, gaps) -> np.ndarray:
-    """Return the array, or a float32 copy with NaN over the gaps so they draw as holes."""
-    if not gaps:
-        return a
-    a = np.array(a, dtype="float32")
-    for g0, g1 in gaps:
-        a[g0:g1] = np.nan
-    return a
 
 
 class SeriesPreview(QWidget):
@@ -87,16 +78,20 @@ class SeriesPreview(QWidget):
         """Draw a preview, rebuilding the plots when the window changed."""
         if result.segment is not self.segment:
             self._build(result.segment)
+        if result.filtered is not None:  # the samples that hold data, as the raw trace has them
+            comps = list(self.filtered_items)
+            _x, filtered = covered_series(self.segment, {comp: result.filtered[comp] for comp in comps})
+            _x, raw = covered_series(self.segment, {comp: self.segment.arrays[comp] for comp in comps},
+                                     dtype="float64")
         for comp, item in self.filtered_items.items():
             if result.filtered is None:
                 item.clear()
                 self.removed_items[comp].clear()
             else:
-                item.setData(self._x, _with_gaps(result.filtered[comp], self.segment.gaps))
+                item.setData(self._x, filtered[comp])
                 # what the filters took out, in the channel colour: the mains sinusoid a
                 # notch removes, the 12 s square wave a cp stack removes
-                taken = self.segment.arrays[comp].astype("float64") - result.filtered[comp]
-                self.removed_items[comp].setData(self._x, _with_gaps(taken, self.segment.gaps))
+                self.removed_items[comp].setData(self._x, raw[comp] - filtered[comp])
         self.filtered = result.filtered is not None
         self.restyle()
 
@@ -105,10 +100,10 @@ class SeriesPreview(QWidget):
         self.clear()
         self.segment = seg
         comps = theme.channel_order(seg.arrays)
-        self._x = np.arange(seg.n) / seg.sample_rate
-        series = {c: _with_gaps(seg.arrays[c], seg.gaps) for c in comps}
+        self._x, series = covered_series(seg, {c: seg.arrays[c] for c in comps})
         x_label = f"seconds since {seg.t0:%Y-%m-%d %H:%M:%S} UTC  (offset removed; nT from the scalar gain)"
-        plots = stack_plots(self, comps, self._x, series, channels.unit, x_label)
+        plots = stack_plots(self, comps, self._x, series, channels.unit, x_label,
+                            span=(0.0, (seg.n - 1) / seg.sample_rate))
         duration = seg.n / seg.sample_rate
         for comp, plot in zip(comps, plots):
             self.raw_items[comp] = plot.getPlotItem().listDataItems()[0]

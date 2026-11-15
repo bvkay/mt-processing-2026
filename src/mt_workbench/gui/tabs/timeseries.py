@@ -11,7 +11,10 @@ requests it from the `SegmentStore`. The store emits the local `Segment` as
 soon as it is read (`segment_loaded`),
 and the tab draws it at the full sample rate: one x-linked pyqtgraph plot
 per channel in the physical units of figure 01 of `scripts/site_qc.py`, with
-the removed offset added back and gaps drawn as holes. Meanwhile the store
+the removed offset added back and gaps drawn as holes. The plots are handed
+only the samples that hold data, with a break across each gap
+(`mt_workbench.gui.plots.covered_series`), so a burst window, mostly gap,
+costs what its bursts hold. Meanwhile the store
 reads the remote and computes the QC drawn on the Spectra, Spectrogram and
 Coherence tabs. Clicking a window of another site loads that one instead.
 
@@ -58,7 +61,7 @@ from PySide6.QtWidgets import (
 
 from mt_workbench.gui import channels, theme
 from mt_workbench.gui.jobs import INGEST_SCRIPT, ingested_site
-from mt_workbench.gui.plots import clear_layout, follow_visible_y, stack_plots
+from mt_workbench.gui.plots import clear_layout, covered_series, follow_visible_y, stack_plots
 from mt_workbench.gui.site_tree import SITE_ROLE, SiteTree
 
 WINDOW_FMT = "%Y-%m-%d %H:%M"
@@ -257,22 +260,25 @@ class TimeSeriesTab(QWidget):
         self.use_button.setEnabled(False)
 
     def draw(self, segment) -> None:
-        """Draw the segment's channels at the full rate, offsets added back and gaps as holes."""
+        """Draw the segment's channels at the full rate, offsets added back and gaps as holes.
+
+        The plots are handed only the samples that hold data, with a break
+        across each gap (`plots.covered_series`); the segment is not changed.
+        """
         self.clear_plots()
         self.segment = segment
         self.comps = theme.channel_order(segment.arrays)
         fs, n = segment.sample_rate, segment.n
-        x = np.arange(n) / fs  # seconds since the window start, shared by the four curves
-        for comp in self.comps:
-            y = segment.arrays[comp].astype("float64")
-            y += segment.offsets[comp]
-            for a, b in segment.gaps:
-                y[a:b] = np.nan
-            self._display[comp] = y
+        # the samples that hold data, offsets added, in seconds since the window start (x shared by the
+        # curves), with one break point per gap: a burst window is mostly gap
+        x, self._display = covered_series(
+            segment, {comp: segment.arrays[comp] for comp in self.comps}, segment.offsets, dtype="float64",
+        )
         self.plots = stack_plots(
             self.plot_box, self.comps, x, self._display,
             lambda comp: channels.unit(comp) + (", scalar gain" if comp in segment.scalar_only else ""),
             f"seconds since {segment.t0:%Y-%m-%d %H:%M:%S} UTC",
+            span=(0.0, (n - 1) / fs),
         )
         duration = n / fs
         for comp, plot in zip(self.comps, self.plots):

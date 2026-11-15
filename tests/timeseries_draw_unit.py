@@ -1,0 +1,429 @@
+# -*- coding: utf-8 -*-
+"""
+Unit test for what the Time Series tab hands its plots (run headless)
+
+The tab draws Segments built here, in a MainWindow with no survey open:
+a burst-like window (2400 Hz, 30 min, a 2 s burst every 30 s from 7 s, so
+it starts and ends in a gap), a continuous window (1000 Hz, 10 min) and the
+same with one 30 s gap. The reference is a draw of every sample, kept
+here (`every_sample_series`: one float64 value per sample, offsets added,
+NaN in the gaps), drawn through `stack_plots` into a box of the same size.
+
+**This test fails if**
+
+(1) on the burst window, a curve of the tab holds other than one point per
+    sample that holds data plus one per gap (the window holds 4,320,000
+    samples per channel, 288,000 of them data), x and y are not float64 of
+    that length, x is not increasing, a sample is not at its own time
+    (sample index / rate) with its value plus the offset, a break point is
+    not NaN, or the arrays the tab keeps (x and the curves) take as many
+    bytes as one float64 copy of the window;
+(2) on the burst window drawn first in a new window, a panel shows fewer
+    than 50 pixel columns in its pen colour at the full view (pyqtgraph's
+    peak decimation draws nothing for a block that holds a NaN, which can
+    leave a whole panel empty);
+(3) on the burst window, a grab of the plots at a view of 200 samples
+    inside a burst or across the start of a burst differs from the reference
+    in any pixel, or a panel's y range there differs from the reference's;
+(4) on the continuous window without a gap, the x or a y the tab hands a
+    curve differs from the reference's (values and dtype), or a grab at
+    the full view differs in any pixel;
+(5) on the burst window, zoomed to 100 to 110 s, the "A" button or the view
+    menu's View All (`ViewBox.autoRange`) does not show the whole window,
+    0 to 1800 s;
+(6) the zoom limits are not 0 to the window's length and down to 20
+    samples: a range asked for beyond the window or narrower than 20
+    samples is not clamped;
+(7) "Use visible range as processing window" at a view of 600 to 1200 s
+    does not send 2020-01-01 00:10 and 2020-01-01 00:20;
+(8) `goto_time` at 15:00, 01:00 and 29:50 into the 30 min window does not
+    show 600 to 1200 s, 0 to 360 s and 1490 to 1800 s;
+(9) at a view of one burst a panel's y range does not fit the visible
+    samples as the reference's does, or a view that holds only gap
+    (from just after the last sample of the first burst, 8.9999 s, to
+    30 s) changes the y range of a panel from the view before it
+    (the reference keeps it);
+(10) the draw changes the Segment: its arrays (SHA-1 before and after) or
+    the array objects it holds, or the tab does not keep that Segment;
+(11) the Filter Data preview (`SeriesPreview`) of the burst window hands
+    its raw, filtered and removed curves other than the samples that hold
+    data plus one point per gap, at their own times, with the values of the
+    segment, of the filtered arrays and of their difference; or, on the
+    continuous window without a gap, its raw curves do not share the
+    memory of the segment's own arrays (no copy).
+
+Usage:
+    QT_QPA_PLATFORM=offscreen python tests/timeseries_draw_unit.py
+
+@author: ben kay (ben@auscope.org.au)
+
+:license: MIT
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+if os.environ.get("QT_QPA_PLATFORM") == "offscreen" and sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from PySide6.QtGui import QColor, QImage  # noqa: E402
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "tests"))
+
+import mt_workbench  # noqa: E402
+from mt_workbench.gui import channels, theme  # noqa: E402
+from mt_workbench.gui.app import MainWindow  # noqa: E402
+from mt_workbench.gui.filter_views import SeriesPreview  # noqa: E402
+from mt_workbench.gui.jobs import JobRunner  # noqa: E402
+from mt_workbench.gui.plots import follow_visible_y, stack_plots  # noqa: E402
+from mt_workbench.gui.segment import Segment  # noqa: E402
+from mt_workbench.gui.tabs.timeseries import MIN_SPAN_SAMPLES  # noqa: E402
+
+JobRunner.run_now = lambda self, label, argv, **details: -1  # nothing is started
+T0 = pd.Timestamp("2020-01-01T00:00:00Z")
+FAILS: list[str] = []
+
+
+def check(ok: bool, clause: int, message: str) -> None:
+    """Record a failed clause."""
+    if not ok:
+        FAILS.append(f"({clause}) {message}")
+
+
+def pump(app: QApplication, seconds: float = 0.3) -> None:
+    """Let queued signals, layout and paint run."""
+    end = time.time() + seconds
+    while time.time() < end:
+        app.processEvents()
+
+
+def make_segment(fs: float, duration_s: float, covered: np.ndarray, seed: int) -> Segment:
+    """Return a Segment of four channels, zero in the gaps as `load_segment` leaves them."""
+    n = int(round(duration_s * fs))
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / fs
+    arrays = {}
+    for k, (comp, amp) in enumerate((("hx", 1.0), ("hy", 2.0), ("ex", 50.0), ("ey", 80.0))):
+        values = (amp * (rng.standard_normal(n) + 3 * np.sin(2 * np.pi * t / (40.0 + 7 * k)))).astype("float32")
+        values[~covered] = 0.0
+        arrays[comp] = values
+    edges = np.diff(np.r_[1, covered.astype(np.int8), 1])
+    gaps = [(int(a), int(b)) for a, b in zip(np.flatnonzero(edges == -1), np.flatnonzero(edges == 1))]
+    return Segment(station="SYN", survey="syn", t0=T0, sample_rate=fs, n=n, arrays=arrays,
+                   offsets={"hx": 10.0, "hy": -5.0, "ex": 100.0, "ey": 0.5},
+                   gains={c: 1.0 for c in arrays}, gaps=gaps)
+
+
+def burst_segment() -> Segment:
+    """2400 Hz, 30 min, a 2 s burst every 30 s from 7 s."""
+    fs, duration = 2400.0, 1800.0
+    covered = np.zeros(int(duration * fs), bool)
+    for start in np.arange(7.0, duration, 30.0):
+        a = int(round(start * fs))
+        covered[a:a + int(2 * fs)] = True
+    return make_segment(fs, duration, covered, 1)
+
+
+def continuous_segment(gap=None) -> Segment:
+    """1000 Hz, 10 min, with one gap from `gap[0]` to `gap[1]` s if given."""
+    fs, duration = 1000.0, 600.0
+    covered = np.ones(int(duration * fs), bool)
+    if gap is not None:
+        covered[int(gap[0] * fs):int(gap[1] * fs)] = False
+    return make_segment(fs, duration, covered, 2)
+
+
+def every_sample_series(segment) -> tuple[np.ndarray, dict]:
+    """The reference arrays: every sample as float64, offset added, NaN in the gaps."""
+    x = np.arange(segment.n) / segment.sample_rate
+    series = {}
+    for comp in theme.channel_order(segment.arrays):
+        y = segment.arrays[comp].astype("float64")
+        y += segment.offsets[comp]
+        for a, b in segment.gaps:
+            y[a:b] = np.nan
+        series[comp] = y
+    return x, series
+
+
+def every_sample_draw(box: QWidget, segment) -> list:
+    """Draw the segment into `box` with every sample; return the plots."""
+    comps = theme.channel_order(segment.arrays)
+    x, series = every_sample_series(segment)
+    fs, n = segment.sample_rate, segment.n
+    plots = stack_plots(box, comps, x, series, channels.unit, f"seconds since {segment.t0:%Y-%m-%d %H:%M:%S} UTC")
+    duration = n / fs
+    for plot in plots:
+        vb = plot.getViewBox()
+        vb.setMouseEnabled(x=True, y=False)
+        vb.setLimits(xMin=0.0, xMax=duration, maxXRange=duration, minXRange=MIN_SPAN_SAMPLES / fs)
+        follow_visible_y(plot)
+    plots[0].setXRange(0.0, duration, padding=0)
+    return plots
+
+
+def grab(widget) -> np.ndarray:
+    """Return a widget's pixels as an RGB array."""
+    img = widget.grab().toImage().convertToFormat(QImage.Format_RGB32)
+    w, h = img.width(), img.height()
+    a = np.frombuffer(img.constBits(), np.uint8, count=img.sizeInBytes()).reshape(h, img.bytesPerLine() // 4, 4)
+    return a[:, :w, 2::-1].copy()
+
+
+def ink_columns(plot, comp) -> int:
+    """Return the number of pixel columns of a plot's view that hold the channel's pen colour."""
+    rect = plot.getViewBox().sceneBoundingRect().toRect()
+    img = plot.grab(rect).toImage().convertToFormat(QImage.Format_RGB32)
+    w, h = img.width(), img.height()
+    a = np.frombuffer(img.constBits(), np.uint8, count=img.sizeInBytes()).reshape(h, img.bytesPerLine() // 4, 4)
+    rgb = a[:, :w, 2::-1].astype(int)
+    c = QColor(theme.colour(comp))
+    ink = np.abs(rgb - np.array([c.red(), c.green(), c.blue()])).sum(axis=2) < 60
+    return int(ink.any(axis=0).sum())
+
+
+def curve_data(plot) -> tuple[np.ndarray, np.ndarray]:
+    """Return the x and y a plot's curve was handed."""
+    item = plot.getPlotItem().listDataItems()[0]
+    return item.xData, item.yData
+
+
+def segment_hash(segment) -> str:
+    """Return the SHA-1 of a Segment's arrays."""
+    h = hashlib.sha1()
+    for comp in sorted(segment.arrays):
+        h.update(comp.encode())
+        h.update(np.ascontiguousarray(segment.arrays[comp]).view(np.uint8))
+    return h.hexdigest()
+
+
+def covered_index(segment) -> np.ndarray:
+    """Return the indices of the samples that hold data."""
+    covered = np.ones(segment.n, bool)
+    for a, b in segment.gaps:
+        covered[a:b] = False
+    return np.flatnonzero(covered)
+
+
+def set_view(app, plots, lo, hi) -> None:
+    """Set the x range of a stack and let it settle."""
+    plots[0].setXRange(lo, hi, padding=0)
+    pump(app, 0.4)
+
+
+def y_ranges(plots) -> list:
+    """Return each panel's y range."""
+    return [tuple(float(v) for v in p.getViewBox().viewRange()[1]) for p in plots]
+
+
+def main() -> int:
+    print(__doc__.split("**This test fails if**")[1].split("Usage:")[0].strip())
+    print()
+    app = QApplication.instance() or QApplication(sys.argv)
+    window = MainWindow()
+    window.resize(1600, 1000)
+    window.show()
+    tab = window.timeseries_tab
+    window.tabs.setCurrentWidget(tab)
+    pump(app)
+    burst = burst_segment()
+    fs, n = burst.sample_rate, burst.n
+    duration = n / fs
+    idx = covered_index(burst)
+    hash_before = segment_hash(burst)
+    arrays_before = dict(burst.arrays)
+    tab.draw(burst)  # the first draw of this window
+    pump(app, 1.0)
+
+    # (2) every panel drawn at the full view
+    inks = {comp: ink_columns(plot, comp) for comp, plot in zip(tab.comps, tab.plots)}
+    print(f"  (2) burst window, full view: pixel columns in the pen colour per panel {inks}")
+    for comp, k in inks.items():
+        check(k >= 50, 2, f"{comp} panel shows {k} pixel columns at the full view of a burst window")
+
+    # (1) what the curves are handed
+    want = idx.size + len(burst.gaps)
+    held = 0
+    x_kept = None
+    for comp, plot in zip(tab.comps, tab.plots):
+        x, y = curve_data(plot)
+        x_kept = x
+        held += y.nbytes
+        print(f"  (1) {comp}: {y.size:,} points ({y.nbytes:,} bytes) for {idx.size:,} samples with data and "
+              f"{len(burst.gaps)} gaps in a window of {n:,}")
+        check(x.size == want and y.size == want, 1, f"{comp}: {y.size} points, want {want}")
+        check(x.dtype == np.float64 and y.dtype == np.float64, 1, f"{comp}: dtypes {x.dtype}, {y.dtype}")
+        if x.size != want:
+            continue
+        check(bool(np.all(np.diff(x) > 0)), 1, f"{comp}: x not increasing")
+        data = np.isfinite(y)
+        check(int(data.sum()) == idx.size, 1, f"{comp}: {int(data.sum())} finite points, want {idx.size}")
+        if int(data.sum()) == idx.size:
+            check(np.array_equal(x[data], idx / fs), 1, f"{comp}: a sample is not at its own time")
+            check(np.array_equal(y[data], burst.arrays[comp][idx].astype("float64") + burst.offsets[comp]), 1,
+                  f"{comp}: a sample's value is not the segment's plus the offset")
+    held += 0 if x_kept is None else x_kept.nbytes
+    one_copy = 8 * n
+    print(f"  (1) the tab holds {held:,} bytes in x and its curves; one float64 copy of the window is {one_copy:,}")
+    check(held < one_copy, 1, f"the tab holds {held} bytes, one float64 copy of the window is {one_copy}")
+
+    # (10) the Segment is unchanged
+    check(tab.segment is burst, 10, "the tab does not keep the Segment it drew")
+    check(segment_hash(burst) == hash_before, 10, "the draw changed the Segment's arrays")
+    check(all(burst.arrays[c] is arrays_before[c] for c in arrays_before), 10, "the Segment holds other arrays")
+    print(f"  (10) Segment arrays SHA-1 {hash_before[:12]} before the draw, {segment_hash(burst)[:12]} after")
+
+    # the reference: every sample drawn in a box of the same size
+    ref_box = QWidget()
+    QVBoxLayout(ref_box).setContentsMargins(0, 0, 0, 0)
+    ref_box.resize(tab.plot_box.size())
+    ref_box.show()
+    ref = every_sample_draw(ref_box, burst)
+    pump(app, 1.0)
+
+    # (3) and (9): views inside a burst, across a burst start, one burst, gap only
+    starts = [b for _a, b in burst.gaps if b < n]  # the first sample of each burst
+    b3 = starts[3]
+    views = {"200 samples inside a burst": ((b3 + 1500) / fs, (b3 + 1700) / fs),
+             "200 samples across a burst start": ((b3 - 100) / fs, (b3 + 100) / fs)}
+    for name, (lo, hi) in views.items():
+        set_view(app, tab.plots, lo, hi)
+        set_view(app, ref, lo, hi)
+        a, b = grab(tab.plot_box), grab(ref_box)
+        differ = int((a != b).any(axis=2).sum()) if a.shape == b.shape else -1
+        yt, yr = y_ranges(tab.plots), y_ranges(ref)
+        same_y = all(abs(p - q) <= 1e-9 * max(1.0, abs(q)) for r1, r2 in zip(yt, yr) for p, q in zip(r1, r2))
+        print(f"  (3) {name}: {differ} pixels differ from the reference; y ranges equal: {same_y}")
+        check(differ == 0, 3, f"{name}: {differ} pixels differ from the reference")
+        check(same_y, 3, f"{name}: y ranges {yt} against the reference's {yr}")
+    lo, hi = (b3 - 0.5 * fs) / fs, (b3 + 2.5 * fs) / fs  # one burst and a little gap either side
+    set_view(app, tab.plots, lo, hi)
+    set_view(app, ref, lo, hi)
+    yt, yr = y_ranges(tab.plots), y_ranges(ref)
+    fit = all(abs(p - q) <= 1e-6 * max(1.0, abs(q)) for r1, r2 in zip(yt, yr) for p, q in zip(r1, r2))
+    print(f"  (9) one burst ({lo:.1f} to {hi:.1f} s): y ranges as the reference's: {fit}")
+    check(fit, 9, f"y ranges at one burst {yt}, the reference's {yr}")
+    before_gap = y_ranges(tab.plots)
+    gap_view = (8.9999, 30.0)  # the first gap from its first sample: no sample with data inside
+    set_view(app, tab.plots, *gap_view)
+    set_view(app, ref, *gap_view)
+    after_gap, ref_gap = y_ranges(tab.plots), y_ranges(ref)
+    print(f"  (9) gap only ({gap_view[0]} to {gap_view[1]} s): y range kept from the view before: {after_gap == before_gap} "
+          f"(reference: {ref_gap == yr})")
+    check(after_gap == before_gap, 9, f"a gap-only view changed the y ranges {before_gap} to {after_gap}")
+
+    # (5) View All
+    for how in ("the A button", "View All"):
+        set_view(app, tab.plots, 100.0, 110.0)
+        if how == "the A button":
+            for plot in tab.plots:
+                plot.getPlotItem().autoBtnClicked()
+        else:
+            tab.plots[0].getViewBox().autoRange()
+        pump(app, 0.6)
+        got = tuple(float(v) for v in tab.plots[0].getViewBox().viewRange()[0])
+        print(f"  (5) {how} from 100 to 110 s: x {got[0]:.3f} to {got[1]:.3f} s")
+        check(abs(got[0]) < 1e-6 and abs(got[1] - duration) < 1e-6, 5, f"{how} shows {got}, not 0 to {duration}")
+        for plot in tab.plots:  # back to the tab's own following of the visible y
+            follow_visible_y(plot)
+
+    # (6) zoom limits
+    vb = tab.plots[0].getViewBox()
+    limits = vb.state["limits"]
+    set_view(app, tab.plots, -50.0, duration + 50.0)
+    wide = tuple(float(v) for v in vb.viewRange()[0])
+    set_view(app, tab.plots, 900.0, 900.0 + 2 / fs)
+    narrow = tuple(float(v) for v in vb.viewRange()[0])
+    print(f"  (6) limits x {limits['xLimits']}, x range {limits['xRange']}; asked -50 to {duration + 50:g}: got "
+          f"{wide[0]:.3f} to {wide[1]:.3f}; asked 2 samples: got {(narrow[1] - narrow[0]) * fs:.2f} samples")
+    check(list(limits["xLimits"]) == [0.0, duration], 6, f"x limits {limits['xLimits']}")
+    check(abs(limits["xRange"][0] - MIN_SPAN_SAMPLES / fs) < 1e-12 and limits["xRange"][1] == duration, 6,
+          f"x range limits {limits['xRange']}")
+    check(wide[0] >= -1e-9 and wide[1] <= duration + 1e-9, 6, f"a range beyond the window gave {wide}")
+    check((narrow[1] - narrow[0]) * fs >= MIN_SPAN_SAMPLES - 1e-6, 6, f"a 2-sample range gave {narrow}")
+
+    # (7) Use visible range as processing window
+    sent = []
+    tab.processing_window_selected.connect(lambda a, b: sent.append((a, b)))
+    set_view(app, tab.plots, 600.0, 1200.0)
+    tab.use_as_processing_window()
+    print(f"  (7) Use visible range at 600 to 1200 s sends {sent}")
+    check(sent[-1:] == [("2020-01-01 00:10", "2020-01-01 00:20")], 7, f"sent {sent}")
+
+    # (8) goto_time
+    for at, want_range in ((900.0, (600.0, 1200.0)), (60.0, (0.0, 360.0)), (1790.0, (1490.0, 1800.0))):
+        tab.goto_time(T0 + pd.Timedelta(seconds=at))
+        pump(app, 0.3)
+        got = tuple(float(v) for v in vb.viewRange()[0])
+        print(f"  (8) goto_time {at:g} s: x {got[0]:.3f} to {got[1]:.3f}")
+        check(all(abs(p - q) < 1e-6 for p, q in zip(got, want_range)), 8, f"goto_time {at} gave {got}")
+
+    # (4) a continuous window without a gap: the same arrays and pixels as the reference
+    plain = continuous_segment()
+    tab.draw(plain)
+    ref_plots = every_sample_draw(ref_box, plain)
+    pump(app, 1.0)
+    x_ref, s_ref = every_sample_series(plain)
+    for comp, plot in zip(tab.comps, tab.plots):
+        x, y = curve_data(plot)
+        same = (x.dtype == x_ref.dtype and y.dtype == s_ref[comp].dtype and np.array_equal(x, x_ref)
+                and np.array_equal(y, s_ref[comp]))
+        check(same, 4, f"{comp}: arrays differ from the reference's on a window without a gap")
+    a, b = grab(tab.plot_box), grab(ref_box)
+    differ = int((a != b).any(axis=2).sum()) if a.shape == b.shape else -1
+    print(f"  (4) continuous, no gap: arrays equal the reference's; full view: {differ} pixels differ")
+    check(differ == 0, 4, f"{differ} pixels differ at the full view of a window without a gap")
+    del ref_plots
+
+    # (11) the Filter Data preview
+    preview = SeriesPreview()
+    preview.resize(1400, 700)
+    preview.show()
+    filtered = {c: 0.5 * burst.arrays[c].astype("float64") for c in burst.arrays}
+    preview.show_result(SimpleNamespace(segment=burst, filtered=filtered))
+    pump(app, 0.5)
+    for comp in ("hx", "ey"):
+        for kind, items, values in (("raw", preview.raw_items, burst.arrays[comp].astype("float64")),
+                                    ("filtered", preview.filtered_items, filtered[comp]),
+                                    ("removed", preview.removed_items,
+                                     burst.arrays[comp].astype("float64") - filtered[comp])):
+            item = items[comp]
+            x, y = item.xData, item.yData
+            ok = x is not None and x.size == want and y.size == want
+            if ok:
+                data = np.isfinite(y)
+                ok = (int(data.sum()) == idx.size and np.array_equal(x[data], idx / fs)
+                      and np.allclose(y[data], values[idx], rtol=1e-6, atol=1e-6))
+            print(f"  (11) preview {kind} {comp}: {0 if y is None else y.size:,} points, the samples with data at "
+                  f"their times: {ok}")
+            check(ok, 11, f"preview {kind} {comp}: {0 if y is None else y.size} points, want {want} at their times")
+    preview.show_result(SimpleNamespace(segment=plain, filtered=None))
+    pump(app, 0.3)
+    own = all(np.shares_memory(preview.raw_items[c].yData, plain.arrays[c]) for c in preview.raw_items)
+    print(f"  (11) preview of a window without a gap: raw curves handed the segment's own arrays: {own}")
+    check(own, 11, "the preview copied the arrays of a window without a gap")
+
+    window.close()
+    print(f"\nmt_workbench {mt_workbench.__file__}")
+    if FAILS:
+        print(f"FAIL  timeseries_draw_unit ({len(FAILS)} checks failed)")
+        for line in FAILS:
+            print(f"  {line}")
+        return 1
+    print("PASS  timeseries_draw_unit (11 clauses)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
