@@ -3,11 +3,12 @@
 Unit test for the Cross-powers tab's recommended remote on its first show
 
 Runs headless, with no archive read. A scratch survey declares sites A01
-to A12 (empty placeholder archives, so each is listed; a basemap.json, so
-no fetch starts); a thirteenth archive, STK, is a stack: archived, not a
-recorded site. D01, 250 km away, declares A05 as its remote. The span reads of the tab's
-hidden window bar go through `State.spans.read`, which is replaced on the
-instance by a reader of made spans that waits 10 ms per read. A01 recorded
+to A12 and D01, 250 km away, which declares A05 as its remote (empty
+placeholder archives, so each is listed; a basemap.json, so no fetch
+starts). A fourteenth archive, STK, is a stack: archived, not a recorded
+site. The span reads of the tab's hidden window bar go through
+`State.spans.read`, which is replaced on the instance by a reader of made
+spans that waits 10 ms per read. A01 recorded
 four days; A02 and A03, the nearest, overlap it ten hours; the others
 overlap it whole, so the rule (`site_map.PairSummary`: half the record,
 the nearest) picks A04, which is not the first item of the remote list.
@@ -15,9 +16,10 @@ Each case builds a `State` and a `CrossPowerTab`, opens the survey with the
 tab hidden, shows it and lets every queued span read land, counting the
 calls of `State.recorded_sites` during the show (the rule's first step).
 
-Cases: A01 (plain); D01 (a declared remote); A01 with the last read
-(STK's) failing; A01 shown, then A12 chosen after three reads landed while
-the others are queued.
+Cases: A01 (plain); D01 (a declared remote); A01 shown, then D01 chosen
+after three reads landed; A01 with the last read (STK's) failing; A01
+shown, then A12 chosen after three reads landed while the others are
+queued.
 
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/crosspower_recommend_unit.py
@@ -33,7 +35,9 @@ Usage:
    rule was worked out (`State.recorded_sites` called) more than once
    during the show's span reads;
 2. (declared) the selected remote of D01 is not A05 after the show, or
-   the rule was worked out during the show;
+   the rule was worked out during the show; or, with D01 chosen after A01
+   was shown and three reads landed, D01 shows another remote than A05
+   at a span read that lands while others are queued;
 3. (failing last read) with the last read failing, the selected remote
    is not A04, or not the rule's answer, or the rule was worked out more
    than once;
@@ -150,8 +154,9 @@ def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_t
         dict: ``selected`` (the remote combo's data once idle), ``rule`` (the
         tab's rule once idle), ``first`` (the list's first item), ``worked``
         (calls of `State.recorded_sites` during the show, or from the change
-        of site on), ``reads`` (span reads made) and ``unread`` (sites never
-        read).
+        of site on), ``reads`` (span reads made), ``unread`` (sites never
+        read) and ``landed`` ((site, reads made, queue length, remote
+        shown) after each span read of the show).
     """
     state = State(REPO)
     reads = []
@@ -173,6 +178,13 @@ def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_t
 
     state.recorded_sites = recorded_sites
     tab = CrossPowerTab(state)
+    landed = []  # (site, reads made, queue length, the remote shown) after each span read of the show
+
+    def after_read():
+        if tab.isVisible():
+            landed.append((tab.site(), len(reads), len(tab.spans._queue), tab.remote_combo.currentData()))
+
+    tab.spans.spans_changed.connect(after_read)  # after the tab's own slot, so it sees the remote the read left
     tab.resize(1200, 800)
     state.open_survey(survey_yaml)
     tab.reload()
@@ -190,7 +202,7 @@ def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_t
     out = {"selected": tab.remote_combo.currentData(), "rule": tab._recommended(tab.site()),
            "first": tab.remote_combo.itemData(0), "worked": worked, "reads": len(reads),
            "unread": [s for s in state.archived_sites() if s != tab.site() and not tab.spans.known(s)],
-           "count": tab.remote_combo.count(), "site": tab.site()}
+           "count": tab.remote_combo.count(), "site": tab.site(), "landed": landed}
     tab.wait()
     tab.close()
     tab.deleteLater()
@@ -217,6 +229,15 @@ def main() -> int:
     print(f"   declared: {seen}")
     check(seen["selected"] == "A05", f"2 D01 selects its declared remote: {seen['selected']}")
     check(seen["worked"] == 0, f"2 the rule was worked out {seen['worked']} times during {seen['reads']} span reads")
+    unread += seen["unread"]
+
+    seen = case(app, survey_yaml, "A01", switch_to="D01")
+    print(f"   declared, chosen while reads are queued: {seen}")
+    queued = [(n, shown) for site, n, queue, shown in seen["landed"] if site == "D01" and queue]
+    other = [(n, shown) for n, shown in queued if shown != "A05"]
+    check(seen["site"] == "D01" and bool(queued) and not other and seen["selected"] == "A05",
+          f"2 D01 chosen after A01 shows A05 at each of {len(queued)} reads that landed with others queued "
+          f"(another remote at {other[:3]}; at the end {seen['selected']})")
     unread += seen["unread"]
 
     seen = case(app, survey_yaml, "A01", failing="STK")

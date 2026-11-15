@@ -694,6 +694,12 @@ class CrossPowerTab(QWidget):
         archive. The queue is empty when the last read lands (the read in
         flight has left it), so the call of that read gives the rule's
         answer; a read that fails lands in the same way.
+
+        The wait is for every queued read, not only the candidates', so
+        archives that are not candidates (burst H archives, derived sites,
+        stacks) read after the last candidate delay the answer by their
+        reads. Meanwhile the list shows its first item, or the remote of
+        the site shown before.
         """
         declared = self.state.default_remote(site)
         if declared and self.state.has_archive(declared):
