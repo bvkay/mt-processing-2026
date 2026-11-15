@@ -130,8 +130,9 @@ draws no line at the gap edges.
     kept;
 (25) at the full view of the window of 5,000 gaps a panel holds more lines
     than its view is wide in pixels (plus two);
-(26) in the preview in After (the raw curve hidden), a grab of a panel
-    changes when the raw curve is taken out of the span item's curves;
+(26) in the preview, a grab of a panel changes when the hidden curves are
+    taken out of the span item's curves (After: the raw curve; Before: the
+    filtered and removed curves);
 (27) in the preview in Before, the lone run drawn by its line in the faint
     raw pen differs by more than 12 (the sum of the three colour
     differences) from one stroke of that pen over the panel's background
@@ -379,7 +380,8 @@ def run_segment(lone: bool, end_run: bool = False) -> tuple[Segment, list]:
 
     `lone`: the burst window with a run of 40 samples alone inside its first
     gap; `end_run`: 100 Hz, 2 h, data, a 30 s gap and a last run of 150
-    samples that ends the window; else a 10 Hz window of 42 h with a 6 h
+    samples that ends the window, its last 30 samples above its first 120;
+    else a 10 Hz window of 42 h with a 6 h
     gap, a run of 80 samples, a 57 s gap, data, a 13 h gap, a run of 80
     samples, a 57 s gap and data. The runs hold values a little above the
     largest of the rest of the window, inside the margin the y range leaves
@@ -421,6 +423,9 @@ def run_segment(lone: bool, end_run: bool = False) -> tuple[Segment, list]:
         hi, lo = float(values[rest].max()), float(values[rest].min())
         for a, b in runs:
             values[a:b] = (hi + (hi - lo) * rng.uniform(0.01, 0.06, b - a)).astype("float32")
+            if end_run:  # the samples after the last whole block hold the run's largest values
+                values[a:b - 30] = (hi + (hi - lo) * rng.uniform(0.01, 0.03, b - 30 - a)).astype("float32")
+                values[b - 30:b] = (hi + (hi - lo) * rng.uniform(0.04, 0.06, 30)).astype("float32")
     return segment, runs
 
 
@@ -1148,26 +1153,30 @@ def main() -> int:
 
     # (26) a hidden curve of the preview draws no line; (27) a faint pen paints a run once
     preview.show_result(SimpleNamespace(segment=lone, filtered=lone_filtered))
-    preview.mode = "After"
-    preview.restyle()
-    pump(app, 0.6)
     differ = {}
-    for comp, plot in preview.plots.items():
-        item = span_item(plot)
-        raw = preview.raw_items[comp]
-        shown = grab(plot)
-        item.curves.remove(raw)
-        item._key = None
-        item.update()
-        pump(app, 0.3)
-        alone = grab(plot)
-        item.curves.insert(0, raw)
-        item._key = None
-        item.update()
-        pump(app, 0.3)
-        differ[comp] = int((shown != alone).any(axis=2).sum())
-    print(f"  (26) preview After (raw curve hidden): pixels that change when the raw curve is not served {differ}")
-    check(not any(differ.values()), 26, f"the hidden raw curve draws: {differ}")
+    for mode, hidden_of in (("After", lambda c: [preview.raw_items[c]]),
+                            ("Before", lambda c: [preview.filtered_items[c], preview.removed_items[c]])):
+        preview.mode = mode
+        preview.restyle()
+        pump(app, 0.6)
+        for comp, plot in preview.plots.items():
+            item = span_item(plot)
+            kept = list(item.curves)
+            shown = grab(plot)
+            for curve in hidden_of(comp):
+                item.curves.remove(curve)
+            item._key = None
+            item.update()
+            pump(app, 0.3)
+            alone = grab(plot)
+            item.curves[:] = kept
+            item._key = None
+            item.update()
+            pump(app, 0.3)
+            differ[mode, comp] = int((shown != alone).any(axis=2).sum())
+    print(f"  (26) preview, pixels that change when the hidden curves are not served (After: the raw curve; Before: "
+          f"the filtered and removed curves) {differ}")
+    check(not any(differ.values()), 26, f"a hidden curve draws: {differ}")
     preview.mode = "Before"
     preview.restyle()
     pump(app, 0.6)

@@ -389,7 +389,7 @@ class GapEdges(WindowSpan):
             end = first + count * ds
             if m - end < ds and nan[0] < m - 1:  # the end of the window is in view
                 a, b = np.r_[a, max(end, nan[0] + 1)], np.r_[b, m]
-            lo_s, hi_s = np.searchsorted(x, (x0 - pixel, x1 + pixel))
+            lo_s, hi_s = np.searchsorted(x, x0, side="left"), np.searchsorted(x, x1, side="right")  # in view
             a, b = np.maximum(a, lo_s), np.minimum(b, hi_s)
             keep = b > a
             a, b = a[keep], b[keep]
@@ -420,17 +420,16 @@ class GapEdges(WindowSpan):
             logger.warning(f"the lines beside the gaps of a plot are not drawn: {type(exc).__name__}: {exc}")
 
     def boundingRect(self) -> QRectF:  # noqa: N802 (Qt name)
-        """Return the rectangle of the lines and the marks, a pixel wider, or an empty one (also when the lines fail)."""
+        """Return the visible rectangle of the view: the lines and the marks are drawn inside it, the rest is cut.
+
+        The lines are not worked out here, so a change of the view does not
+        work them out for the points the curves held before it.
+        """
         try:
-            lines = self.lines()
-            if not lines:
+            box = self.getViewBox()
+            if box is None or not self.x_in_seconds() or not hasattr(box, "viewRect"):
                 return QRectF()
-            xs = np.concatenate([line[1] for line in lines])
-            y0, y1 = self.getViewBox().viewRange()[1]
-            low = min(min(float(line[2].min()) for line in lines), y0)
-            high = max(max(float(line[3].max()) for line in lines), y1)
-            px, py = self.pixelWidth() or 0.0, self.pixelHeight() or 0.0
-            return QRectF(float(xs.min()) - px, low - py, float(xs.max() - xs.min()) + 2 * px, high - low + 2 * py)
+            return QRectF(box.viewRect())
         except Exception as exc:  # noqa: BLE001 (Qt calls this from the paint: a raise would end the window)
             self._failed(exc)
             return QRectF()
