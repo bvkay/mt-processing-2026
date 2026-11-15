@@ -95,7 +95,12 @@ Usage:
 20. a press waiting when another survey is opened queues a job, or the
     status line after the reload does not say that a survey was opened;
 21. a press waiting in a `MainWindow` when the window closes queues a
-    job, or a chart read starts after the close.
+    job, or a chart read starts after the close;
+22. when `run_now` raises for a Save's rebuild, the status line does not
+    say that the rebuild could not be started, the tab stays applying, a
+    later Save of another site starts no rebuild, or a claim is left;
+23. a job of the queue that starts while a rebuild waits for the lock
+    leaves the claim on the lock.
 """
 
 from __future__ import annotations
@@ -428,6 +433,8 @@ LOCKS: list = []  # the archive lock of the case running, read when a job starts
 
 def _recording_run_now(self, label, argv, **details):
     """Stand-in for `JobRunner.run_now`: record a rebuild job and start nothing."""
+    if label.startswith(metadata.REBUILD) and label.split()[-1] in RAISES:
+        raise RuntimeError("stand-in: the job could not be started")
     if label.startswith(metadata.REBUILD):
         holder = LOCKS[-1].holder if LOCKS else None
         JOBS.append((time.perf_counter(), label, [str(a) for a in argv],
@@ -780,6 +787,50 @@ def part_c(app) -> None:
         app.processEvents()
 
 
+RAISES: list[str] = []  # sites whose rebuild `run_now` refuses to start
+
+
+def part_d(app) -> None:
+    """Clauses 22 and 23: a rebuild that cannot be started, and a job of the queue that starts while one waits."""
+    run = SaveOpening(app, "d_raises", reads=False)
+    try:
+        RAISES[:] = [STATION]
+        try:
+            first = tick_and_save(run.tab)
+        except RuntimeError as exc:  # the Save itself raised
+            first = False
+            print(f"     the Save raised: {exc}")
+        pump(app, 0.3)
+        status = run.tab.status_label.text()
+        stuck = run.tab.applying()
+        RAISES[:] = []
+        run.tab.reload()  # as the window does on `survey_changed`: the saved P30 box is no longer an edit
+        second = tick_and_save(run.tab, "P31")
+        pump(app, 0.3)
+        started = [j[1] for j in JOBS]
+        check(22, first and "could not be started" in status and not stuck and second
+              and started == [f"{metadata.REBUILD} P31"] and not run.state.archive_lock._claims,
+              f"run_now raised: status {status!r}; still applying {stuck}; a later Save accepted {second}, rebuilds "
+              f"started {started} (want P31's); claims {len(run.state.archive_lock._claims)}")
+    finally:
+        RAISES[:] = []
+        run.close()
+    run = SaveOpening(app, "d_queue_job", reads=False)
+    try:
+        lock, holder = run.state.archive_lock, object()
+        lock.acquire(holder)
+        tick_and_save(run.tab)
+        claimed = run.tab in lock._claims
+        run.state.runner.job_started.emit(0)  # a job of the queue starts
+        after = len(lock._claims)
+        lock.release(holder)
+        check(23, claimed and after == 0,
+              f"claim while the rebuild waited {claimed}; claims right after a job of the queue started {after} "
+              f"(want 0)")
+    finally:
+        run.close()
+
+
 def main() -> int:
     """Run the parts; return 0 on success."""
     print(f"mt_workbench imported from {mt_workbench.__file__}")
@@ -803,6 +854,7 @@ def main() -> int:
             part_c(app)
         finally:
             window_bar.SpanCache.read = _real_span_read
+        part_d(app)
     finally:
         JobRunner.run_now = real_run_now
         State.raw_sites = real_raw_sites

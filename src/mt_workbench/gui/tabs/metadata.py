@@ -627,6 +627,9 @@ class MetadataTab(QWidget):
         self.state.runner.queue_changed.connect(self._update_rebuild)  # a job started or ended
         self.state.archive_lock.changed.connect(self._lock_changed)  # a read a Save's rebuild waits for ended
         self.state.survey_changed.connect(self._survey_opened)  # drops the rebuilds a Save left waiting
+        # a job of the queue that starts while a rebuild waits for the lock ends the claim (`_advance`)
+        self.state.runner.job_started.connect(
+            lambda _index: self._applying is None and self.state.archive_lock.let_go(self))
         self._set_enabled(False)
 
     # ------------------------------------------------------------ filling
@@ -1119,9 +1122,12 @@ class MetadataTab(QWidget):
         its next archive) and holds the background readers back
         (`ArchiveLock.hold_back`), so the job starts at the first moment no
         reader holds a file open. The claim ends when the job has started,
-        while a job of the queue is waited for, when the sites waiting are
-        dropped, and when the window closes (`stop_waiting`). A foreground
-        reader, such as a click on a window, may still take the lock first.
+        when a job of the queue starts and while it is waited for, when the
+        sites waiting are dropped, and when the window closes
+        (`stop_waiting`). A foreground reader, such as a click on a window,
+        may still take the lock first. When the job cannot be started
+        (`run_now` raises), the status line says so and the next site goes
+        on.
         """
         if self._applying is not None or not self._apply:
             return
@@ -1139,6 +1145,16 @@ class MetadataTab(QWidget):
         site, keys = self._applying = self._apply.pop(0)
         try:
             self.state.runner.run_now(f"{REBUILD} {site}", self.rebuild_command(site), station=site)
+        except Exception as exc:  # no job: the site is not applying, and the next one goes on
+            logger.info(f"{site}: the rebuild could not be started: {type(exc).__name__}: {exc}")
+            self._applying = None
+            self._applied.append((site, keys, False))
+            self._status(f"{site}: the rebuild could not be started. The change is saved in survey.yaml.",
+                         BAD_COLOUR, tip=self._saved_tip)
+            if self._apply:
+                QTimer.singleShot(0, self._advance)
+            self._update_rebuild()
+            return
         finally:
             lock.let_go(self)  # after the job has started: the background readers go on
         self._refresh_archive_cells(site)  # no archive and no mark while its job runs (`State.has_archive`)
@@ -1240,7 +1256,11 @@ class MetadataTab(QWidget):
     def _stop_apply(self) -> None:
         """End the rebuilds of a Save after Cancel or Reset queue: the sites still waiting are not built.
 
-        Their rows are read again, so their swap boxes show the marks of
+        Reached at the end of a job: Cancel or Reset queue pressed while a
+        rebuild job of the Save runs. Pressed while a rebuild still waits
+        for the archive lock they stop nothing, and the rebuild starts at the
+        next release. The rows of the sites not built are read again, so
+        their swap boxes show the marks of
         what the file and the data hold, and a window waiting for its
         site's rebuild is selected again.
         """
