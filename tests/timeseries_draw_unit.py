@@ -16,8 +16,10 @@ NaN in the gaps), drawn through `stack_plots` into a box of the same size.
     samples per channel, 288,000 of them data), x and y are not float64 of
     that length, x is not increasing, a sample is not at its own time
     (sample index / rate) with its value plus the offset, a break point is
-    not NaN, or the arrays the tab keeps (x and the curves) take as many
-    bytes as one float64 copy of the window;
+    not NaN, a break point is not at the time of the first sample of its
+    gap (of the window's last sample when the gap ends the window), or the
+    arrays the tab keeps (x and the curves) take as many bytes as one
+    float64 copy of the window;
 (2) on the burst window drawn first in a new window, a panel shows fewer
     than 50 pixel columns in its pen colour at the full view (pyqtgraph's
     peak decimation draws nothing for a block that holds a NaN, which can
@@ -30,7 +32,8 @@ NaN in the gaps), drawn through `stack_plots` into a box of the same size.
     the full view differs in any pixel;
 (5) on the burst window, zoomed to 100 to 110 s, the "A" button or the view
     menu's View All (`ViewBox.autoRange`) does not show the whole window,
-    0 to 1800 s;
+    0 to 1800 s (the window starts and ends in a gap, so the curve alone
+    would show less);
 (6) the zoom limits are not 0 to the window's length and down to 20
     samples: a range asked for beyond the window or narrower than 20
     samples is not clamped;
@@ -45,12 +48,36 @@ NaN in the gaps), drawn through `stack_plots` into a box of the same size.
     (the reference keeps it);
 (10) the draw changes the Segment: its arrays (SHA-1 before and after) or
     the array objects it holds, or the tab does not keep that Segment;
-(11) the Filter Data preview (`SeriesPreview`) of the burst window hands
-    its raw, filtered and removed curves other than the samples that hold
-    data plus one point per gap, at their own times, with the values of the
-    segment, of the filtered arrays and of their difference; or, on the
-    continuous window without a gap, its raw curves do not share the
-    memory of the segment's own arrays (no copy).
+(11) the Filter Data preview (`SeriesPreview`) of the burst window, with
+    float32 filtered arrays that are the raw ones less a 50 Hz sinusoid,
+    hands its raw, filtered and removed curves other than the samples that
+    hold data plus one point per gap (the message names the count), at
+    their own times (names the times), with the values of the segment, of
+    the filtered arrays and of raw minus filtered (names the values); or, on
+    the continuous window without a gap, its raw curves do not share the
+    memory of the segment's own arrays (no copy);
+(12) on the burst window, zoomed to 100 to 110 s, with Log X on in the
+    panels' menu, or the FFT on in the top panel's menu, View All gives
+    another x range than the same plot gives with the span item taken out
+    (the item must give no x bounds in those modes); in Log X the curve's
+    ink, first to last pixel column, spans under a quarter of the panel; in
+    the FFT (which draws nothing for a curve with NaN breaks, in any version)
+    the x range runs past 1.1 times the Nyquist frequency; or, back in the
+    linear mode, View All does not show 0 to 1800 s;
+(13) on the continuous window with one 30 s gap, a curve of the preview
+    (raw, filtered or removed) is not float32, the y arrays of a channel's
+    three curves take more bytes than three float32 copies of the window
+    (the form before the plots were handed only the samples with data), or
+    the removed curve is not raw minus filtered; or, without a gap, the
+    filtered curve does not share the memory of the filtered array or the
+    removed curve is not float64;
+(14) a Segment whose gaps are listed out of order, with two that touch,
+    two that overlap and one inside another, hands the tab other samples
+    (x and y of the points that hold data) than the Segment of the same
+    holes listed in order, a break point falls on a sample with data, or
+    two handed samples that are not neighbours have no break between them;
+(15) a window that is all gap raises in the draw, or a panel holds a
+    finite point or curve ink.
 
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/timeseries_draw_unit.py
@@ -90,7 +117,7 @@ from mt_workbench.gui.plots import follow_visible_y, stack_plots  # noqa: E402
 from mt_workbench.gui.segment import Segment  # noqa: E402
 from mt_workbench.gui.tabs.timeseries import MIN_SPAN_SAMPLES  # noqa: E402
 
-JobRunner.run_now = lambda self, label, argv, **details: -1  # nothing is started
+JobRunner.run_now = lambda self, label, argv, **details: -1  # the runner starts no process
 T0 = pd.Timestamp("2020-01-01T00:00:00Z")
 FAILS: list[str] = []
 
@@ -144,6 +171,30 @@ def continuous_segment(gap=None) -> Segment:
     return make_segment(fs, duration, covered, 2)
 
 
+def mains_filtered(segment) -> dict:
+    """Return float32 filtered arrays as a notch gives them: each channel less a 50 Hz sinusoid."""
+    t = np.arange(segment.n) / segment.sample_rate
+    out = {}
+    for k, (comp, values) in enumerate(segment.arrays.items()):
+        hum = (0.4 + 0.1 * k) * float(np.abs(values).max()) * np.sin(2 * np.pi * 50.0 * t + k)
+        out[comp] = (values.astype("float64") - hum).astype("float32")
+    return out
+
+
+def curve_fault(x, y, want: int, idx: np.ndarray, fs: float, values: np.ndarray) -> str:
+    """Return what is wrong with a curve that should hold the samples `idx` and one break per gap, or ""."""
+    if x is None or y is None or x.size != want or y.size != want:
+        return f"{0 if y is None else y.size} points, want {want} (the count)"
+    data = np.isfinite(y)
+    if int(data.sum()) != idx.size:
+        return f"{int(data.sum())} finite points, want {idx.size} (the count of samples with data)"
+    if not np.array_equal(x[data], idx / fs):
+        return "a sample is not at its own time (the times)"
+    if not np.allclose(y[data], values[idx], rtol=1e-6, atol=1e-6):
+        return f"values differ by up to {float(np.max(np.abs(y[data] - values[idx]))):.3g} (the values)"
+    return ""
+
+
 def every_sample_series(segment) -> tuple[np.ndarray, dict]:
     """The reference arrays: every sample as float64, offset added, NaN in the gaps."""
     x = np.arange(segment.n) / segment.sample_rate
@@ -193,6 +244,18 @@ def ink_columns(plot, comp) -> int:
     return int(ink.any(axis=0).sum())
 
 
+def ink_span(plot, comp) -> int:
+    """Return the number of pixel columns from the first to the last that hold the channel's pen colour."""
+    rect = plot.getViewBox().sceneBoundingRect().toRect()
+    img = plot.grab(rect).toImage().convertToFormat(QImage.Format_RGB32)
+    w, h = img.width(), img.height()
+    a = np.frombuffer(img.constBits(), np.uint8, count=img.sizeInBytes()).reshape(h, img.bytesPerLine() // 4, 4)
+    c = QColor(theme.colour(comp))
+    cols = np.flatnonzero((np.abs(a[:, :w, 2::-1].astype(int) - np.array([c.red(), c.green(), c.blue()]))
+                           .sum(axis=2) < 60).any(axis=0))
+    return int(cols[-1] - cols[0] + 1) if cols.size else 0
+
+
 def curve_data(plot) -> tuple[np.ndarray, np.ndarray]:
     """Return the x and y a plot's curve was handed."""
     item = plot.getPlotItem().listDataItems()[0]
@@ -214,6 +277,15 @@ def covered_index(segment) -> np.ndarray:
     for a, b in segment.gaps:
         covered[a:b] = False
     return np.flatnonzero(covered)
+
+
+def break_times(segment) -> np.ndarray:
+    """Return the time of each gap's first sample, or of the window's last sample for a gap that ends it.
+
+    The gaps of the Segments built here are in order and apart.
+    """
+    n, fs = segment.n, segment.sample_rate
+    return np.array([(a if b < n else n - 1) / fs for a, b in segment.gaps])
 
 
 def set_view(app, plots, lo, hi) -> None:
@@ -273,6 +345,10 @@ def main() -> int:
             check(np.array_equal(x[data], idx / fs), 1, f"{comp}: a sample is not at its own time")
             check(np.array_equal(y[data], burst.arrays[comp][idx].astype("float64") + burst.offsets[comp]), 1,
                   f"{comp}: a sample's value is not the segment's plus the offset")
+            breaks = x[~data]
+            check(np.array_equal(breaks, break_times(burst)), 1,
+                  f"{comp}: break points at {breaks[:3]} ..., want the first sample of each gap "
+                  f"{break_times(burst)[:3]} ...")
     held += 0 if x_kept is None else x_kept.nbytes
     one_copy = 8 * n
     print(f"  (1) the tab holds {held:,} bytes in x and its curves; one float64 copy of the window is {one_copy:,}")
@@ -338,6 +414,59 @@ def main() -> int:
         for plot in tab.plots:  # back to the tab's own following of the visible y
             follow_visible_y(plot)
 
+    # (12) View All with Log X or the FFT on in a panel's menu
+    top = tab.plots[0]
+    top_item, top_vb = top.getPlotItem(), top.getViewBox()
+    others = [item for item in top_item.items if item not in top_item.listDataItems()]  # the span item
+
+    def log_x(state):
+        for plot in tab.plots:
+            plot.getPlotItem().setLogMode(x=state)
+
+    def fft(state):
+        top_item.ctrl.fftCheck.setChecked(state)
+
+    def view_all_in(mode, bare=False):
+        """View All from 100 to 110 s with a mode switched on; the x range and the ink extent."""
+        set_view(app, tab.plots, 100.0, 110.0)
+        mode(True)
+        pump(app, 0.4)
+        if bare:
+            for item in others:
+                top_item.removeItem(item)
+        top_vb.autoRange()
+        pump(app, 0.6)
+        got = tuple(float(v) for v in top_vb.viewRange()[0])
+        cols = ink_span(top, tab.comps[0])
+        if bare:
+            for item in others:
+                top_item.addItem(item)
+        mode(False)
+        pump(app, 0.4)
+        return got, cols
+
+    width = top_vb.sceneBoundingRect().toRect().width()
+    check(len(others) == 1, 12, f"the top panel holds {len(others)} items besides its curve, want the span item")
+    for name, mode in (("Log X", log_x), ("FFT", fft)):
+        got, cols = view_all_in(mode)
+        bare, _cols = view_all_in(mode, bare=True)
+        same = all(abs(p - q) <= 1e-9 * max(1.0, abs(q)) for p, q in zip(got, bare))
+        print(f"  (12) {name}: View All x {got[0]:.4g} to {got[1]:.4g}, without the span item {bare[0]:.4g} to "
+              f"{bare[1]:.4g}; curve ink over {cols} of {width} pixel columns")
+        check(same, 12, f"{name}: View All gives {got}, the plot without the span item {bare}")
+        if name == "Log X":
+            check(cols >= width / 4, 12, f"{name}: the curve fills {cols} of {width} pixel columns after View All")
+        else:  # the spectrum of a window with NaN breaks is all NaN and draws nothing, so the axis is checked
+            check(got[1] <= 1.1 * fs / 2, 12, f"{name}: View All runs to {got[1]:g}, past the Nyquist frequency")
+    set_view(app, tab.plots, 100.0, 110.0)
+    top_vb.autoRange()
+    pump(app, 0.6)
+    got = tuple(float(v) for v in top_vb.viewRange()[0])
+    print(f"  (12) linear again: View All x {got[0]:.3f} to {got[1]:.3f} s")
+    check(abs(got[0]) < 1e-6 and abs(got[1] - duration) < 1e-6, 12, f"linear again: View All shows {got}")
+    for plot in tab.plots:
+        follow_visible_y(plot)
+
     # (6) zoom limits
     vb = tab.plots[0].getViewBox()
     limits = vb.state["limits"]
@@ -390,29 +519,101 @@ def main() -> int:
     preview = SeriesPreview()
     preview.resize(1400, 700)
     preview.show()
-    filtered = {c: 0.5 * burst.arrays[c].astype("float64") for c in burst.arrays}
+    filtered = mains_filtered(burst)
     preview.show_result(SimpleNamespace(segment=burst, filtered=filtered))
     pump(app, 0.5)
     for comp in ("hx", "ey"):
         for kind, items, values in (("raw", preview.raw_items, burst.arrays[comp].astype("float64")),
-                                    ("filtered", preview.filtered_items, filtered[comp]),
+                                    ("filtered", preview.filtered_items, filtered[comp].astype("float64")),
                                     ("removed", preview.removed_items,
                                      burst.arrays[comp].astype("float64") - filtered[comp])):
             item = items[comp]
             x, y = item.xData, item.yData
-            ok = x is not None and x.size == want and y.size == want
-            if ok:
-                data = np.isfinite(y)
-                ok = (int(data.sum()) == idx.size and np.array_equal(x[data], idx / fs)
-                      and np.allclose(y[data], values[idx], rtol=1e-6, atol=1e-6))
+            failed = curve_fault(x, y, want, idx, fs, values)
             print(f"  (11) preview {kind} {comp}: {0 if y is None else y.size:,} points, the samples with data at "
-                  f"their times: {ok}")
-            check(ok, 11, f"preview {kind} {comp}: {0 if y is None else y.size} points, want {want} at their times")
+                  f"their times and values: {failed or 'yes'}")
+            check(not failed, 11, f"preview {kind} {comp}: {failed}")
     preview.show_result(SimpleNamespace(segment=plain, filtered=None))
     pump(app, 0.3)
     own = all(np.shares_memory(preview.raw_items[c].yData, plain.arrays[c]) for c in preview.raw_items)
     print(f"  (11) preview of a window without a gap: raw curves handed the segment's own arrays: {own}")
     check(own, 11, "the preview copied the arrays of a window without a gap")
+
+    # (13) the dtypes and bytes of the preview curves, with and without a gap
+    gapped = continuous_segment(gap=(200.0, 230.0))
+    g_idx = covered_index(gapped)
+    g_want = g_idx.size + len(gapped.gaps)
+    g_filtered = mains_filtered(gapped)
+    preview.show_result(SimpleNamespace(segment=gapped, filtered=g_filtered))
+    pump(app, 0.5)
+    for comp in theme.channel_order(gapped.arrays):
+        curves = {"raw": preview.raw_items[comp].yData, "filtered": preview.filtered_items[comp].yData,
+                  "removed": preview.removed_items[comp].yData}
+        dtypes = {kind: str(y.dtype) for kind, y in curves.items()}
+        held = sum(y.nbytes for y in curves.values())
+        three = 3 * 4 * gapped.n
+        removed = gapped.arrays[comp].astype("float64") - g_filtered[comp]
+        failed = curve_fault(preview.removed_items[comp].xData, curves["removed"], g_want, g_idx,
+                             gapped.sample_rate, removed)
+        print(f"  (13) preview with a gap, {comp}: dtypes {dtypes}, y bytes {held:,} (three float32 copies of the "
+              f"window {three:,}); removed is raw minus filtered: {failed or 'yes'}")
+        check(all(d == "float32" for d in dtypes.values()), 13, f"{comp} with a gap: dtypes {dtypes}")
+        check(held <= three, 13, f"{comp} with a gap: the three curves hold {held} bytes, more than {three}")
+        check(not failed, 13, f"{comp} with a gap: removed curve: {failed}")
+    p_filtered = mains_filtered(plain)
+    preview.show_result(SimpleNamespace(segment=plain, filtered=p_filtered))
+    pump(app, 0.5)
+    shared = all(np.shares_memory(preview.filtered_items[c].yData, p_filtered[c]) for c in preview.filtered_items)
+    removed_dtypes = sorted({str(preview.removed_items[c].yData.dtype) for c in preview.removed_items})
+    print(f"  (13) preview without a gap: filtered curves the filtered arrays themselves: {shared}; removed curve "
+          f"dtypes {removed_dtypes}")
+    check(shared, 13, "without a gap the preview copied the filtered arrays")
+    check(removed_dtypes == ["float64"], 13, f"without a gap the removed curves are {removed_dtypes}")
+
+    # (14) gaps out of order, touching, overlapping and nested
+    holes = [(5000, 9000), (60000, 61000), (100000, 101000), (300000, 330000)]  # in order and apart
+    odd_gaps = [(300000, 320000), (100000, 100500), (5000, 7000), (60000, 61000), (310000, 330000),
+                (100500, 101000), (7000, 9000), (6000, 6500)]  # the same holes
+    mask = np.ones(600000, bool)
+    for a, b in holes:
+        mask[a:b] = False
+    ordered = make_segment(1000.0, 600.0, mask, 4)
+    odd = make_segment(1000.0, 600.0, mask, 4)
+    check(ordered.gaps == holes, 14, f"the ordered Segment lists {ordered.gaps}")
+    odd.gaps = odd_gaps
+    handed = {}
+    for name, seg in (("ordered", ordered), ("odd", odd)):
+        tab.draw(seg)
+        pump(app, 0.3)
+        handed[name] = [curve_data(plot) for plot in tab.plots]
+    o_idx = np.flatnonzero(mask)
+    for comp, (xo, yo), (xd, yd) in zip(tab.comps, handed["ordered"], handed["odd"]):
+        do, dd = np.isfinite(yo), np.isfinite(yd)
+        same = np.array_equal(xo[do], xd[dd]) and np.array_equal(yo[do], yd[dd])
+        on_data = np.isin(np.rint(xd[~dd] * 1000.0).astype(np.int64), o_idx)
+        k = np.rint(xd * 1000.0).astype(np.int64)
+        joined = int(np.sum(dd[:-1] & dd[1:] & (np.diff(k) != 1)))
+        print(f"  (14) {comp}: gaps listed out of order: {int(dd.sum()):,} samples with data as in order "
+              f"({int(do.sum()):,}): {same}; {int((~dd).sum())} break points, {int(on_data.sum())} on a sample with "
+              f"data; {joined} pairs of samples joined across a hole")
+        check(same, 14, f"{comp}: gaps out of order hand other samples than the same gaps in order")
+        check(not on_data.any(), 14, f"{comp}: {int(on_data.sum())} break points on a sample with data")
+        check(joined == 0, 14, f"{comp}: {joined} pairs of handed samples joined across a hole")
+
+    # (15) a window that is all gap
+    empty = make_segment(1000.0, 60.0, np.zeros(60000, bool), 5)
+    try:
+        tab.draw(empty)
+        pump(app, 0.5)
+        raised = ""
+    except Exception as exc:  # noqa: BLE001 (the clause is that the draw does not raise)
+        raised = f"{type(exc).__name__}: {exc}"
+    check(not raised, 15, f"the draw of an all-gap window raised {raised}")
+    if not raised:
+        finite = [int(np.isfinite(curve_data(plot)[1]).sum()) for plot in tab.plots]
+        inks = [ink_columns(plot, comp) for comp, plot in zip(tab.comps, tab.plots)]
+        print(f"  (15) all gap: finite points per panel {finite}, ink columns {inks}")
+        check(not any(finite) and not any(inks), 15, f"an all-gap window: finite points {finite}, ink {inks}")
 
     window.close()
     print(f"\nmt_workbench {mt_workbench.__file__}")
@@ -421,7 +622,7 @@ def main() -> int:
         for line in FAILS:
             print(f"  {line}")
         return 1
-    print("PASS  timeseries_draw_unit (11 clauses)")
+    print("PASS  timeseries_draw_unit (15 clauses)")
     return 0
 
 

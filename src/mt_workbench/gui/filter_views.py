@@ -54,6 +54,34 @@ def _faint(pen):
     return pen
 
 
+def _curve_dtype(segment):
+    """Return the dtype of the preview curves: float32 with a gap, None (each array's own) without."""
+    return "float32" if segment.gaps else None
+
+
+def _filtered_and_removed(segment, comp: str, filtered: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the filtered and the removed curve of one channel, at the samples the raw curve holds.
+
+    Without a gap the filtered array is handed on uncopied and the removed
+    curve is raw minus filtered in float64. With a gap both hold the samples
+    that hold data and one break point per gap, in float32 as the raw curve;
+    the difference is taken in float64 and then stored in float32.
+
+    Args:
+        segment: The `mt_workbench.gui.segment.Segment` of the preview.
+        comp (str): The channel.
+        filtered (np.ndarray): One filtered value per sample of the segment.
+
+    Returns:
+        tuple[np.ndarray, np.ndarray]: The filtered and the removed curve.
+    """
+    raw = segment.arrays[comp]
+    if _curve_dtype(segment) is None:
+        return filtered, raw.astype("float64") - filtered
+    _x, pair = covered_series(segment, {"raw": raw, "filtered": filtered}, dtype="float64")
+    return pair["filtered"].astype("float32"), (pair["raw"] - pair["filtered"]).astype("float32")
+
+
 class SeriesPreview(QWidget):
     """Bx, By, Ex, Ey stacked on one locked x axis, raw light grey behind filtered in colour.
 
@@ -78,20 +106,16 @@ class SeriesPreview(QWidget):
         """Draw a preview, rebuilding the plots when the window changed."""
         if result.segment is not self.segment:
             self._build(result.segment)
-        if result.filtered is not None:  # the samples that hold data, as the raw trace has them
-            comps = list(self.filtered_items)
-            _x, filtered = covered_series(self.segment, {comp: result.filtered[comp] for comp in comps})
-            _x, raw = covered_series(self.segment, {comp: self.segment.arrays[comp] for comp in comps},
-                                     dtype="float64")
-        for comp, item in self.filtered_items.items():
+        for comp, item in self.filtered_items.items():  # one channel at a time
             if result.filtered is None:
                 item.clear()
                 self.removed_items[comp].clear()
             else:
-                item.setData(self._x, filtered[comp])
+                filtered, taken = _filtered_and_removed(self.segment, comp, result.filtered[comp])
+                item.setData(self._x, filtered)
                 # what the filters took out, in the channel colour: the mains sinusoid a
                 # notch removes, the 12 s square wave a cp stack removes
-                self.removed_items[comp].setData(self._x, raw[comp] - filtered[comp])
+                self.removed_items[comp].setData(self._x, taken)
         self.filtered = result.filtered is not None
         self.restyle()
 
@@ -100,7 +124,7 @@ class SeriesPreview(QWidget):
         self.clear()
         self.segment = seg
         comps = theme.channel_order(seg.arrays)
-        self._x, series = covered_series(seg, {c: seg.arrays[c] for c in comps})
+        self._x, series = covered_series(seg, {c: seg.arrays[c] for c in comps}, dtype=_curve_dtype(seg))
         x_label = f"seconds since {seg.t0:%Y-%m-%d %H:%M:%S} UTC  (offset removed; nT from the scalar gain)"
         plots = stack_plots(self, comps, self._x, series, channels.unit, x_label,
                             span=(0.0, (seg.n - 1) / seg.sample_rate))

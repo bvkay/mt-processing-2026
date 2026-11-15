@@ -25,7 +25,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `gui_missing_workspace_unit.py`: a survey whose workspace folder does not exist. *window*
 - `gui_new_survey_flow_unit.py`: Metadata tab: New survey form, Save, Add sites, Check, the swap boxes, the rebuild a Save starts (one run for real), Rebuild archive, the fixed site column. *window*
 - `timeseries_build_unit.py`: Time Series tab: Build MTH5 on a burst site. *window*
-- `timeseries_draw_unit.py`: Time Series tab and Filter Data preview: only the samples that hold data handed to the plots, every panel drawn, the pixels of a 200-sample view against every sample drawn, View All, zoom limits, the processing window, `goto_time`, the y range. *window*
+- `timeseries_draw_unit.py`: Time Series tab and Filter Data preview: only the samples that hold data handed to the plots, every panel drawn, the pixels of a 200-sample view against every sample drawn, View All (also with Log X or the FFT on), zoom limits, the processing window, `goto_time`, the y range, the dtypes and bytes of the preview curves, gaps out of order, a window that is all gap. *window*
 - `process_tab_unit.py`: Process tab: masks switch, engine, band controls. *window*, *external*
 - `process_station_list_unit.py`: Process tab: the station list. *window*, *external*
 - `process_type_unit.py`: Process tab: processing type, the queued tensor command. *window*

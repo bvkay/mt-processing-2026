@@ -18,6 +18,15 @@ nothing for a block that holds a NaN. An item that draws nothing
 (`WindowSpan`) gives each plot the window's extent, so View All still shows
 the whole window when it starts or ends in a gap.
 
+Limits of this form. At a coarse view the decimation block that holds a
+break point is not drawn: the samples beside a gap that fall in that block,
+and a run of data shorter than about two blocks between two gaps, appear
+only on zooming in, and are left out of the y range until then. pyqtgraph
+takes the block size from the mean spacing of the x it is handed, so a burst
+window is reduced less than a window of every sample at the views between
+the full view and a single burst (finer, not wrong). A CSV export from the
+menu of a panel lists the samples that hold data and one row per gap, y NaN.
+
 @author: ben kay (ben@auscope.org.au)
 
 :license: MIT
@@ -45,6 +54,15 @@ def covered_series(segment, arrays=None, offsets=None, dtype=None):
     still runs to the window's last sample. The arrays are in proportion to
     the samples that hold data, not to the window. Without a gap x is
     `np.arange(n) / sample_rate` and each y holds every sample.
+
+    A plot with peak decimation does not draw the block that holds a break
+    point at a coarse view, so the samples beside a gap in that block, and a
+    run of data shorter than about two blocks between two gaps, appear only
+    on zooming in and are left out of the y range until then. The block size
+    comes from the mean spacing of the handed x, so a burst window is
+    reduced less than a window of every sample at the views between the
+    full view and a single burst. A CSV export from the menu of a panel lists
+    the handed points: the samples that hold data and one row per gap, y NaN.
 
     Args:
         segment: A `mt_workbench.gui.segment.Segment`; its `n`, `sample_rate`
@@ -111,14 +129,28 @@ class WindowSpan(pg.GraphicsObject):
     (`covered_series`) ends where the data end; this item adds the window's
     first and last x, and no y, so View All shows the whole window.
 
+    The extent is in seconds. While the plot it sits in shows Log X or the
+    FFT (entries of the plot's menu), its x axis is not in seconds, and the
+    item gives no x bounds: View All then fits the curve alone.
+
     Args:
         x0 (float): First x of the window.
         x1 (float): Last x of the window.
+        plot_item (pg.PlotItem | None): The plot the item is added to, whose
+            Log X and FFT state is read; None gives the extent in every mode.
     """
 
-    def __init__(self, x0: float, x1: float):
+    def __init__(self, x0: float, x1: float, plot_item=None):
         super().__init__()
         self.span = (float(x0), float(x1))
+        self.plot_item = plot_item
+
+    def x_in_seconds(self) -> bool:
+        """Return False while the plot shows Log X or the FFT."""
+        if self.plot_item is None:
+            return True
+        ctrl = self.plot_item.ctrl
+        return not (ctrl.logXCheck.isChecked() or ctrl.fftCheck.isChecked())
 
     def boundingRect(self) -> QRectF:  # noqa: N802 (Qt name)
         """Return an empty rectangle: the item draws nothing."""
@@ -128,8 +160,8 @@ class WindowSpan(pg.GraphicsObject):
         """Draw nothing."""
 
     def dataBounds(self, ax: int, frac: float = 1.0, orthoRange=None):  # noqa: N802,N803 (pyqtgraph names)
-        """Return the window's x extent for the x axis and no bounds for y."""
-        return self.span if ax == 0 else (None, None)
+        """Return the window's x extent for the x axis in seconds, else no bounds."""
+        return self.span if ax == 0 and self.x_in_seconds() else (None, None)
 
 
 def clear_layout(layout) -> None:
@@ -202,7 +234,7 @@ def stack_plots(box: QWidget, comps, x, series, unit_of, x_label: str, span=None
         plot.setDownsampling(auto=True, mode="peak")  # per-pixel min/max: the same noise envelope as drawing every sample
         plot.setClipToView(True)
         plot.plot(x, series[comp], pen=theme.pen(comp), connect="finite")
-        plot.addItem(WindowSpan(*span))
+        plot.addItem(WindowSpan(*span, plot_item=plot.getPlotItem()))
         if plots:
             plot.setXLink(plots[0])
         plots.append(plot)
