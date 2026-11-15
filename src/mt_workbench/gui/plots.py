@@ -20,13 +20,16 @@ the whole window when it starts or ends in a gap.
 At a coarse view pyqtgraph's peak decimation draws nothing for the block
 that holds a break point, nor for the samples after the last whole block,
 so the samples beside a gap in that block, a run of data shorter than
-about two blocks between two gaps, and the end of a window whose last span
-starts after a gap are not drawn by the curve. The span item (`GapEdges`)
-draws them: one vertical line in the curve's pen in each pixel column that
-holds some, over their values. It reads the blocks from what the curve
-hands to the paint, and `stack_plots` makes each curve reduce its samples
-again when its view is resized (`redraw_on_resize`), which pyqtgraph does
-by itself only on a change of the range. A single sample alone between
+about two blocks between two gaps, and the end of a window that ends near
+a gap are not drawn by the curve. The span item (`GapEdges`) draws them:
+one vertical line in the curve's pen in each pixel column that holds
+some, over their values. The samples after the last whole block count as
+a block of their own: they are drawn when a break lies among them or in
+the block before them, and otherwise left as the curve leaves them. The
+item reads the blocks from what the curve hands to the paint, and
+`stack_plots` makes each curve reduce its samples again once a resize of
+its view has settled (`redraw_on_resize`), which pyqtgraph does by itself
+only on a change of the range. A single sample alone between
 two gaps is a dot at a coarse view and is not drawn at a fine view. The
 lines do not set the y range: a run whose values lie beyond the rest of
 the view is cut by the panel, and shows in full on zooming in, where the
@@ -46,7 +49,7 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from loguru import logger
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRectF, QTimer
 from PySide6.QtWidgets import QWidget
 
 from mt_workbench.gui import theme
@@ -54,6 +57,7 @@ from mt_workbench.gui import theme
 AXIS_WIDTH = 72  # px, every left axis in a stack: see `stack_plots`
 CHUNK = 64  # samples a chunk whose extremes `GapEdges` keeps for a curve with gaps
 MARK_PX = 5  # px, the mark `GapEdges` draws at the edge of a panel for samples wholly beyond its y range
+RESIZE_SETTLE_MS = 150  # ms with no further resize before the curves of a plot reduce their samples again
 
 
 def covered_series(segment, arrays=None, offsets=None, dtype=None):
@@ -188,24 +192,27 @@ class GapEdges(WindowSpan):
     whole block are not drawn either. At a coarse view the samples of a span
     of data that share a block with its break point are then not drawn, nor
     a run of data shorter than about two blocks between two gaps, nor the end
-    of a window whose last span starts after a gap. This item draws those
-    samples: in each pixel column that holds some, one vertical line in the
-    pen of the curve from their smallest to their largest value. The samples
-    after the last whole block count only when their span starts after a
-    break, so a window without a gap gets no line.
+    of a window that ends near a gap. This item draws those samples: in each
+    pixel column that holds some, one vertical line in the pen of the curve
+    from their smallest to their largest value. The samples after the last
+    whole block count as a block of their own: when the view reaches the
+    window's end and a break lies among them or in the block before them,
+    the line stands for every finite sample among them, before and after the
+    break; otherwise they get no line, as the curve leaves them, so a window
+    without a gap gets no line.
 
     The blocks are read from what the curve hands to the paint (its
     `PlotCurveItem` data: two points a block, at the block's middle sample),
     not worked out again, so the lines follow the blocks the curve used
     whatever view or width they came from. The lines are worked out again
     whenever those points change. `stack_plots` makes each curve reduce its
-    samples again when its view is resized, which pyqtgraph does by itself
-    only on a change of the range. For a curve with gaps the item keeps the
-    smallest and largest value of every chunk of `CHUNK` samples, worked out
-    once per data, so the extremes of a long stretch are read from its whole
-    chunks; the work of a change of the view grows with the width of the
-    panel and the runs of blocks that hold a break, and the lines held are
-    at most one per pixel column, whatever the count of gaps.
+    samples again once a resize of its view has settled, which pyqtgraph
+    does by itself only on a change of the range. For a curve with gaps the
+    item keeps the smallest and largest value of every chunk of `CHUNK`
+    samples, worked out once per data, so the extremes of a long stretch are
+    read from its whole chunks; the work of a change of the view grows with
+    the width of the panel and the runs of blocks that hold a break, and the
+    lines held are at most one per pixel column, whatever the count of gaps.
 
     Lines are drawn only while the curve is peak-decimated with two or more
     samples a block; at finer views and on a window without a gap the item
@@ -343,7 +350,8 @@ class GapEdges(WindowSpan):
 
         The samples the paint leaves out are those of the blocks whose two
         points are NaN, and those after the last whole block when the view
-        reaches the window's end and their span starts after a break. They
+        reaches the window's end and a break lies among them or in the block
+        before them. They
         are cut at the pixel columns, and each column's line runs from their
         smallest to their largest value.
 
@@ -386,8 +394,9 @@ class GapEdges(WindowSpan):
             a = first + np.flatnonzero(edge == 1) * ds  # runs of such blocks, as samples
             b = first + np.flatnonzero(edge == -1) * ds
             end = first + count * ds
-            if m - end < ds and nan[0] < m - 1:  # the end of the window is in view
-                a, b = np.r_[a, max(end, nan[0] + 1)], np.r_[b, m]
+            near_end = np.searchsorted(nan, end - ds)  # the first break from the last whole block on
+            if m - end < ds and end < m and near_end < nan.size:  # the end of the window is in view
+                a, b = np.r_[a, end], np.r_[b, m]  # the stretch after the last block, as a block of its own
             lo_s, hi_s = np.searchsorted(x, x0, side="left"), np.searchsorted(x, x1, side="right")  # in view
             a, b = np.maximum(a, lo_s), np.minimum(b, hi_s)
             keep = b > a
@@ -457,21 +466,37 @@ class GapEdges(WindowSpan):
             self._failed(exc)
 
 
+def reduce_again(plot) -> None:
+    """Tell every data item of a plot that its x range changed, so each curve reduces its samples again.
+
+    Args:
+        plot (pg.PlotWidget): The plot.
+    """
+    view = plot.getViewBox()
+    for curve in plot.getPlotItem().listDataItems():
+        curve.viewRangeChanged(view, view.viewRange(), [True, False])  # pyqtgraph's own slot
+
+
 def redraw_on_resize(plot) -> None:
-    """Make the curves of a plot reduce their samples again whenever its view is resized.
+    """Make the curves of a plot reduce their samples again once a resize of its view has settled.
 
     pyqtgraph works a curve's peak blocks out on a change of the range only,
     so a plot whose range was set before the layout gave it its width keeps
-    blocks for the earlier width. On each resize every data item of the plot
-    is told that the x range changed (`PlotDataItem.viewRangeChanged`).
+    blocks for the earlier width. Each resize of the view starts again a
+    single-shot timer of `RESIZE_SETTLE_MS`; when it runs out, `reduce_again`
+    tells the curves once. While a resize goes on the curves keep the blocks
+    they hold, and `GapEdges` draws its lines from those blocks. The timer is
+    a child of the plot, so Qt deletes it with the plot and it cannot fire
+    for a plot that is gone.
+
+    Args:
+        plot (pg.PlotWidget): The plot.
     """
-    box = plot.getViewBox()
-
-    def resized(view, item=plot.getPlotItem()):
-        for curve in item.listDataItems():
-            curve.viewRangeChanged(view, view.viewRange(), [True, False])
-
-    box.sigResized.connect(resized)
+    timer = QTimer(plot)
+    timer.setSingleShot(True)
+    timer.setInterval(RESIZE_SETTLE_MS)
+    timer.timeout.connect(lambda: reduce_again(plot))
+    plot.getViewBox().sigResized.connect(lambda _view: timer.start())
 
 
 def gap_edges(plot):

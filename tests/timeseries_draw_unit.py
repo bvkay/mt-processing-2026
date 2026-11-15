@@ -90,8 +90,8 @@ draws no line at the gap edges.
     a sample of a run has no ink in the run's colour in the rows of the run
     that no other sample within one column reaches; or a sample the curve
     leaves out of what it hands to the paint (a decimation block that holds
-    a break, or after the last whole block when its span starts after a
-    break, found from the points the curve hands to the paint) lies under no
+    a break, or after the last whole block when a break lies there or in the
+    block before, found from the points the curve hands to the paint) lies under no
     line of its curve within one pixel column; or a line's low or high is not
     the value of such a sample within one column (pixels read as ink within
     `INK_TOLERANCE` of the pen in every clause);
@@ -121,13 +121,15 @@ draws no line at the gap edges.
 (23) right after the draw, with no change of the view, on a 100 Hz window
     of 5,000 gaps and on the burst window: a sample a panel's curve leaves
     out of the paint (a block that holds a break, or after the last whole
-    block when its span starts after a break) lies under no line of its
+    block when a break lies there or in the block before) lies under no line of its
     curve within one pixel column (from the line's low to its high), or a
     line's low or high is not the value of such a sample within one column;
     or a panel's curve paints blocks of another size than its view and
     width give (beyond pyqtgraph's hold of one per cent);
 (24) the same after the window is resized to three sizes with the x range
-    kept;
+    kept; each count of (23) and (24) follows a pump longer than the time a
+    resize takes to settle (`RESIZE_SETTLE_MS`), so the curves have reduced
+    their samples again for the new width;
 (25) at the full view of the window of 5,000 gaps a panel holds more lines
     than its view is wide in pixels (plus two);
 (26) in the preview, a grab of a panel changes when the hidden curves are
@@ -145,6 +147,32 @@ draws no line at the gap edges.
     (second run), or a panel's y range differs from the draw without lines;
     or at an hour across the first run (the run in the y range) a line lies
     wholly beyond the y range;
+(29) on a 100 Hz window of 2 h that ends in its only gap, at four views
+    that reach its end: no sample after the last whole block is counted (the
+    clause proves nothing), or a sample left out lies under no line, or a
+    line's low or high is not the value of such a sample;
+(30) on a window whose one short gap lies in the last whole block of a view
+    that reaches its end, and none after it: no such view is found, or no
+    sample after the last whole block is counted, or one lies under no line,
+    or a line is not true;
+(31) on a window whose one gap lies far from its end, at a view that reaches
+    the end and leaves samples after the last whole block: no such view is
+    found, or a panel holds a line in its last pixel column (those samples
+    stay as the curve leaves them);
+(32) on the window of 5,000 gaps right after the draw, with the events of
+    the layout processed (the layout is the first resize of the new plots'
+    views) and before the curves reduce their samples again: no panel paints
+    blocks of another size than its view gives (the clause would prove
+    nothing), or a sample left out lies under no line, or a line is not
+    true;
+(33) over 20 resize events in a row, with the events processed after each
+    and no wait, then a pump longer than the settle: the curves of a plot
+    are told to reduce their samples again more than once, or never;
+(34) at the full view of a 42 h window with a run alone inside a gap whose
+    values reach from below the y range to above it: a panel holds no ink in
+    the run's column (or a column beside it) in the top rows, the bottom rows
+    or the middle third of the panel, or a column of the run holds ink only
+    near an edge (the run drawn as a mark);
 (22) with the work of the span item's lines made to raise, at the full
     view of the window with the lone run and through four more changes of
     the view: the test process ends, a panel shows fewer than 50 pixel
@@ -472,6 +500,74 @@ def off_scale_segment() -> tuple[Segment, list]:
     return segment, runs
 
 
+def end_segment(kind: str) -> Segment:
+    """Return a 100 Hz window of 2 h whose gaps sit where a clause about the end of the window needs them.
+
+    `kind` is "end gap" (one 60 s gap that ends the window), "near end" (one
+    gap of 3 samples, 150 samples before the end) or "far" (one 60 s gap from
+    1,000 s on, far from the end).
+    """
+    fs, duration = 100.0, 7200.0
+    n = int(fs * duration)
+    covered = np.ones(n, bool)
+    if kind == "end gap":
+        covered[n - 6000:] = False
+    elif kind == "near end":
+        covered[n - 150:n - 147] = False
+    else:
+        covered[100000:106000] = False
+    return make_segment(fs, duration, covered, 9)
+
+
+def crossing_segment() -> tuple[Segment, tuple]:
+    """Return a 10 Hz window of 42 h with a run of 80 samples alone inside a gap, reaching from five ranges of
+    the rest below them to five above."""
+    fs, duration = 10.0, 42 * 3600.0
+    covered = np.ones(int(duration * fs), bool)
+    covered[int(20000 * fs):int(41600 * fs)] = False
+    a = int(30000 * fs)
+    covered[a:a + 80] = True
+    segment = make_segment(fs, duration, covered, 3)
+    rest = covered.copy()
+    rest[a:a + 80] = False
+    for values in segment.arrays.values():
+        hi, lo = float(values[rest].max()), float(values[rest].min())
+        values[a:a + 80] = np.linspace(lo - 5 * (hi - lo), hi + 5 * (hi - lo), 80).astype("float32")
+    return segment, (a, a + 80)
+
+
+def painted_blocks(curve) -> tuple[int, int, int]:
+    """Return (samples a block, first sample, count of blocks) of the points a curve hands to the paint, or zeros."""
+    x, xd = curve.xData, curve.curve.xData
+    if xd is None or xd.size < 4 or xd.size % 2 or xd[0] != xd[1]:
+        return 0, 0, 0
+    c0, c1 = np.searchsorted(x, (xd[0], xd[2]))
+    ds = int(c1 - c0)
+    return (ds, int(c0) - ds // 2, xd.size // 2) if ds >= 2 else (0, 0, 0)
+
+
+def end_view(app, plots, segment, want) -> tuple:
+    """Set views that reach the window's end, from a little later starts on, until `want(ds, end, nan)` holds.
+
+    Returns (start of the view, ds, end of the last whole block) of the first
+    view where it holds, or None after a block's worth of starts.
+    """
+    fs, n = segment.sample_rate, segment.n
+    curve = plots[0].getPlotItem().listDataItems()[0]
+    nan = np.flatnonzero(np.isnan(curve.yData))
+    for k in range(400):
+        x0 = k / fs
+        plots[0].setXRange(x0, n / fs, padding=0)
+        pump(app, 0.05)
+        ds, first, count = painted_blocks(curve)
+        if ds and want(ds, first + count * ds, nan, curve.yData.size):
+            pump(app, 0.3)
+            ds2, first2, count2 = painted_blocks(curve)
+            if (ds2, first2, count2) == (ds, first, count):
+                return x0, ds, first + count * ds
+    return None
+
+
 def without_lines(plots) -> None:
     """Replace the span item of each plot by a plain `WindowSpan` of the same extent, which draws nothing."""
     for plot in plots:
@@ -626,7 +722,7 @@ def left_out(curve, x0: float, x1: float) -> tuple[np.ndarray, np.ndarray]:
     `PlotCurveItem`'s data): with peak decimation they are two points a block
     at the time of the block's middle sample, NaN for a block that holds a
     break. Returns the samples of such blocks, and those after the last whole
-    block whose span starts after a break.
+    block when a break lies among them or in the block before them.
     """
     x, y = curve.xData, curve.yData
     xd, yd = curve.curve.xData, curve.curve.yData
@@ -638,9 +734,10 @@ def left_out(curve, x0: float, x1: float) -> tuple[np.ndarray, np.ndarray]:
     first = int(centre[0]) - ds // 2
     blocks = np.flatnonzero(np.isnan(yd[0::2]))
     idx = (first + blocks[:, None] * ds + np.arange(ds)).ravel()
-    tail = np.arange(first + centre.size * ds, x.size)
-    breaks = np.flatnonzero(np.isnan(y))
-    tail = tail[(breaks.size > 0) & (tail > (breaks[0] if breaks.size else x.size))]  # spans after a break
+    end = first + centre.size * ds
+    tail = np.arange(end, x.size)
+    if not np.isnan(y[max(end - ds, 0):]).any():  # no break in the stretch nor in the block before it
+        tail = none
     out = []
     for part in (idx, tail):
         part = part[(part >= 0) & (part < x.size)]
@@ -1253,6 +1350,104 @@ def main() -> int:
         print(f"  (28) runs off the scale, {label}: y ranges as the draw without lines: {same}")
         check(same, 28, f"{label}: y ranges {seen[False, label]} against {seen[True, label]} without lines")
 
+    # (29) to (31) the end of the window
+    window.tabs.setCurrentWidget(tab)
+    pump(app, 0.5)
+    ends = {}
+    for kind in ("end gap", "near end", "far"):
+        seg = end_segment(kind)
+        tab.draw(seg)
+        pump(app, 1.0)
+        n, fs = seg.n, seg.sample_rate
+        if kind == "end gap":
+            counts = []
+            for lo in (0.0, n / fs - 3600.0, n / fs - 600.0, n / fs - 120.0):
+                set_view(app, tab.plots, lo, n / fs)
+                counts.append([cover(plot) for plot in tab.plots])
+            tails = sum(c[1] for view in counts for c in view)
+            bad = [c for view in counts for c in view if c[2] or c[4]]
+            print(f"  (29) a window that ends in its only gap, four views reaching its end: samples after the last "
+                  f"whole block {tails}; panel views with samples under no line or lines without their samples {bad}")
+            check(tails > 0 and not bad, 29, f"end gap: {tails} samples after the last block, {bad}")
+        elif kind == "near end":
+            found = end_view(app, tab.plots, seg, lambda ds, end, nan, m: end < m and np.any((nan >= end - ds) & (nan < end))
+                             and not np.any(nan >= end))
+            counts = [cover(plot) for plot in tab.plots] if found else []
+            print(f"  (30) the last whole block holds the break, the stretch after it none: view from "
+                  f"{found and round(found[0], 2)} s (block {found and found[1]}); per panel {counts}")
+            check(bool(found) and all(c[1] > 0 and c[2] == 0 and c[4] == 0 for c in counts), 30,
+                  f"near end: view {found}, counts {counts}")
+        else:
+            found = end_view(app, tab.plots, seg, lambda ds, end, nan, m: end < m and not np.any(nan >= end - ds))
+            last = []
+            for plot in tab.plots:
+                vb = plot.getViewBox()
+                x0, x1 = vb.viewRange()[0]
+                pixel = (x1 - x0) / vb.width()
+                last.append(sum(1 for _c, t, _p, _q in item_lines(plot) if t >= x1 - 1.5 * pixel))
+            curve = tab.plots[0].getPlotItem().listDataItems()[0]
+            stretch = found and curve.yData.size - found[2]
+            print(f"  (31) gaps far from the end: view from {found and round(found[0], 2)} s, {stretch} samples after "
+                  f"the last whole block; lines in the last column per panel {last}")
+            check(bool(found) and stretch > 0 and not any(last), 31,
+                  f"far: view {found}, stretch {stretch}, lines in the last column {last}")
+
+    # (32) right after a resize, before the curves reduce again; (33) the reduce calls over 20 resize events
+    many = many_gaps_segment(5000)
+    window.resize(1600, 1000)
+    pump(app, 0.5)
+    tab.draw(many)  # the layout gives the new plots their width: the first resize of their views
+    for _k in range(5):
+        app.processEvents()
+    counts = [cover(plot) for plot in tab.plots]
+    stale = stale_blocks(tab.plots)
+    print(f"  (32) right after the draw has laid the plots out, events processed, before the curves reduce again: "
+          f"per panel {counts}; blocks painted against the view's {stale}")
+    check(bool(stale) and all(c[2] == 0 and c[4] == 0 for c in counts), 32,
+          f"in flight: counts {counts}, stale blocks {stale}")
+    window.resize(1600, 1000)
+    pump(app, 1.0)
+    import mt_workbench.gui.plots as plots_module
+    calls = {}
+    kept_reduce = getattr(plots_module, "reduce_again", None)
+    if kept_reduce is not None:
+        def counting(plot):
+            calls[id(plot)] = calls.get(id(plot), 0) + 1
+            kept_reduce(plot)
+        plots_module.reduce_again = counting
+    try:
+        for k in range(20):
+            window.resize(1500 if k % 2 == 0 else 1600, 1000)
+            app.processEvents()
+        pump(app, 1.0)
+    finally:
+        if kept_reduce is not None:
+            plots_module.reduce_again = kept_reduce
+    per_plot = [calls.get(id(plot), 0) for plot in tab.plots]
+    print(f"  (33) 20 resize events in a row: the curves of each plot told to reduce again {per_plot} times")
+    check(kept_reduce is not None and all(k <= 1 for k in per_plot) and any(per_plot), 33,
+          f"reduce calls per plot over 20 resize events {per_plot}")
+
+    # (34) a run that crosses the y range is a line, never a mark
+    cross, (ca, cb) = crossing_segment()
+    tab.draw(cross)
+    pump(app, 1.0)
+    set_view(app, tab.plots, 0.0, cross.n / cross.sample_rate)
+    seen = {}
+    for comp, plot in zip(tab.comps, tab.plots):
+        left, top, width, height, x0, x1, _y0, _y1 = panel_frame(plot)
+        ink = colour_mask(grab(plot), theme.colour(comp))
+        r_lo, r_hi = int(np.ceil(top)), int(np.floor(top + height)) - 1
+        col = int(np.floor(left + (ca / cross.sample_rate - x0) / (x1 - x0) * width))
+        middle = slice(r_lo + (r_hi - r_lo) // 3, r_hi - (r_hi - r_lo) // 3)
+        cols = range(col - 1, col + 2)
+        edge_only = [c for c in cols if ink[r_lo:r_hi + 1, c].any() and not ink[middle, c].any()]
+        seen[comp] = (bool(ink[r_lo:r_lo + 3, col - 1:col + 2].any()), bool(ink[r_hi - 2:r_hi + 1, col - 1:col + 2].any()),
+                      bool(ink[middle, col - 1:col + 2].any()), len(edge_only))
+    print(f"  (34) a run across the y range at the full view: (ink at the top, at the bottom, in the middle, columns "
+          f"with ink only at an edge) {seen}")
+    check(all(v[:3] == (True, True, True) and v[3] == 0 for v in seen.values()), 34, f"crossing run: {seen}")
+
     # (22) a failure in the work of the lines
     from loguru import logger
     tab.draw(lone)
@@ -1288,7 +1483,7 @@ def main() -> int:
         for line in FAILS:
             print(f"  {line}")
         return 1
-    print("PASS  timeseries_draw_unit (28 clauses)")
+    print("PASS  timeseries_draw_unit (34 clauses)")
     return 0
 
 
