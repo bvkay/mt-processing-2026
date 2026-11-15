@@ -114,7 +114,12 @@ draws no line at the gap edges.
     Both, its removed curve in Removed (in the channel colour, in the rows
     of the run that no other sample within one column reaches), and its
     raw curve in Before (the grab differs in the run's columns from the
-    same grab with the span items hidden).
+    same grab with the span items hidden);
+(22) with the work of the span item's lines made to raise, at the full
+    view of the window with the lone run and through four more changes of
+    the view: the test process ends, a panel shows fewer than 50 pixel
+    columns of its curve, or the log holds other than one line a panel about
+    the lines not drawn.
 
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/timeseries_draw_unit.py
@@ -954,6 +959,34 @@ def main() -> int:
             check(cols > 0 and missing == 0 and bare == 0, 21,
                   f"preview {mode} {comp}: {cols} run columns, {missing} without ink, {bare} without rows of the run alone")
 
+    # (22) a failure in the work of the lines
+    from loguru import logger
+    tab.draw(lone)
+    pump(app, 0.5)
+    kind = type(span_item(tab.plots[0]))
+    kept = kind.lines
+    logged = []
+    sink = logger.add(lambda m: logged.append(str(m)), level="WARNING")
+
+    def failing(self, x_range=None):
+        raise RuntimeError("made to fail")
+
+    kind.lines = failing
+    try:
+        for lo, hi in ((0.0, lone.n / lone.sample_rate), (0.0, 900.0), (100.0, 400.0), (0.0, 1800.0),
+                       (0.0, lone.n / lone.sample_rate)):
+            set_view(app, tab.plots, lo, hi)
+            grab(tab.plot_box)
+        inks = [ink_columns(plot, comp) for comp, plot in zip(tab.comps, tab.plots)]
+    finally:
+        kind.lines = kept
+        logger.remove(sink)
+    about = [m for m in logged if "lines beside the gaps" in m]
+    print(f"  (22) lines made to fail: the window is up; ink columns per panel {inks}; {len(about)} log lines "
+          f"about it for {len(tab.plots)} panels")
+    check(all(k >= 50 for k in inks) and len(about) == len(tab.plots), 22,
+          f"lines made to fail: ink columns {inks}, {len(about)} log lines for {len(tab.plots)} panels")
+
     window.close()
     print(f"\nmt_workbench {mt_workbench.__file__}")
     if FAILS:
@@ -961,7 +994,7 @@ def main() -> int:
         for line in FAILS:
             print(f"  {line}")
         return 1
-    print("PASS  timeseries_draw_unit (21 clauses)")
+    print("PASS  timeseries_draw_unit (22 clauses)")
     return 0
 
 

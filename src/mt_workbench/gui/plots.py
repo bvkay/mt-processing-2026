@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
+from loguru import logger
 from PySide6.QtCore import QLineF, QRectF
 from PySide6.QtWidgets import QWidget
 
@@ -207,7 +208,9 @@ class GapEdges(WindowSpan):
     CSV export and the legend do not see it. It draws nothing while a
     transform of the plot menu is on (Log X, Log Y, the FFT, dy/dx, Y vs Y',
     the mean taken out) or the curve is not peak-decimated, and draws the
-    lines of a curve only while that curve is on show.
+    lines of a curve only while that curve is on show. A failure while the
+    lines are worked out or painted draws nothing and writes one line to the
+    log, the first time only; the curve is drawn as before.
 
     Args:
         x0 (float): First x of the window.
@@ -222,6 +225,7 @@ class GapEdges(WindowSpan):
         self._edges = {}  # id(curve) -> the edges of its spans, from its samples
         self._key = None  # (x range, view width) of the lines held
         self._lines = []
+        self._failure_logged = False
         for curve in curves:
             self.add_curve(curve)
 
@@ -357,28 +361,41 @@ class GapEdges(WindowSpan):
         self._key, self._lines = key, out
         return out
 
+    def _failed(self, exc: Exception) -> None:
+        """Write one line to the log for the first failure of the item's drawing."""
+        if not self._failure_logged:
+            self._failure_logged = True
+            logger.warning(f"the lines beside the gaps of a plot are not drawn: {type(exc).__name__}: {exc}")
+
     def boundingRect(self) -> QRectF:  # noqa: N802 (Qt name)
-        """Return the rectangle of the lines, a pixel wider, or an empty one."""
-        lines = self.lines()
-        if not lines:
+        """Return the rectangle of the lines, a pixel wider, or an empty one (also when the lines fail)."""
+        try:
+            lines = self.lines()
+            if not lines:
+                return QRectF()
+            xs = [line[1] for line in lines]
+            low = min(line[2] for line in lines)
+            high = max(line[3] for line in lines)
+            px, py = self.pixelWidth() or 0.0, self.pixelHeight() or 0.0
+            return QRectF(min(xs) - px, low - py, max(xs) - min(xs) + 2 * px, high - low + 2 * py)
+        except Exception as exc:  # noqa: BLE001 (Qt calls this from the paint: a raise would end the window)
+            self._failed(exc)
             return QRectF()
-        xs = [line[1] for line in lines]
-        low = min(line[2] for line in lines)
-        high = max(line[3] for line in lines)
-        px, py = self.pixelWidth() or 0.0, self.pixelHeight() or 0.0
-        return QRectF(min(xs) - px, low - py, max(xs) - min(xs) + 2 * px, high - low + 2 * py)
 
     def paint(self, painter, *args) -> None:
-        """Draw the lines in the pens of their curves, for the curves on show."""
-        by_curve = {}
-        for curve, t, low, high, _first, _end in self.lines():
-            by_curve.setdefault(id(curve), (curve, []))[1].append(QLineF(t, low, t, high))
-        for curve, segments in by_curve.values():
-            if not curve.isVisible() or curve.opts.get("pen") is None:
-                continue
-            painter.setRenderHint(painter.RenderHint.Antialiasing, bool(curve.opts.get("antialias")))
-            painter.setPen(pg.mkPen(curve.opts["pen"]))
-            painter.drawLines(segments)
+        """Draw the lines in the pens of their curves, for the curves on show; nothing when they fail."""
+        try:
+            by_curve = {}
+            for curve, t, low, high, _first, _end in self.lines():
+                by_curve.setdefault(id(curve), (curve, []))[1].append(QLineF(t, low, t, high))
+            for curve, segments in by_curve.values():
+                if not curve.isVisible() or curve.opts.get("pen") is None:
+                    continue
+                painter.setRenderHint(painter.RenderHint.Antialiasing, bool(curve.opts.get("antialias")))
+                painter.setPen(pg.mkPen(curve.opts["pen"]))
+                painter.drawLines(segments)
+        except Exception as exc:  # noqa: BLE001 (a raise in a paint would end the window)
+            self._failed(exc)
 
 
 def gap_edges(plot):
