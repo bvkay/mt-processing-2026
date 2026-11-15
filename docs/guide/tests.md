@@ -33,6 +33,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `view_tensors_unit.py`: View tensors tab and the tensor figure. *window*
 - `tensor_index_unit.py`: View tensors: the list from `tf/tensor_index.json`.
 - `crosspower_masks_wait_unit.py`: Cross-powers tab: mask buttons while `masks.yaml` is read. *window*
+- `crosspower_recommend_unit.py`: Cross-powers tab: the recommended remote after the span reads of a first show. *window*
 - `crosspower_workers_unit.py`: Cross-powers tab: the worker count. *external*
 - `crosspower_unit.py`: `mt_workbench.crosspower`: windows, bins, chunks, stacked impedance.
 - `span_cache_unit.py`: record spans read for the window bars. *external*

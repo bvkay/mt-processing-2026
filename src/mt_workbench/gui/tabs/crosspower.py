@@ -688,11 +688,18 @@ class CrossPowerTab(QWidget):
     def _recommended(self, site: str) -> str | None:
         """Return the declared remote, else PairSummary's rule over the archived recorded sites.
 
-        None while spans are being read.
+        None while spans are being read. While span reads are queued the
+        rule is not worked out at all: each read calls this through
+        `_fill_remotes`, and the rule looks at every recorded site's
+        archive. The queue is empty when the last read lands (the read in
+        flight has left it), so the call of that read gives the rule's
+        answer; a read that fails lands in the same way.
         """
         declared = self.state.default_remote(site)
         if declared and self.state.has_archive(declared):
             return declared
+        if self.spans._queue:  # more spans to come: the rule waits for the last of them
+            return None
         candidates = [s for s in self.state.recorded_sites() if s != site and self.state.has_archive(s)]
         if any(not self.spans.known(s) for s in (site, *candidates)):
             return None
