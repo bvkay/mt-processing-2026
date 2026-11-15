@@ -40,7 +40,11 @@ Usage:
 6. a Qt slot raised;
 7. a mutant `_batch_read` that queues a stopped batch again whole passes
    clause 3, or the mutant BATCH = 8 passes clause 5 (so both
-   clauses can fail).
+   clauses can fail);
+8. a Compute pressed on the Cross-powers tab while the chart's batch is in
+   flight starts later than 0.6 s after the press, or an archive is read
+   other than once over that opening (by the stand-in read, and asked of
+   the runs cache).
 """
 
 from __future__ import annotations
@@ -248,6 +252,60 @@ def run_opening(app, label: str, click: bool) -> dict:
         app.processEvents()
 
 
+def run_compute(app, label: str) -> dict:
+    """Open the survey and let the chart read; press Compute on a Cross-powers tab once a batch is in flight.
+
+    The tab's compute function is replaced by a stand-in that records its start and raises at once (the tab
+    then says the compute failed), so the time measured is the wait for the archive lock alone.
+    """
+    from mt_workbench.gui.tabs import crosspower as xp
+
+    READS.clear()
+    EVENTS.clear()
+    ASKED.clear()
+    survey_yaml = write_survey(SCRATCH / label)
+    state = State(REPO)
+    chart = availability.AvailabilityChart(state)
+    tab = xp.CrossPowerTab(state)
+    real_compute = xp._compute
+
+    def stand_in(*args, **kwargs):
+        EVENTS.setdefault("compute_start", time.perf_counter())
+        raise RuntimeError("stand-in compute")
+
+    xp._compute = stand_in
+    try:
+        state.open_survey(survey_yaml, fetch_basemap=False)
+        chart.reload()
+        end = time.time() + 120
+        pressed = False
+        while time.time() < end:
+            app.processEvents()
+            if not pressed and len(READS) >= 2 and chart._thread is not None:
+                EVENTS["press"] = time.perf_counter()
+                tab._pending = ("P30", "P31", xp.OVERLAP, T0, T0 + pd.Timedelta(hours=1),
+                                str(state.archive_path("P30")), str(state.archive_path("P31")))
+                tab._kick()  # what Compute does once its combos give a site, a remote and a window
+                pressed = True
+            done = chart.reads_pending() == 0 and not chart._dirty and len(READS) >= len(SITES)
+            if done and "compute_start" in EVENTS and tab._thread is None:
+                break
+            time.sleep(0.005)
+        for _ in range(20):
+            app.processEvents()
+            time.sleep(0.005)
+        return {"reads": list(READS), "events": dict(EVENTS), "asked": list(ASKED)}
+    finally:
+        xp._compute = real_compute
+        chart.wait()
+        if tab._thread is not None:
+            tab._thread.wait()
+        state.masks_reader.wait()
+        chart.close()
+        tab.close()
+        app.processEvents()
+
+
 BATCHES: list[tuple[int, int]] = []  # (archives given, archives left) per batch
 _real_read_batch = availability._read_batch
 
@@ -298,6 +356,16 @@ def main() -> int:
         check(5, BATCHES == [(16, 0), (16, 0), (8, 0)] and all(n == 1 for n in counts.values()),
               f"with no request: (given, left) per batch {BATCHES} (want 16, 16 and 8, none left); every "
               f"archive read once: {all(n == 1 for n in counts.values())}")
+        pressed = run_compute(app, "compute")
+        ev = pressed["events"]
+        wait = ev.get("compute_start", float("inf")) - ev.get("press", 0.0)
+        twice = {s: sum(r[0] == s for r in pressed["reads"]) for s in SITES}
+        twice = {s: n for s, n in twice.items() if n != 1}
+        asked = {s: pressed["asked"].count(s) for s in SITES if pressed["asked"].count(s) != 1}
+        check(8, wait <= 0.6 and not twice and not asked,
+              f"the Cross-powers compute started {wait:.2f} s after the press (want <= 0.6 s; one archive is "
+              f"{READ_S} s); archives read other than once: {twice or 'none'}; asked of the runs cache other "
+              f"than once: {asked or 'none'}")
     finally:
         model.read_runs = _real_read_runs
         model.RunsCache.read = _real_cache_read

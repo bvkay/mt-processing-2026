@@ -977,6 +977,8 @@ class CrossPowerTab(QWidget):
         if lock.busy and lock.holder is not self:
             if self._pending is not None:
                 self.status.setText("waiting for the archive...")
+            if self._pending is not None or (self._wanted is not None and self.isVisible()):
+                lock.wait_for(self)  # a foreground reader: a background batch stops at its next archive
             return
         survey = self.state.survey
         if self._pending is not None:
