@@ -44,7 +44,15 @@ Usage:
 8. a Compute pressed on the Cross-powers tab while the chart's batch is in
    flight starts later than 0.6 s after the press, or an archive is read
    other than once over that opening (by the stand-in read, and asked of
-   the runs cache).
+   the runs cache);
+9. the segment store starts other than one worker for a request that
+   ends with a result, for one whose read fails and for one whose
+   spectra fail, or, for five requests made in a row while a worker
+   computes its spectra, other than one worker for the first and one for
+   the last (none for the three between);
+10. a worker that ends without a result or a failure leaves the store
+    busy or a claim on the lock, or the chart's batches do not read every
+    archive afterwards.
 """
 
 from __future__ import annotations
@@ -252,6 +260,141 @@ def run_opening(app, label: str, click: bool) -> dict:
         app.processEvents()
 
 
+WORKER_RUNS: list = []  # the params of each SegmentWorker run
+_real_worker_run = segment_store.SegmentWorker.run
+
+
+def _counted_worker_run(self):
+    """`SegmentWorker.run`, recording its params."""
+    with _lock:
+        WORKER_RUNS.append(self.params)
+    _real_worker_run(self)
+
+
+def _failing_load(*args, **kwargs):
+    """Stand-in for `load_segment` that fails after 0.3 s."""
+    time.sleep(LOAD_S)
+    raise ValueError("stand-in: the window is outside the record")
+
+
+def _failing_qc(*args, **kwargs):
+    """Stand-in for `compute_segment_qc` that fails after 1.0 s."""
+    EVENTS.setdefault("qc_start", time.perf_counter())
+    time.sleep(QC_S)
+    raise ValueError("stand-in: the spectra failed")
+
+
+def _silent_run(self):
+    """Stand-in for `SegmentWorker.run` that closes its files and ends with no result and no failure."""
+    with _lock:
+        WORKER_RUNS.append(self.params)
+    time.sleep(LOAD_S)
+    self.loaded.emit(self.params)
+
+
+def run_requests(app, label: str, mode: str) -> dict:
+    """Request windows from the segment store on a survey with no chart; count the workers per request.
+
+    Args:
+        app: The QApplication.
+        label (str): The scratch folder of the case.
+        mode (str): "result", "load_fails", "qc_fails" (one request each) or
+            "reselect" (one request, then five more in a row once its
+            spectra have started).
+
+    Returns:
+        dict: ``runs`` {window start hour: workers run}, ``asked`` (the
+        hours requested), ``busy`` (the store still busy at the end).
+    """
+    EVENTS.clear()
+    WORKER_RUNS.clear()
+    survey_yaml = write_survey(SCRATCH / label)
+    state = State(REPO)
+    store = state.segment_store
+    segment_store.load_segment = _failing_load if mode == "load_fails" else _slow_load
+    segment_store.compute_segment_qc = _failing_qc if mode == "qc_fails" else _slow_qc
+    segment_store.SegmentWorker.run = _counted_worker_run
+    asked = [0]
+
+    def ask(hour):
+        store.request("P30", T0 + pd.Timedelta(hours=hour), T0 + pd.Timedelta(hours=hour + 1), None,
+                      store.win_s, store.step_s)
+
+    try:
+        state.open_survey(survey_yaml, fetch_basemap=False)
+        ask(0)
+        end = time.time() + 30
+        while time.time() < end:
+            app.processEvents()
+            if mode == "reselect" and len(asked) == 1 and "qc_start" in EVENTS:
+                for hour in range(1, 6):
+                    ask(hour)
+                    asked.append(hour)
+            if store._thread is None and store._running is None:
+                break
+            time.sleep(0.005)
+        tail = time.time() + 1.5  # a second worker would start at once; give it time to show
+        while time.time() < tail:
+            app.processEvents()
+            time.sleep(0.005)
+        runs = {}
+        for params in WORKER_RUNS:
+            hour = int((params.start - T0) / pd.Timedelta(hours=1))
+            runs[hour] = runs.get(hour, 0) + 1
+        return {"runs": runs, "asked": asked, "busy": store.busy or store._running is not None}
+    finally:
+        store.wait()
+        state.masks_reader.wait()
+        segment_store.SegmentWorker.run = _real_worker_run
+        segment_store.load_segment = _slow_load
+        segment_store.compute_segment_qc = _slow_qc
+        app.processEvents()
+
+
+def run_silent_worker(app, label: str) -> dict:
+    """A worker that ends with no result and no failure, made before the chart's reads start."""
+    READS.clear()
+    EVENTS.clear()
+    ASKED.clear()
+    WORKER_RUNS.clear()
+    survey_yaml = write_survey(SCRATCH / label)
+    state = State(REPO)
+    chart = availability.AvailabilityChart(state)
+    store = state.segment_store
+    segment_store.SegmentWorker.run = _silent_run
+    try:
+        state.open_survey(survey_yaml, fetch_basemap=False)
+        store.request("P30", T0, T0 + pd.Timedelta(hours=1), None, store.win_s, store.step_s)
+        end = time.time() + 5
+        while time.time() < end and not WORKER_RUNS:
+            app.processEvents()
+            time.sleep(0.005)
+        tail = time.time() + 1.0
+        while time.time() < tail:
+            app.processEvents()
+            time.sleep(0.005)
+        chart.reload()
+        end = time.time() + 60
+        while time.time() < end:
+            app.processEvents()
+            if chart.reads_pending() == 0 and not chart._dirty and len(READS) >= len(SITES):
+                break
+            time.sleep(0.005)
+        lock = state.archive_lock
+        return {"workers": len(WORKER_RUNS), "busy": store.busy, "claims": len(lock._claims),
+                "read": len({r[0] for r in READS})}
+    finally:
+        segment_store.SegmentWorker.run = _real_worker_run
+        chart.wait()
+        try:
+            store.wait()
+        except RuntimeError:  # the store still names a worker whose object is gone (the case failed)
+            pass
+        state.masks_reader.wait()
+        chart.close()
+        app.processEvents()
+
+
 def run_compute(app, label: str) -> dict:
     """Open the survey and let the chart read; press Compute on a Cross-powers tab once a batch is in flight.
 
@@ -367,6 +510,35 @@ def main() -> int:
               f"{READ_S} s); archives read other than once: {twice or 'none'}; asked of the runs cache other "
               f"than once: {asked or 'none'}")
     finally:
+        model.read_runs = _real_read_runs
+        model.RunsCache.read = _real_cache_read
+        availability._read_batch = _real_read_batch
+        segment_store.load_segment = _real_load
+        segment_store.compute_segment_qc = _real_qc
+    model.read_runs = _slow_read_runs
+    model.RunsCache.read = _counted_cache_read
+    availability._read_batch = _recorded_read_batch
+    segment_store.load_segment = _slow_load
+    segment_store.compute_segment_qc = _slow_qc
+    try:
+        per_case = {}
+        for mode in ("result", "load_fails", "qc_fails", "reselect"):
+            per_case[mode] = run_requests(app, f"requests_{mode}", mode)
+        plain_ok = all(per_case[m]["runs"] == {0: 1} and not per_case[m]["busy"]
+                       for m in ("result", "load_fails", "qc_fails"))
+        again = per_case["reselect"]
+        check(9, plain_ok and again["runs"] == {0: 1, 5: 1} and not again["busy"],
+              "workers per window requested (by its start hour): "
+              + "; ".join(f"{m} {per_case[m]['runs']} (asked {per_case[m]['asked']})" for m in per_case)
+              + " (want one worker for each request that runs: {0: 1}, and {0: 1, 5: 1} for the reselections)")
+        silent = run_silent_worker(app, "silent")
+        check(10, silent["workers"] == 1 and not silent["busy"] and silent["claims"] == 0
+              and silent["read"] == len(SITES),
+              f"a worker that ended with no result: workers {silent['workers']}; store busy afterwards "
+              f"{silent['busy']}; claims left on the lock {silent['claims']}; archives the chart read afterwards "
+              f"{silent['read']} of {len(SITES)}")
+    finally:
+        segment_store.SegmentWorker.run = _real_worker_run
         model.read_runs = _real_read_runs
         model.RunsCache.read = _real_cache_read
         availability._read_batch = _real_read_batch

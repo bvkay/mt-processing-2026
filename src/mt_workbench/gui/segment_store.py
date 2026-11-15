@@ -29,11 +29,13 @@ the computation continues. The store is a foreground reader
 (`mt_workbench.gui.reader.ArchiveLock`): a request made while a background
 reader (the Stacks tab's availability chart, a window bar) holds the lock
 asks it to give the lock up at its next archive, and from `loaded` until the
-result lands the store holds the background readers back (`hold_back`), so
-their reads do not compete with the QC for the processor. A request made
-while another foreground reader holds the lock starts when it is released. A station with no archive, as `State.has_archive` answers
-while a job builds it, is not read: the request fails at once with a line
-that says so.
+result or the failure lands the store holds the background readers back
+(`hold_back`), so their reads do not compete with the QC for the processor.
+A worker that ends with neither is taken as a failure when its thread
+ends, which also ends the claim. A request made while another foreground
+reader holds the lock starts when it is released. A station with no
+archive, as `State.has_archive` answers while a job builds it, is not
+read: the request fails at once with a line that says so.
 
 The store also holds the ladder window the QC tabs share (`win_s`, `step_s`,
 `set_ladder`, `ladder_changed`): the base window and step passed to
@@ -229,6 +231,7 @@ class SegmentStore(QObject):
         thread.progress.connect(self.qc_progress)
         thread.result.connect(self._on_result)
         thread.failed.connect(self._on_failed)
+        thread.finished.connect(self._thread_ended)  # after `result` or `failed`, which it follows
         thread.finished.connect(thread.deleteLater)
         self._thread = thread  # set before acquire, since its `changed` re-enters here
         lock.acquire(self)
@@ -257,14 +260,23 @@ class SegmentStore(QObject):
         lock = self.state.archive_lock
         lock.release(self)
         if self._pending is not None:
+            # the pending run starts here, or waits for the foreground reader that holds the lock;
+            # the `changed` of `let_go` then finds `_thread` set or the lock held, and starts nothing
             self._running, self._pending = self._pending, None
             self._kick()
             lock.let_go(self)
             return False
-        lock.let_go(self)
         wanted = params == self._running
-        self._running = None
+        self._running = None  # before `let_go`: its `changed` runs `_kick`, which starts `_running`
+        lock.let_go(self)
         return wanted
+
+    def _thread_ended(self) -> None:
+        """End a worker that stopped with no result and no failure as a failure, so its claim ends."""
+        thread = self._thread
+        if thread is None or self.sender() is not thread:
+            return  # `_finish` ran for it
+        self._on_failed(thread.params, f"{thread.params.station}: the window read stopped without a result")
 
     def _on_result(self, params, payload) -> None:
         """Keep a result that is still wanted and emit `qc_ready`."""
