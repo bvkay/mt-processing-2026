@@ -81,8 +81,10 @@ Usage:
    base BB with remote R; a window typed with its end before its start;
    or the script's dry run of the same sites and window exits other than
    2 for any of them; or, while another reader holds `State.archive_lock`,
-   Add to queue queues a job or opens no box saying an archive is being
-   read, or with the lock free again it does not queue;
+   Add to queue queues a job, opens a box, or leaves the status line
+   without the words that it waits; or, pressed a second time meanwhile,
+   it queues other than one job, the line of criterion 4, once that
+   reader releases the lock, with no second press and no box;
 6. (the star) with base B, remote R and the window 00:00 to 00:40, "Add
    every site on this base" queues other than L, S1 and S2 for the
    telluric type (the base B, the remote R, X outside the window, HO
@@ -564,13 +566,18 @@ def main() -> None:
     jobs, opened = len(recorded), len(BOXES)
     tab.add_button.click()
     pump(app, 0.05)
-    text = BOXES[opened][2] if len(BOXES) > opened else ""
-    del BOXES[opened:]
-    check(len(recorded) == jobs and "being read" in text, f"(5) while a reader holds the archive lock nothing "
-                                                          f"is queued and the box says so: {text!r}")
+    tab.add_button.click()
+    pump(app, 0.05)
+    status = tab.status_label.text()
+    check(len(recorded) == jobs and len(BOXES) == opened and "waits for an archive read" in status,
+          f"(5) while a reader holds the archive lock nothing is queued, no box opens and the status line says "
+          f"the command waits: {status!r}")
     state.archive_lock.release(holder)
-    queued, boxes = press(tab.add_button)
-    check(queued == [line] and not boxes, f"(5) with the lock free again the pair is queued: {len(queued)} line(s)")
+    pump(app, 0.1)
+    queued, boxes = recorded[jobs:], BOXES[opened:]
+    del BOXES[opened:]
+    check(queued == [line] and not boxes, f"(5) the lock released, the two presses queue the pair once without "
+                                          f"another press: {len(queued)} line(s), {len(boxes)} box(es)")
 
     # ---------------------------------------------------------------- (6)
     def site_line(site: str, kind: str) -> list[str]:

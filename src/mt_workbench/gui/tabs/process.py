@@ -63,7 +63,13 @@ base and the remote left out; the sites the checks refuse are left out too,
 and the status line names them under each reason. A refusal is one the
 script gives the same command line (exit 2). For a base site the three
 archives' run lists are read when the button is pressed, under
-`State.archive_lock`. A tensor run takes the tag and the filters switch;
+`State.archive_lock`. A press while another reader holds the lock waits
+for it as a foreground reader (`ArchiveLock.wait_for`): the status line
+says so, and when the lock is free the command lines are read and the
+press is finished by itself. A second press of the same button meanwhile
+adds nothing; a change of the survey, the type, the station, the base,
+the remote, the window, the tag or the filters switch drops the press,
+and the status line says so. A tensor run takes the tag and the filters switch;
 the other run options are disabled meanwhile (`RunOptions.set_tensor`).
 
 A band option is passed only when it differs from the survey's
@@ -124,7 +130,7 @@ from __future__ import annotations
 import functools
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
     QScrollArea, QSplitter, QVBoxLayout, QWidget,
@@ -151,6 +157,9 @@ STAR_TIP = ("One run for every other site that has an archive at the station's s
             "with the same remote, window, tag and filters switch (a star of pairs around the base). The base, "
             "the remote and the sites the checks refuse are left out; the status line names them. The base "
             "must be a site: a base stack takes one station at a time.")
+BUSY = "another reader holds the archive lock"  # what `tensor_argvs` answers then; the press waits
+WAITS = "The tensor command waits for an archive read."
+DROPPED = "The waiting tensor command was dropped: a choice changed."
 
 
 def _archive_runs(site: str, path, channels) -> list | None:
@@ -185,6 +194,9 @@ class ProcessTab(QWidget):
         self._remote_note = ""  # why a kept remote was dropped on a station change
         self._star_note = ""  # what "Add every site on this base" queued and left out, until the pair changes
         self._stack_jobs: dict[int, str] = {}
+        self._waits: list[str] = []  # the tensor presses waiting for the archive lock: "one", "star"
+        self._wait_choices = None  # the choices shown at the first of them (`_choices`)
+        self._wait_note = ""  # WAITS while they wait, DROPPED after a change dropped them
 
         self.type_combo = QComboBox(self)
         for text, kind in TYPES:
@@ -231,6 +243,11 @@ class ProcessTab(QWidget):
         self.options.engine_changed.connect(lambda _engine: self._refresh_status())
         self.state.site_changed.connect(self.select_station)
         self.state.masks_reader.ready.connect(self._describe_masks)
+        self.state.archive_lock.changed.connect(self._lock_changed)  # a tensor press may wait for the lock
+        self.state.survey_changed.connect(self._choices_edited)
+        self.window_bar.window_changed.connect(lambda _start, _end: self._choices_edited())
+        self.options.tag_edit.textChanged.connect(lambda _text: self._choices_edited())
+        self.options.filters_check.toggled.connect(lambda _on: self._choices_edited())
 
     def _button(self, text: str, slot, tip: str) -> QPushButton:
         """Return a push button with a tooltip, connected to `slot`."""
@@ -409,6 +426,9 @@ class ProcessTab(QWidget):
         """Update the map, spans, summary, buttons, filter line and masks switch for the current pair."""
         station, remote = self.station_combo.currentData(), self.remote_combo.currentData()
         self._star_note = ""
+        if not self._waits:
+            self._wait_note = ""
+        self._check_waits()
         self.stack_builder.set_pair(station, remote)
         self._paint_map()
         self.window_bar.set_sites(station, remote)
@@ -484,12 +504,13 @@ class ProcessTab(QWidget):
     def _refresh_status(self) -> None:
         """Show the queued-jobs notice and the engine note, or else the station and remote reminder when either is missing.
 
-        The summary of "Add every site on this base" stays until the pair
+        A tensor press waiting for the archive lock, or dropped while it
+        waited, is named first. The summary of "Add every site on this base" stays until the pair
         changes, and a tensor type with a station, a remote and no base
         asks for the base.
         """
-        parts = [text for text in (self._remote_note, self._star_note, self._queue_status(), self._engine_note())
-                 if text]
+        parts = [text for text in (self._wait_note, self._remote_note, self._star_note, self._queue_status(),
+                                   self._engine_note()) if text]
         ready = bool(self.station_combo.currentData()) and bool(self.remote_combo.currentData())
         kind = self.type_combo.currentData()
         if not parts and not ready:
@@ -583,8 +604,10 @@ class ProcessTab(QWidget):
 
         A base site goes through `mt_workbench.stacks.pair_argv`, which
         reads the run list of each archive once, here under
-        `State.archive_lock`. A "stack: NAME" base goes through the recipe
-        picker (`StackBuilder.base_argv`), which opens no file.
+        `State.archive_lock`: the lock is taken for the read and given back
+        after it, unless the tab held it already. A "stack: NAME" base goes
+        through the recipe picker (`StackBuilder.base_argv`), which opens no
+        file.
 
         Args:
             stations (list[str]): The local sites.
@@ -592,8 +615,8 @@ class ProcessTab(QWidget):
         Returns:
             tuple: ({station: (command line, "") or (None, the refusal)},
             ""), or ({}, why no station could be judged): no survey, base
-            or remote, window fields that are not a window, or an archive
-            read in flight.
+            or remote, or window fields that are not a window; or ({},
+            `BUSY`) while another reader holds the lock.
         """
         kind, remote = self.type_combo.currentData(), self.remote_combo.currentData()
         base, stacked = self._base()
@@ -608,8 +631,9 @@ class ProcessTab(QWidget):
             return {}, ("The window needs a start and an end in UTC, the end after the start: fill both fields, "
                         "or clear both to take the time the three sites share.")
         lock = self.state.archive_lock
+        took = lock.holder is not self
         if not lock.acquire(self):
-            return {}, "An archive is being read: press the button again in a moment."
+            return {}, BUSY
         runs_of = functools.lru_cache(maxsize=None)(_archive_runs)  # each run list read once for this press
         try:
             return {s: stacks.pair_argv(self.state.python_exe, self.state.script("process_intersite.py"),
@@ -617,7 +641,8 @@ class ProcessTab(QWidget):
                                         no_filters, survey=self.state.survey, runs_of=runs_of)
                     for s in stations}, ""
         finally:
-            lock.release(self)
+            if took:
+                lock.release(self)
 
     def _queue_tensor(self, argv) -> int:
         """Add a tensor job: a base recipe's as Queue intersite adds it, a plain pair's with its base under Options."""
@@ -632,18 +657,14 @@ class ProcessTab(QWidget):
     def queue_tensor(self) -> list[str] | None:
         """Queue the station's tensor run on the base shown: Add to queue with a tensor type chosen.
 
+        While another reader holds the archive lock the press waits for it
+        (`_wait`) and is finished by itself when the lock is free.
+
         Returns:
             list[str] | None: The queued argv, or None after a warning box
-            that gives the refusal and what to do.
+            that gives the refusal and what to do, or while the press waits.
         """
-        station = self.station_combo.currentData()
-        answers, why = self.tensor_argvs([station] if station else [])
-        argv, why = answers.get(station, (None, why or "Pick a station."))
-        if argv is None:
-            QMessageBox.warning(self, self.type_combo.currentText(), why)
-            return None
-        self._queue_tensor(argv)
-        return argv
+        return self._press("one")
 
     def queue_star(self) -> list[list[str]]:
         """Queue every other site on the base shown, with the same remote, window, tag and filters switch.
@@ -653,18 +674,58 @@ class ProcessTab(QWidget):
         the base and the remote. A site the checks refuse is left out. The
         status line then counts the runs queued and, under each refusal,
         the sites left out. The base is a site: a base stack takes one
-        station at a time through Add to queue.
+        station at a time through Add to queue. While another reader holds
+        the archive lock the press waits for it, as `queue_tensor` does.
 
         Returns:
             list[list[str]]: The queued argvs; [] after a warning box when
-            no site could be judged.
+            no site could be judged, or while the press waits.
+        """
+        return self._press("star") or []
+
+    def _lines(self, which: str) -> tuple:
+        """Return what a tensor press reads: ("one", station, answers, why) or ("star", base, answers, why).
+
+        `why` is `BUSY` while another reader holds the archive lock.
         """
         station, remote = self.station_combo.currentData(), self.remote_combo.currentData()
+        if which == "one":
+            return (station, *self.tensor_argvs([station] if station else []))
         base, stacked = self._base()
+        if stacked:
+            return base, {}, ("A base stack takes one station at a time: choose the station and press Add to "
+                              "queue.")
         sites = [] if not station or self.state.survey is None else [
             site for site in self._archived_at(self.state.survey.sample_rate_of(station)) if site not in (base, remote)]
-        answers, why = ({}, "A base stack takes one station at a time: choose the station and press Add to "
-                            "queue.") if stacked else self.tensor_argvs(sites)
+        return (base, *self.tensor_argvs(sites))
+
+    def _press(self, which: str):
+        """Finish a tensor press now, or let it wait for the archive lock when another reader holds it."""
+        lines = self._lines(which)
+        if lines[-1] == BUSY:
+            self._wait(which)
+            return None
+        return self._finish(which, *lines)
+
+    def _finish(self, which: str, name, answers: dict, why: str):
+        """Queue what a tensor press read, or show why nothing is queued.
+
+        Args:
+            which (str): "one" (Add to queue) or "star" (Add every site on this base).
+            name (str | None): The station for "one", the base for "star".
+            answers (dict): {site: (command line or None, refusal)}, as `tensor_argvs` returns.
+            why (str): Why no site could be judged, or "".
+
+        Returns:
+            The queued argv (or None) for "one"; the queued argvs for "star".
+        """
+        if which == "one":
+            argv, why = answers.get(name, (None, why or "Pick a station."))
+            if argv is None:
+                QMessageBox.warning(self, self.type_combo.currentText(), why)
+                return None
+            self._queue_tensor(argv)
+            return argv
         if why:
             QMessageBox.warning(self, self.star_button.text(), why)
             return []
@@ -675,11 +736,89 @@ class ProcessTab(QWidget):
             else:
                 self._queue_tensor(argv)
                 queued.append(argv)
-        note = [f"{len(queued)} {self.type_combo.currentData()} tensor run(s) queued on base {base}"]
+        note = [f"{len(queued)} {self.type_combo.currentData()} tensor run(s) queued on base {name}"]
         note += [f"{len(names)} left out ({_some(names)}): {refusal}" for refusal, names in left_out.items()]
         self._star_note = " | ".join(note)
         self._refresh_status()
         return queued
+
+    # ------------------------------------------- a press waiting for the lock
+
+    def _choices(self) -> tuple:
+        """Return what a tensor press depends on: the survey, the type, the sites, the window, the tag and the switch."""
+        return (self.state.survey, self.state.survey_yaml, self.type_combo.currentData(),
+                self.station_combo.currentData(), self.remote_combo.currentData(), self.base_combo.currentData(),
+                self.window_bar.window_text(), self.options.tag_edit.text(), self.options.filters_check.isChecked())
+
+    def _same_choices(self) -> bool:
+        """Return whether the choices shown are those the waiting presses were made with."""
+        now, then = self._choices(), self._wait_choices
+        return then is not None and now[0] is then[0] and now[1:] == then[1:]
+
+    def _wait(self, which: str) -> None:
+        """Keep a tensor press until the archive lock is free, as a foreground reader waiting for it.
+
+        The lock is asked for (`ArchiveLock.wait_for`), so a batch of the
+        availability chart stops at its next archive and no background
+        reader takes the lock before the press. A second press of the same
+        button adds nothing.
+        """
+        if self._waits and not self._same_choices():
+            self._waits = []
+        if not self._waits:
+            self._wait_choices = self._choices()
+        if which not in self._waits:
+            self._waits.append(which)
+        self._wait_note = WAITS
+        self.state.archive_lock.wait_for(self)
+        self._refresh_status()
+
+    def _check_waits(self) -> bool:
+        """Drop the waiting tensor presses when a choice they depend on changed; return True if they were dropped."""
+        if not self._waits or self._same_choices():
+            return False
+        self._waits, self._wait_choices = [], None
+        self._wait_note = DROPPED
+        return True
+
+    def _choices_edited(self) -> None:
+        """Drop the waiting presses after a change of the survey, the window, the tag or the filters switch."""
+        if self._check_waits():
+            self._refresh_status()
+
+    def _lock_changed(self) -> None:
+        """Finish the waiting tensor presses once the archive lock is free.
+
+        Called in the slots of `ArchiveLock.changed`: the lock is taken here,
+        in the slot of the release, since the note of `wait_for` ends with
+        that release. The command lines are read under the lock, the lock is
+        given back, and the presses are queued or refused one event-loop turn
+        later, so a warning box does not open inside the lock's signal.
+        """
+        if not self._waits:
+            return
+        lock = self.state.archive_lock
+        if lock.busy:
+            if lock.holder is not self:
+                lock.wait_for(self)  # another reader went first; keep the place
+            return
+        if self._check_waits():
+            self._refresh_status()
+            return
+        presses, self._waits, self._wait_choices = self._waits, [], None
+        self._wait_note = ""
+        lock.acquire(self)
+        try:
+            read = [(which, self._lines(which)) for which in presses]
+        finally:
+            lock.release(self)
+        for which, lines in read:
+            QTimer.singleShot(0, functools.partial(self._finish, which, *lines))
+        self._refresh_status()
+
+    def stop_waiting(self) -> None:
+        """Drop the tensor presses waiting for the archive lock; the window calls this when it closes."""
+        self._waits, self._wait_choices, self._wait_note = [], None, ""
 
     def queue_stack(self, argv) -> int:
         """Queue a time recipe's scripts/build_stack.py; the archive becomes the remote when it finishes.

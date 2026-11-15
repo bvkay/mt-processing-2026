@@ -716,6 +716,7 @@ class MainWindow(QMainWindow):
         """
         self.console.begin_shutdown()
         logger.remove(self._log_sink_id)
+        self.process_tab.stop_waiting()  # a tensor press waiting for the archive lock is not finished
         self.timeseries_tab.wait_for_read()
         self.process_tab.window_bar.wait_for_read()
         self.state.segment_store.wait()
