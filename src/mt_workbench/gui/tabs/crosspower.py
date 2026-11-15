@@ -100,6 +100,7 @@ from mt_workbench.masks import applies, iso, load_masks, normalise, save_masks, 
 from mt_workbench.survey import distance_km
 from mt_workbench.gui import theme
 from mt_workbench.gui.archive import load_grid
+from mt_workbench.gui.availability_model import RunsCache
 from mt_workbench.gui.plots import share_x_axis
 from mt_workbench.gui.reader import ReadThread
 from mt_workbench.gui.site_map import PairSummary
@@ -334,6 +335,7 @@ class CrossPowerTab(QWidget):
         self.all_bands_wanted = False  # the "all bands" box as last set while it was on; shown unticked while off
         self._windows: dict[str, list] = {}
         self._wanted: str | None = None  # a site whose windows are to be read
+        self._failed: dict[str, tuple | None] = {}  # site -> its archive's stamp when its window read failed
         self._pending = None  # a compute asked for, waiting for the archive
         self._thread: ReadThread | None = None
         self._hand_remote: str | None = None  # the site whose remote was picked by hand
@@ -486,6 +488,7 @@ class CrossPowerTab(QWidget):
     def reload(self) -> None:
         """Load the survey opened: its archived sites and band scheme, with no result, store or pending read."""
         self._windows.clear()
+        self._failed.clear()
         self.spans.reload()
         self.result, self._pending = None, None
         self.store, self.store_key, self.store_info, self.spare = None, None, {}, None
@@ -762,6 +765,7 @@ class CrossPowerTab(QWidget):
         asks for Compute.
         """
         self._windows.pop(site, None)
+        self._failed.pop(site, None)
         if self.store_key is not None and site in self.store_key[:2]:
             self.store, self.store_key, self.store_info = None, None, {}
         if self.spare is not None and site in self.spare[1][:2]:
@@ -831,7 +835,10 @@ class CrossPowerTab(QWidget):
             if chosen is not None:
                 combo.addItem(f"processing window  {span_text(*chosen)}", (PROCESSING, *chosen))
             windows = self._windows.get(site)
-            if windows is None:
+            if windows is None and self._read_failed(site):
+                combo.addItem("QC windows: the archive could not be read", None)
+                combo.model().item(combo.count() - 1).setEnabled(False)
+            elif windows is None:
                 combo.addItem("QC windows: reading the archive...", None)
                 combo.model().item(combo.count() - 1).setEnabled(False)
                 self._wanted = site
@@ -997,6 +1004,7 @@ class CrossPowerTab(QWidget):
             path = self.state.archive_path(site)
             thread = ReadThread(_windows_for, (site, path), path, survey.name, site, parent=self)
             thread.result.connect(self._windows_read)
+            thread.failed.connect(self._windows_failed)
         else:
             return
         thread.failed.connect(lambda _tag, message: self.status.setText(f"failed: {message}"))
@@ -1018,6 +1026,28 @@ class CrossPowerTab(QWidget):
             self._windows[site] = list(windows)
             if self.site() == site:
                 self._fill_windows()
+
+    def _windows_failed(self, tag, _message: str) -> None:
+        """Keep a site whose window read failed out of the next reads until its archive changes.
+
+        The status line keeps the failure. The site is read again once its
+        archive's path, modification time or size differ, or the survey is
+        opened again.
+        """
+        site, path = tag
+        if path == self.state.archive_path(site):
+            self._failed[site] = RunsCache.stamp(path)
+            if self.site() == site:
+                self._fill_windows()
+
+    def _read_failed(self, site: str) -> bool:
+        """True while the site's last window read failed and its archive is as it was then."""
+        if site not in self._failed:
+            return False
+        if self._failed[site] == RunsCache.stamp(self.state.archive_path(site)):
+            return True
+        del self._failed[site]
+        return False
 
     def _computed(self, tag, out) -> None:
         """Keep a computed store and draw it over the window the combo shows now, picked while it ran or not.

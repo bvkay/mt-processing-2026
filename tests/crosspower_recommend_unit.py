@@ -19,7 +19,11 @@ calls of `State.recorded_sites` during the show (the rule's first step).
 Cases: A01 (plain); D01 (a declared remote); A01 shown, then D01 chosen
 after three reads landed; A01 with the last read (STK's) failing; A01
 shown, then A12 chosen after three reads landed while the others are
-queued.
+queued. The QC window read of a placeholder archive fails, so every case
+shows a window read that fails while the span reads land: the window
+reads (`_windows_for`) and the `give_up` emissions of the archive lock
+are counted in the plain case, and after the show A01's archive is given
+a new modification time and the window list filled again.
 
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/crosspower_recommend_unit.py
@@ -44,7 +48,11 @@ Usage:
 4. (a change of site) after A12 is chosen while reads are queued, the
    selected remote is not the rule's answer for A12 (None does not count)
    or the rule was worked out more than once from the change on;
-5. any Qt slot raised, or a span read was left unread.
+5. any Qt slot raised, or a span read was left unread;
+6. (a window read that fails) in the plain case the window read of A01
+   is tried more than once over the show's span reads, `give_up` is
+   emitted more than once, or the read is not tried once more after
+   A01's archive changed.
 """
 
 from __future__ import annotations
@@ -67,6 +75,7 @@ sys.path.insert(0, str(REPO / "tests"))
 from _scratch import scratch_dir  # noqa: E402
 import mt_workbench  # noqa: E402
 from mt_workbench.gui.app import State  # noqa: E402
+from mt_workbench.gui.tabs import crosspower  # noqa: E402
 from mt_workbench.gui.tabs.crosspower import CrossPowerTab  # noqa: E402
 
 SCRATCH = scratch_dir("crosspower_recommend_unit")
@@ -140,7 +149,8 @@ def idle(tab) -> bool:
     return not tab.spans._queue and tab.spans._thread is None
 
 
-def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_to: str | None = None) -> dict:
+def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_to: str | None = None,
+         touch: bool = False) -> dict:
     """Open the survey with the tab hidden on `site`, show it, let the reads land; return what was seen.
 
     Args:
@@ -149,6 +159,8 @@ def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_t
         site (str): The site shown.
         failing (str | None): A site whose span read raises.
         switch_to (str | None): A site chosen after three reads of the show landed.
+        touch (bool): Once idle, give the site's archive a new modification
+            time and fill the window list again.
 
     Returns:
         dict: ``selected`` (the remote combo's data once idle), ``rule`` (the
@@ -156,7 +168,10 @@ def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_t
         (calls of `State.recorded_sites` during the show, or from the change
         of site on), ``reads`` (span reads made), ``unread`` (sites never
         read) and ``landed`` ((site, reads made, queue length, remote
-        shown) after each span read of the show).
+        shown) after each span read of the show), ``attempts`` (the window
+        reads made during the show), ``gave`` (`give_up` emissions during the
+        show) and ``after_touch`` (window reads made in all, after the
+        archive changed, when `touch`).
     """
     state = State(REPO)
     reads = []
@@ -177,6 +192,16 @@ def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_t
         return real()
 
     state.recorded_sites = recorded_sites
+    attempts: list[str] = []
+    real_windows_for = crosspower._windows_for
+
+    def windows_for(path, survey_name, station):
+        attempts.append(station)
+        return real_windows_for(path, survey_name, station)
+
+    crosspower._windows_for = windows_for
+    gave = [0]
+    state.archive_lock.give_up.connect(lambda: gave.__setitem__(0, gave[0] + 1))
     tab = CrossPowerTab(state)
     landed = []  # (site, reads made, queue length, the remote shown) after each span read of the show
 
@@ -202,7 +227,17 @@ def case(app, survey_yaml: Path, site: str, failing: str | None = None, switch_t
     out = {"selected": tab.remote_combo.currentData(), "rule": tab._recommended(tab.site()),
            "first": tab.remote_combo.itemData(0), "worked": worked, "reads": len(reads),
            "unread": [s for s in state.archived_sites() if s != tab.site() and not tab.spans.known(s)],
-           "count": tab.remote_combo.count(), "site": tab.site(), "landed": landed}
+           "count": tab.remote_combo.count(), "site": tab.site(), "landed": landed,
+           "attempts": list(attempts), "gave": gave[0]}
+    if touch:
+        archive = state.archive_path(tab.site())
+        stat = archive.stat()
+        os.utime(archive, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000_000))
+        tab._fill_windows()
+        pump(app, lambda: tab._thread is None and len(attempts) > len(out["attempts"]))
+        pump(app, lambda: False, 0.1)
+        out["after_touch"] = list(attempts)
+    crosspower._windows_for = real_windows_for
     tab.wait()
     tab.close()
     tab.deleteLater()
@@ -218,12 +253,17 @@ def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     survey_yaml = make_survey()
 
-    seen = case(app, survey_yaml, "A01")
+    seen = case(app, survey_yaml, "A01", touch=True)
     print(f"   plain: {seen}")
     check(seen["selected"] == "A04" == seen["rule"] and seen["first"] != "A04",
           f"1 A01 selects {seen['selected']} (the rule: {seen['rule']}; first item {seen['first']})")
     check(seen["worked"] <= 1, f"1 the rule was worked out {seen['worked']} times during {seen['reads']} span reads")
     unread = list(seen["unread"])
+    tried = seen["attempts"].count("A01")
+    check(tried == 1 and seen["gave"] <= 1 and seen["after_touch"].count("A01") == 2,
+          f"6 the failing window read of A01 was tried {tried} times during {seen['reads']} span reads (want 1), "
+          f"give_up emitted {seen['gave']} times (want at most 1); tried {seen['after_touch'].count('A01')} times "
+          f"in all once its archive changed (want 2)")
 
     seen = case(app, survey_yaml, "D01")
     print(f"   declared: {seen}")
