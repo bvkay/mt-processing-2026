@@ -46,7 +46,7 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from loguru import logger
-from PySide6.QtCore import QLineF, QRectF
+from PySide6.QtCore import QRectF
 from PySide6.QtWidgets import QWidget
 
 from mt_workbench.gui import theme
@@ -254,11 +254,10 @@ class GapEdges(WindowSpan):
     def _data_changed(self, *args) -> None:
         self._breaks.clear()
         self._painted_changed()
+        self.update()
 
     def _painted_changed(self, *args) -> None:
-        self._key = None
-        self.prepareGeometryChange()
-        self.update()
+        self._key = None  # the curve repaints the view, and this item with it
 
     def viewRangeChanged(self) -> None:  # noqa: N802 (pyqtgraph name)
         """Repaint for the new view."""
@@ -451,7 +450,9 @@ class GapEdges(WindowSpan):
                 highs = np.where(above, y1, np.where(below, y0 + mark, highs))
                 painter.setRenderHint(painter.RenderHint.Antialiasing, bool(curve.opts.get("antialias")))
                 painter.setPen(pg.mkPen(curve.opts["pen"]))
-                painter.drawLines([QLineF(t, p, t, q) for t, p, q in zip(xs.tolist(), lows.tolist(), highs.tolist())])
+                ends = np.empty(2 * xs.size)
+                ends[0::2], ends[1::2] = lows, highs
+                painter.drawPath(pg.arrayToQPath(np.repeat(xs, 2), ends, connect="pairs"))
         except Exception as exc:  # noqa: BLE001 (a raise in a paint would end the window)
             self._failed(exc)
 
