@@ -40,15 +40,19 @@ batches land, the status line counts the archives read. A pass stats each
 archive once and answers `runs_of` from those stats. The runs are read off
 the GUI thread: batches of up to 16 stale archives in one `ReadThread`
 holding `State.archive_lock` (`availability_model.read_runs`), kept in
-`State.runs_cache`, which the Process tab's recipe picker reads too. Rows
-not read yet read `intersite.NOT_READ` until the last batch lands; an
-archive that does not open reads "archive unreadable: ..." and is read again
-on the next `refresh` once its file changed. Raw folders are never read. Each site's masks, and their
-times as seconds for drawing, are loaded in a `ReadThread` once per change
-of masks.yaml (after `State.masks_reader` has parsed it), not on every show
-or redraw: the Atlas survey's 30,802 masks took 0.46 s per load and 87 ms
-per redraw on the GUI thread before [measured by the review]. After `wait()`
-(window close) the chart starts no thread.
+`State.runs_cache`, which the Process tab's recipe picker reads too, and
+kept for the next launch in the workspace's mth5/runs_index.json
+(`mt_workbench.gui.runs_index`): taken at a survey's first pass, written in
+a thread after the last batch when a read kept a new record. Rows not
+read yet read `intersite.NOT_READ` until the last batch lands; an archive
+that does not open reads "archive unreadable: ..." and is read again on the
+next `refresh` once its file changed. Raw folders are never read. Each
+site's masks, and their times as seconds for drawing, are loaded in a
+`ReadThread` once per change of masks.yaml (after `State.masks_reader` has
+parsed it), not on every show or redraw: the Atlas survey's 30,802 masks
+took 0.46 s per load and 87 ms per redraw on the GUI thread before
+[measured by the review]. After `wait()` (window close) the chart starts no
+thread.
 
 The chart computes nothing from samples and changes nothing: a click on a
 bar emits `bar_clicked(site, time)` and the tab decides what to load.
@@ -59,6 +63,8 @@ bar emits `bar_clicked(site, time)` and the tab decides what to load.
 """
 
 from __future__ import annotations
+
+import threading
 
 import numpy as np
 import pandas as pd
@@ -71,6 +77,7 @@ from PySide6.QtWidgets import (
 
 from mt_workbench import stacks
 from mt_workbench.gui import availability_model as model
+from mt_workbench.gui import runs_index
 from mt_workbench.gui.reader import ReadThread
 from mt_workbench.gui.theme import (
     B_COLOUR, BAD_COLOUR, E_COLOUR, FOREGROUND, GRID_ALPHA, HIGHLIGHT, IDLE_COLOUR, OK_COLOUR, REGION_ALPHA,
@@ -207,6 +214,7 @@ class AvailabilityChart(QWidget):
         self._reads_asked = 0  # archives queued since the queue was last empty
         self._reads_landed = 0  # of those, the archives whose batch has landed
         self._thread: ReadThread | None = None
+        self._save_thread: threading.Thread | None = None  # writing runs_index.json
         self._serial = 0  # bumped on reload: a batch of an earlier survey is dropped
         self._chosen = False  # a window was set by the tab, a drag or the fields
         self._syncing = False
@@ -436,6 +444,7 @@ class AvailabilityChart(QWidget):
             if thread is not None:
                 thread.wait()
         self.state.archive_lock.release(self)
+        self._save_kept(wait=True)  # the reads that landed are kept for the next launch
 
     def showEvent(self, event) -> None:
         """Look at the archives and masks again when shown: a job may have built or changed one."""
@@ -523,7 +532,28 @@ class AvailabilityChart(QWidget):
             self._update_status()
         else:
             self._recompute()
+            self._save_kept()
         self.state.archive_lock.release(self)  # its `changed` runs _kick for the next batch
+
+    def _save_kept(self, wait: bool = False) -> None:
+        """Write the workspace's runs_index.json in a thread when a read kept a new record since the last save.
+
+        Args:
+            wait (bool): Write before returning (window close).
+        """
+        archive_dir = self.state.archive_dir()
+        records = self.cache.kept_records(archive_dir)
+        if self._save_thread is not None:
+            self._save_thread.join()  # one writer at a time
+            self._save_thread = None
+        if records is None:
+            return
+        if wait:
+            runs_index.save(archive_dir, records)
+            return
+        self._save_thread = threading.Thread(target=runs_index.save, args=(archive_dir, records),
+                                             name="runs_index.save")
+        self._save_thread.start()
 
     # ------------------------------------------------------------- masks
 
@@ -624,6 +654,7 @@ class AvailabilityChart(QWidget):
             self._edges, self._counts = np.zeros(0, dtype=np.int64), np.zeros(0, dtype=int)
             self._redraw()
             return
+        self.cache.load_kept(self.state.archive_dir())  # once per workspace: the runs read at an earlier launch
         sites = survey.site_names()
         paths = self._paths(sites)
         stamps = {site: model.RunsCache.stamp(paths[site]) for site in sites}

@@ -50,6 +50,7 @@ import pandas as pd
 from mt_workbench import intersite
 from mt_workbench.crosspower import _roles
 from mt_workbench.dclevel import channel_summary, recorded_levels
+from mt_workbench.gui import runs_index
 from mt_workbench.gui.windows import MIN_COVERED_S, window_hours
 
 # the roles of each kept run list, in the order `read_runs` reads them
@@ -226,10 +227,65 @@ class RunsCache:
     `get` answers after a stat, with no file opened; `read` reads an
     archive not kept, or kept for another state of the file, and keeps it
     (it runs in the chart's read thread). A failed stat is never kept.
+    `load_kept` takes the records of a folder's runs_index.json
+    (`mt_workbench.gui.runs_index`) once per folder, and `kept_records`
+    gives the records to write back once `read` has kept a new one there,
+    so a second launch reads only the archives that changed.
     """
 
     def __init__(self):
         self._runs: dict[tuple[str, str], tuple[tuple, dict]] = {}  # (survey, site) -> (stamp, runs)
+        self._loaded: set[str] = set()  # archive folders whose runs_index.json was taken
+        self._changed: set[str] = set()  # archive folders holding a record `read` kept since the last save
+
+    @staticmethod
+    def folder_key(archive_dir) -> str:
+        """Return the key of an archive folder, as the parent of a stamp's path gives it."""
+        return str(Path(archive_dir))
+
+    def load_kept(self, archive_dir) -> int:
+        """Take the records of `<archive_dir>/runs_index.json`, once per folder; a record read here wins.
+
+        Args:
+            archive_dir: The workspace's mth5 folder, or None.
+
+        Returns:
+            int: The records taken (0 when the folder was taken before).
+        """
+        if archive_dir is None:
+            return 0
+        key = self.folder_key(archive_dir)
+        if key in self._loaded:
+            return 0
+        self._loaded.add(key)
+        taken = 0
+        for site_key, value in runs_index.load(archive_dir).items():
+            if site_key not in self._runs:
+                self._runs[site_key] = value
+                taken += 1
+        return taken
+
+    def kept_records(self, archive_dir) -> dict | None:
+        """Return the records of the archives in `archive_dir` when `read` kept one there since the last call.
+
+        Called on the GUI thread when no read runs (the chart, after its
+        last batch).
+
+        Args:
+            archive_dir: The workspace's mth5 folder, or None.
+
+        Returns:
+            dict | None: (survey, site) to (stamp, runs) of every archive of
+            that folder, for `runs_index.save`; None when nothing changed.
+        """
+        if archive_dir is None:
+            return None
+        key = self.folder_key(archive_dir)
+        if key not in self._changed:
+            return None
+        self._changed.discard(key)
+        return {site_key: value for site_key, value in list(self._runs.items())
+                if str(Path(value[0][0]).parent) == key}
 
     @staticmethod
     def stamp(path) -> tuple | None:
@@ -293,6 +349,7 @@ class RunsCache:
         runs = read_runs(path, site, survey.name)
         if stamp is not None:
             self._runs[(survey.name, site)] = (stamp, runs)
+            self._changed.add(str(Path(stamp[0]).parent))
         return runs
 
     def runs_of(self, survey, stamps: dict | None = None) -> Callable[[str, Path, tuple], list | None]:

@@ -161,6 +161,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `summary_runs_unit.py`: Stacks tab: run lists from the archive's stored channel summary, and the walk of the run groups where it cannot be trusted.
 - `availability_chart_unit.py`: Stacks tab: availability chart. *window*
 - `availability_pass_unit.py`: Stacks tab: the chart works its rows out once, after the last batch of reads. *window*
+- `runs_index_unit.py`: Stacks tab: the runs kept in `<workspace>/mth5/runs_index.json`, used in a new process only while the archive is unchanged. *window*
 - `stack_check_unit.py`: Stacks tab: the member check. *window*
 - `stacks_tab_unit.py`: Stacks tab and the recipe picker. *window*
 - `stacks_tab_shots.py`: not a test: figures of the member check (`--out DIR`). *window*
