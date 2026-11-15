@@ -19,8 +19,9 @@ summary (`mt_workbench.gui.site_map.PairSummary`) reads its hours through `span`
 
 Spans are read off the GUI thread (`read_span` opens the site's archive; a
 raw site needs only a file listing), in the same way the tree reads its windows:
-one `ReadThread` at a time under `State.archive_lock`, the current pair ahead
-of other sites. Each read starts one event-loop turn later, so a window
+one `ReadThread` at a time under `State.archive_lock`, as a background
+reader (`mt_workbench.gui.reader.ArchiveLock`), the current pair ahead of
+other sites. Each read starts one event-loop turn later, so a window
 clicked in the tree takes the lock first. An archive's span is kept in
 `State.spans` (`SpanCache`) under the file's path, modification time and
 size, across survey reloads and for every bar: the Process tab's and the
@@ -284,12 +285,12 @@ class WindowBar(QWidget):
         return site in self.spans or site in self.unreadable
 
     def _kick(self) -> None:
-        """Start the next span read if the archive lock is free and no read is running."""
+        """Start the next span read if no read is running and a background reader may take the archive lock."""
         lock = self.state.archive_lock
         if self._thread is not None or not self._queue or self.state.survey is None:
             return
-        if lock.busy and lock.holder is not self:
-            return  # the segment worker or the tree has a file open; `changed` calls this again
+        if not lock.can_take(self, background=True):
+            return  # a reader has a file open or a foreground reader waits; `changed` calls this again
         site = self._queue.pop(0)
         survey = self.state.survey
         archive = self.state.archive_path(site)
@@ -300,7 +301,7 @@ class WindowBar(QWidget):
         thread.finished.connect(self._read_done)
         thread.finished.connect(thread.deleteLater)
         self._thread = thread  # set before acquire, since its `changed` re-enters _kick
-        lock.acquire(self)
+        lock.acquire(self, background=True)
         thread.start()
 
     def _span_read(self, site, span) -> None:

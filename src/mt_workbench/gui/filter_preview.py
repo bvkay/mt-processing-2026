@@ -212,6 +212,7 @@ class FilterPreview(QObject):
         reads = [(s, self.state.archive_path(s)) for s in donors if self.state.has_archive(s)]
         lock = self.state.archive_lock
         if reads and lock.busy and lock.holder is not self:
+            lock.wait_for(self)  # a foreground reader: a background batch stops at its next archive
             return  # `changed` calls this again
         self._pending = None
         raw = self._raw[1] if self._raw is not None and self._raw[0] is segment else None

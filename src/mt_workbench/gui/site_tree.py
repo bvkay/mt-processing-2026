@@ -173,6 +173,7 @@ class SiteTree(QTreeWidget):
         if self._thread is not None or not self._queue or self.state.survey is None:
             return
         if lock.busy and lock.holder is not self:
+            lock.wait_for(self)  # a foreground reader: a background batch stops at its next archive
             return  # the segment worker is loading: `changed` calls this again
         site = self._queue.pop(0)
         path = self.state.archive_path(site)

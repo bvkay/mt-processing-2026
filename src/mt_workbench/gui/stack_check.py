@@ -251,6 +251,7 @@ class MemberCheck(QWidget):
         if todo:
             lock = self.state.archive_lock
             if lock.busy and lock.holder is not self:
+                lock.wait_for(self)  # a foreground reader: a background batch stops at its next archive
                 return  # `changed` calls this again
             site = todo[0]
             tag = (self._generation, site, req["keys"][site])

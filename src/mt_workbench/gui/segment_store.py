@@ -25,8 +25,13 @@ The worker opens archives in its load phase only, under
 `State.archive_lock`, so the Time Series tab's tree reads and the worker
 never have a file open at the same time. The worker emits `loaded` once the
 files are closed and the store releases the lock from the GUI thread while
-the computation continues. A request made while the lock is held starts when
-it is released. A station with no archive, as `State.has_archive` answers
+the computation continues. The store is a foreground reader
+(`mt_workbench.gui.reader.ArchiveLock`): a request made while a background
+reader (the Stacks tab's availability chart, a window bar) holds the lock
+asks it to give the lock up at its next archive, and from `loaded` until the
+result lands the store holds the background readers back (`hold_back`), so
+their reads do not compete with the QC for the processor. A request made
+while another foreground reader holds the lock starts when it is released. A station with no archive, as `State.has_archive` answers
 while a job builds it, is not read: the request fails at once with a line
 that says so.
 
@@ -208,6 +213,7 @@ class SegmentStore(QObject):
             return
         lock = self.state.archive_lock
         if lock.busy and lock.holder is not self:
+            lock.wait_for(self)  # a foreground reader: a background batch stops at its next archive
             return  # `changed` calls this again when it is released
         remote_path = None
         if params.remote and self.state.has_archive(params.remote):
@@ -236,21 +242,26 @@ class SegmentStore(QObject):
             self.segment_loaded.emit(segment)
 
     def _on_loaded(self, _params) -> None:
-        """Release the archive lock once the worker has closed the files."""
-        self.state.archive_lock.release(self)  # the files are closed; the maths needs no lock
+        """Release the archive lock once the worker has closed the files, holding back the background readers."""
+        lock = self.state.archive_lock
+        lock.hold_back(self)  # until the result lands, see `_finish`
+        lock.release(self)  # the files are closed; the maths needs no lock
 
     def _finish(self, params) -> bool:
-        """Finish a run and start any pending request.
+        """Finish a run, end the claim on the archive lock and start any pending request.
 
         Returns:
             bool: True if `params` is still the latest request.
         """
         self._thread = None
-        self.state.archive_lock.release(self)
+        lock = self.state.archive_lock
+        lock.release(self)
         if self._pending is not None:
             self._running, self._pending = self._pending, None
             self._kick()
+            lock.let_go(self)
             return False
+        lock.let_go(self)
         wanted = params == self._running
         self._running = None
         return wanted

@@ -39,7 +39,11 @@ every batch took 31 to 54 s of GUI time over a survey of 426 sites. While
 batches land, the status line counts the archives read. A pass stats each
 archive once and answers `runs_of` from those stats. The runs are read off
 the GUI thread: batches of up to 16 stale archives in one `ReadThread`
-holding `State.archive_lock` (`availability_model.read_runs`), kept in
+holding `State.archive_lock` as a background reader
+(`availability_model.read_runs`): when a foreground reader (a click on a
+window, a tree read) waits for the lock, the batch stops at its next
+archive and the archives it left are read first once the lock is free
+again (`mt_workbench.gui.reader.ArchiveLock`). The runs are kept in
 `State.runs_cache`, which the Process tab's recipe picker reads too, and
 kept for the next launch in the workspace's mth5/runs_index.json
 (`mt_workbench.gui.runs_index`): taken at a survey's first pass, written in
@@ -98,18 +102,34 @@ NO_REFERENCES = ("No deployment references: name the reference sites (for exampl
                  "Save view")
 
 
-def _read_batch(cache: model.RunsCache, survey, items) -> dict[str, str]:
-    """Read a batch of archives into the cache; return the error text per site whose read failed.
+def _read_batch(cache: model.RunsCache, survey, items, stop: threading.Event | None = None
+                ) -> tuple[dict[str, str], list[str]]:
+    """Read a batch of archives into the cache, stopping between two archives once `stop` is set.
 
-    Runs in the read thread.
+    Runs in the read thread. Each archive read is kept in the cache as it
+    lands, so a batch stopped for a foreground reader leaves nothing to
+    read twice.
+
+    Args:
+        cache (RunsCache): The cache the reads are kept in.
+        survey: The open `mt_workbench.survey.Survey`.
+        items (list): (site, archive path) per archive, in reading order.
+        stop (threading.Event | None): Set from the GUI thread when a
+            foreground reader waits for the archive lock.
+
+    Returns:
+        tuple: ({site: error text} for the reads that failed, [the sites
+        not read because the batch stopped], in order).
     """
     errors = {}
-    for site, path in items:
+    for i, (site, path) in enumerate(items):
+        if stop is not None and stop.is_set():
+            return errors, [s for s, _path in items[i:]]
         try:
             cache.read(survey, site, path)
         except Exception as exc:  # a locked, partly written or foreign file: the row says so
             errors[site] = f"{type(exc).__name__}: {exc}"
-    return errors
+    return errors, []
 
 
 def _mask_times(masks: list) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -215,6 +235,7 @@ class AvailabilityChart(QWidget):
         self._reads_landed = 0  # of those, the archives whose batch has landed
         self._thread: ReadThread | None = None
         self._save_thread: threading.Thread | None = None  # writing runs_index.json
+        self._stop = threading.Event()  # set when the batch in flight is to stop at its next archive
         self._serial = 0  # bumped on reload: a batch of an earlier survey is dropped
         self._chosen = False  # a window was set by the tab, a drag or the fields
         self._syncing = False
@@ -313,6 +334,7 @@ class AvailabilityChart(QWidget):
         layout.addWidget(self.status)
 
         self.state.archive_lock.changed.connect(self._kick)  # a batch may have been waiting
+        self.state.archive_lock.give_up.connect(self._give_up)  # a foreground reader waits
         self.state.masks_reader.ready.connect(self._masks_ready)
         self.state.archive_changed.connect(self._archive_changed)
         self.plot.getViewBox().sigRangeChangedManually.connect(self._view_moved)
@@ -440,6 +462,7 @@ class AvailabilityChart(QWidget):
         self._closing = True
         self._queue.clear()
         self._flush_timer.stop()
+        self._stop.set()  # the batch in flight ends at its next archive
         for thread in (self._thread, self._masks_thread):
             if thread is not None:
                 thread.wait()
@@ -478,30 +501,45 @@ class AvailabilityChart(QWidget):
             QTimer.singleShot(0, self._kick)  # a tree click this turn takes the lock first
 
     def _kick(self) -> None:
-        """Start the next batch if the archive lock is free and no batch is running."""
+        """Start the next batch if no batch is running and a background reader may take the archive lock."""
         lock = self.state.archive_lock
         if self._closing or self._thread is not None or not self._queue or self.state.survey is None:
             return
-        if lock.busy and lock.holder is not self:
-            return  # another reader has a file open; `changed` calls this again
+        if not lock.can_take(self, background=True):
+            return  # a reader has a file open or a foreground reader waits; `changed` calls this again
         batch, self._queue = self._queue[:BATCH], self._queue[BATCH:]
         survey = self.state.survey
         items = list(self._paths(batch).items())
-        thread = ReadThread(_read_batch, (self._serial, tuple(batch)), self.cache, survey, items, parent=self)
+        self._stop = threading.Event()
+        thread = ReadThread(_read_batch, (self._serial, tuple(batch)), self.cache, survey, items, self._stop,
+                            parent=self)
         thread.result.connect(self._batch_read)
         thread.failed.connect(self._batch_failed)
         thread.finished.connect(self._read_done)
         thread.finished.connect(thread.deleteLater)
         self._thread = thread  # set before acquire, since its `changed` re-enters _kick
         self._in_flight = list(batch)
-        lock.acquire(self)
+        lock.acquire(self, background=True)
         thread.start()
 
-    def _batch_read(self, tag, errors) -> None:
-        """Note which reads of a batch failed; `_read_done` then recomputes the rows."""
+    def _give_up(self) -> None:
+        """Ask the batch in flight to stop at its next archive: a foreground reader waits for the lock."""
+        if self._thread is not None and self.state.archive_lock.holder is self:
+            self._stop.set()
+
+    def _batch_read(self, tag, value) -> None:
+        """Note which reads of a batch failed and queue first the archives a stopped batch left.
+
+        `_read_done` then recomputes the rows once the queue is empty.
+        """
         serial, batch = tag
+        errors, left = value
         if serial != self._serial:
             return  # a batch of the survey open before
+        if left:
+            self._in_flight = [s for s in self._in_flight if s not in left]
+            self._queue[:0] = [s for s in left if s not in self._queue]
+            batch = tuple(s for s in batch if s not in left)
         paths = self._paths(batch)
         for site in batch:
             if site in errors:

@@ -176,6 +176,7 @@ class WindowChooser(QWidget):
         if self._thread is not None or site is None or self.state.survey is None or not self.isVisible():
             return
         if lock.busy and lock.holder is not self:
+            lock.wait_for(self)  # a foreground reader: a background batch stops at its next archive
             return  # `changed` calls this again
         self._wanted = None
         path = self.state.archive_path(site)
