@@ -22,7 +22,9 @@ raw site needs only a file listing), in the same way the tree reads its windows:
 one `ReadThread` at a time under `State.archive_lock`, as a background
 reader (`mt_workbench.gui.reader.ArchiveLock`), the current pair ahead of
 other sites. Each read starts one event-loop turn later, so a window
-clicked in the tree takes the lock first. An archive's span is kept in
+clicked in the tree takes the lock first. The Process tab's tensor
+command, a foreground reader, reads the pair's unknown spans on the GUI
+thread while it holds the lock (`read_pair_now`). An archive's span is kept in
 `State.spans` (`SpanCache`) under the file's path, modification time and
 size, across survey reloads and for every bar: the Process tab's and the
 Cross-powers tab's bars read each unchanged archive once between them, and a
@@ -283,6 +285,34 @@ class WindowBar(QWidget):
     def known(self, site) -> bool:
         """True once `site`'s span has been read or has failed."""
         return site in self.spans or site in self.unreadable
+
+    @property
+    def chosen(self) -> bool:
+        """True once a window was set by hand or from the Time Series tab; False while the bar fills it in."""
+        return self._chosen
+
+    def read_pair_now(self) -> None:
+        """Read the spans of the pair shown that are not known yet, on the GUI thread, and redraw.
+
+        For a reader that holds `State.archive_lock` and needs the window
+        the bar fills in for this pair (the Process tab's tensor command
+        line). Each site is read as a background read reads it and taken off
+        the queue of background reads; a failed read marks the site
+        unreadable, as there.
+        """
+        survey = self.state.survey
+        if survey is None:
+            return
+        for site in [s for s in dict.fromkeys((self.station, self.remote)) if s and not self.known(s)]:
+            if site in self._queue:
+                self._queue.remove(site)
+            try:
+                span = self.state.spans.read(survey, site, self.state.archive_path(site),
+                                             self.state.raw_sites().get(site))
+            except Exception as exc:  # the archive may be missing, busy or short, as in a ReadThread
+                self._span_failed(site, f"{type(exc).__name__}: {exc}")
+            else:
+                self._span_read(site, span)
 
     def _kick(self) -> None:
         """Start the next span read if no read is running and a background reader may take the archive lock."""

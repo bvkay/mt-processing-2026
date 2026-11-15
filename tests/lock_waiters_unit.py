@@ -25,6 +25,11 @@ is ticked and Save survey.yaml is pressed: while a batch is in flight,
 while a stand-in foreground reader holds the lock, and with no read at
 all. One case runs in a `MainWindow`, closed while the rebuild waits.
 
+For the window the bar fills in by itself, `SpanCache.read` is replaced by
+a stand-in that takes 0.3 s per site and gives site Pk the span from hour
+k to hour k + 5, so the window bars read real spans; the window fields are
+left as the bar fills them in.
+
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/lock_waiters_unit.py
 
@@ -73,7 +78,24 @@ Usage:
     was closed while it waited; or no claim was held while it waited;
 13. the lock is left with a holder, a claim or a waiter after a Save;
 14. with no read in flight the Save starts other than one job, the
-    rebuild of P30 with its command line, at once.
+    rebuild of P30 with its command line, at once;
+15. with the window fields left as the bar fills them in and the span
+    read of the pair in flight, one press of Add to queue queues other
+    than one job with the window the bar fills in for P30 and P31 (hour 31
+    to hour 35), or a box opens, or the status line says it was dropped;
+16. the same with the spans of the pair queued behind a batch of the
+    chart, or a chart archive is then read twice or not at all;
+17. the same with the fields holding a window the bar filled in from the
+    spans of another pair (P20 and P21) and the spans of P30 and P31 not
+    read;
+18. the same as 16 with "Add every site on this base": other than the
+    star's lines over the pair's window;
+19. a window chosen by hand and changed while the press waits does not
+    drop the press, or the status line does not say so;
+20. a press waiting when another survey is opened queues a job, or the
+    status line after the reload does not say that a survey was opened;
+21. a press waiting in a `MainWindow` when the window closes queues a
+    job, or a chart read starts after the close.
 """
 
 from __future__ import annotations
@@ -101,7 +123,7 @@ sys.path.insert(0, str(REPO / "tests"))
 from _scratch import scratch_dir  # noqa: E402
 import mt_workbench  # noqa: E402
 from mt_workbench import stacks  # noqa: E402
-from mt_workbench.gui import availability  # noqa: E402
+from mt_workbench.gui import availability, window_bar  # noqa: E402
 from mt_workbench.gui import availability_model as model  # noqa: E402
 from mt_workbench.gui.app import State  # noqa: E402
 from mt_workbench.gui.jobs import JobRunner  # noqa: E402
@@ -218,10 +240,11 @@ def lock_state(lock) -> str:
 class Opening:
     """A State, an availability chart and a Process tab on a fresh copy of the survey."""
 
-    def __init__(self, app, label: str):
+    def __init__(self, app, label: str, choose: bool = True, window: bool = True, chart: bool = True):
         READS.clear()
         ASKED.clear()
         RUN_LISTS.clear()
+        SPAN_READS.clear()
         self.app = app
         self.state = State(REPO)
         self.chart = availability.AvailabilityChart(self.state)
@@ -237,15 +260,27 @@ class Opening:
         self.survey_yaml = write_survey(SCRATCH / label)
         self.state.open_survey(self.survey_yaml, fetch_basemap=False)
         self.tab.reload()
+        if choose:
+            self.choose(STATION, REMOTE, BASE, window)
+            pump(app, 0.05)
+        if chart:
+            self.chart.reload()
+
+    def choose(self, station: str, remote: str, base: str, window: bool, wait: float = 0.05) -> None:
+        """Choose telluric, the station, the remote and the base; with `window`, the window START to END.
+
+        `wait` is the time given to the events after the station is chosen;
+        0 leaves the span reads the choice starts unstarted.
+        """
         tab = self.tab
         tab.type_combo.setCurrentIndex([None, "telluric", "magnetic"].index("telluric"))
-        tab.select_station(STATION)
-        pump(app, 0.05)
-        tab.remote_combo.setCurrentIndex(tab.remote_combo.findData(REMOTE))
-        tab.base_combo.setCurrentIndex(tab.base_combo.findData(BASE))
-        tab.window_bar.set_window(START, END)
-        pump(app, 0.05)
-        self.chart.reload()
+        tab.select_station(station)
+        if wait:
+            pump(self.app, wait)
+        tab.remote_combo.setCurrentIndex(tab.remote_combo.findData(remote))
+        tab.base_combo.setCurrentIndex(tab.base_combo.findData(base))
+        if window:
+            tab.window_bar.set_window(START, END)
 
     def in_flight(self) -> bool:
         """True once the chart's first batch has read two archives and is still reading."""
@@ -590,6 +625,161 @@ def part_b(app) -> None:
         run.close()
 
 
+SPAN_S = 0.3
+SPAN_READS: list[tuple[str, float, float, int]] = []  # (site, start, end, thread id) per span read of the window bar
+_real_span_read = window_bar.SpanCache.read
+OV_START = (T0 + pd.Timedelta(hours=31)).strftime(window_bar.UTC_FMT)  # P30 and P31 overlap: hours 31 to 35
+OV_END = (T0 + pd.Timedelta(hours=35)).strftime(window_bar.UTC_FMT)
+
+
+def _slow_span_read(self, survey, site: str, archive, site_dir):
+    """Stand-in for `SpanCache.read`: 0.3 s per site, site Pk from hour k to hour k + 5, recorded."""
+    start = time.perf_counter()
+    time.sleep(SPAN_S)
+    with _lock:
+        SPAN_READS.append((site, start, time.perf_counter(), threading.get_ident()))
+    k = int(site[1:])
+    return T0 + pd.Timedelta(hours=k), T0 + pd.Timedelta(hours=k + 5)
+
+
+def pair_lines(opening: Opening, locals_: list[str], start: str = OV_START, end: str = OV_END) -> list[list[str]]:
+    """Return the lines `stacks.pair_argv` gives for these stations over the window the bar fills in for the pair."""
+    state = opening.state
+    out = []
+    for site in locals_:
+        argv, _why = stacks.pair_argv(state.python_exe, state.script("process_intersite.py"), str(state.survey_yaml),
+                                      site, BASE, "telluric", REMOTE, start, end, None, False, survey=state.survey,
+                                      runs_of=lambda s, p, c: _runs(s))
+        if argv is not None:
+            out.append([str(a) for a in argv])
+    return out
+
+
+def untouched_press(run: Opening, button, label: str, star: bool = False) -> tuple[bool, str]:
+    """Press `button` once, wait for the queue and the reads to settle; return (ok, what was seen)."""
+    app = run.app
+    boxes = len(BOXES)
+    fields_at_press = run.tab.window_bar.window_text()
+    chosen = run.tab.window_bar._chosen
+    t_press = time.perf_counter()
+    button.click()
+    run.run_until(lambda: run.queued, 10)
+    when = run.queued[0][0] - t_press if run.queued else float("inf")
+    run.run_until(lambda: run.chart._thread is None and run.tab.window_bar._thread is None, 60)
+    pump(app, 0.5)
+    status = run.tab.status_label.text()
+    got = [a for _t, a in run.queued]
+    want = pair_lines(run, [s for s in SITES if s not in (BASE, REMOTE)] if star else [STATION])
+    new_boxes = BOXES[boxes:]
+    del BOXES[boxes:]
+    ok = got == want and not new_boxes and "dropped" not in status and not chosen
+    return ok, (f"{label}: chosen {chosen}, fields at the press {fields_at_press}; queued {len(got)} line(s) "
+                f"{when:.2f} s after one press (want {len(want)}, the window {OV_START} to {OV_END}): "
+                f"{got == want}; boxes {[b[1][:60] for b in new_boxes] or 'none'}; status {status!r}")
+
+
+def part_c(app) -> None:
+    """Clauses 15 to 21: the press with the window left as the bar fills it in, another survey, the window closed."""
+    # (15) the span read of the pair in flight at the press
+    run = Opening(app, "c_span_in_flight", window=False, chart=False)
+    try:
+        flight = run.run_until(lambda: run.tab.window_bar._thread is not None, 5)
+        ok, seen = untouched_press(run, run.tab.add_button, "span read in flight")
+        check(15, flight and ok, seen)
+    finally:
+        run.close()
+    # (16) the spans of the pair queued behind a batch of the chart; (18) the same with the star button
+    for clause, star in ((16, False), (18, True)):
+        run = Opening(app, f"c_queued_{clause}", choose=False)
+        try:
+            run.run_until(run.in_flight, 30)
+            run.choose(STATION, REMOTE, BASE, window=False)
+            behind = run.chart._thread is not None and not run.tab.window_bar.known(STATION)
+            ok, seen = untouched_press(run, run.tab.star_button if star else run.tab.add_button,
+                                       "spans queued behind a batch" + (", the star" if star else ""), star)
+            twice, asked, unread = run.counts()
+            check(clause, behind and ok and not twice and not unread,
+                  f"{seen}; chart archives read twice {twice or 'none'}, unread {unread or 'none'}")
+        finally:
+            run.close()
+    # (17) the fields hold the window the bar filled in for another pair
+    run = Opening(app, "c_other_pair", choose=False, chart=False)
+    try:
+        run.choose("P20", "P21", "P19", window=False)
+        run.run_until(lambda: run.tab.window_bar.known("P20") and run.tab.window_bar.known("P21"), 5)
+        pump(app, 0.2)
+        other = run.tab.window_bar.window_text()
+        run.choose(STATION, REMOTE, BASE, window=False, wait=0)  # no event in between: the bar has not read
+        held = run.tab.window_bar.window_text()
+        still = bool(held[0]) and held != (OV_START, OV_END) and not run.tab.window_bar.known(STATION)
+        ok, seen = untouched_press(run, run.tab.add_button, "fields of another pair")
+        check(17, still and ok, f"the other pair's window {other}; the fields at the choice {held}, filled in "
+                                f"from the spans of other sites: {still}; {seen}")
+    finally:
+        run.close()
+    # (19) a window chosen and changed while the press waits is still dropped
+    run = Opening(app, "c_chosen_changed")
+    try:
+        run.run_until(run.in_flight, 30)
+        run.tab.add_button.click()
+        waited = "waits for an archive read" in run.tab.status_label.text()
+        run.tab.window_bar.set_window(OV_START, OV_END)
+        run.run_until(run.done, 60)
+        pump(app, 0.3)
+        status = run.tab.status_label.text()
+        check(19, waited and not run.queued and "a choice changed" in status,
+              f"waited {waited}; jobs after the chosen window changed {len(run.queued)} (want 0); status {status!r}")
+    finally:
+        run.close()
+    # (20) another survey opened while a press waits
+    run = Opening(app, "c_survey")
+    try:
+        run.run_until(run.in_flight, 30)
+        run.tab.add_button.click()
+        waited = "waits for an archive read" in run.tab.status_label.text()
+        run.state.open_survey(write_survey(SCRATCH / "c_survey_other"), fetch_basemap=False)
+        run.tab.reload()  # as the window does on `survey_changed`
+        status = run.tab.status_label.text()
+        pump(app, 2.0)
+        check(20, waited and not run.queued and "a survey was opened" in status,
+              f"waited {waited}; jobs after another survey was opened {len(run.queued)} (want 0); status after "
+              f"the reload {status!r}")
+    finally:
+        run.close()
+    # (21) a press waiting when the window closes
+    from mt_workbench.gui.app import MainWindow
+
+    READS.clear()
+    window = MainWindow(survey_yaml=write_survey(SCRATCH / "c_close"))
+    queued: list[float] = []
+    real_add = window.state.runner.add
+    window.state.runner.add = lambda label, argv, **d: (queued.append(time.perf_counter()), real_add(label, argv, **d))[1]
+    try:
+        tab, chart = window.process_tab, window.stacks_tab.chart
+        tab.type_combo.setCurrentIndex(1)
+        tab.select_station(STATION)
+        pump(app, 0.05)
+        tab.remote_combo.setCurrentIndex(tab.remote_combo.findData(REMOTE))
+        tab.base_combo.setCurrentIndex(tab.base_combo.findData(BASE))
+        tab.window_bar.set_window(START, END)
+        end = time.time() + 30
+        while time.time() < end and not (len(READS) >= 2 and chart._thread is not None):
+            app.processEvents()
+            time.sleep(0.005)
+        tab.add_button.click()
+        waited = "waits for an archive read" in tab.status_label.text()
+        window.close()
+        t_close = time.perf_counter()
+        pump(app, 1.5)
+        after = [r[0] for r in READS if r[1] >= t_close]
+        check(21, waited and not queued and not after,
+              f"waited {waited}; jobs queued after the close {len(queued)} (want 0); chart reads started after "
+              f"the close {after or 'none'}")
+    finally:
+        window.deleteLater()
+        app.processEvents()
+
+
 def main() -> int:
     """Run the parts; return 0 on success."""
     print(f"mt_workbench imported from {mt_workbench.__file__}")
@@ -608,6 +798,11 @@ def main() -> int:
     try:
         part_a(app)
         part_b(app)
+        window_bar.SpanCache.read = _slow_span_read
+        try:
+            part_c(app)
+        finally:
+            window_bar.SpanCache.read = _real_span_read
     finally:
         JobRunner.run_now = real_run_now
         State.raw_sites = real_raw_sites

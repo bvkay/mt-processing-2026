@@ -66,10 +66,13 @@ archives' run lists are read when the button is pressed, under
 `State.archive_lock`. A press while another reader holds the lock waits
 for it as a foreground reader (`ArchiveLock.wait_for`): the status line
 says so, and when the lock is free the command lines are read and the
-press is finished by itself. A second press of the same button meanwhile
-adds nothing; a change of the survey, the type, the station, the base,
-the remote, the window, the tag or the filters switch drops the press,
-and the status line says so. A tensor run takes the tag and the filters switch;
+press is finished by itself. While no window is chosen the bar fills the
+window in from the spans of the pair, and the press reads the spans it
+does not know yet under the lock, so its command uses the pair's window.
+A second press of the same button meanwhile adds nothing; opening a
+survey, or a change of the type, the station, the base, the remote, a
+window chosen by hand, the tag or the filters switch drops the press, and
+the status line says so. A tensor run takes the tag and the filters switch;
 the other run options are disabled meanwhile (`RunOptions.set_tensor`).
 
 A band option is passed only when it differs from the survey's
@@ -158,8 +161,11 @@ STAR_TIP = ("One run for every other site that has an archive at the station's s
             "the remote and the sites the checks refuse are left out; the status line names them. The base "
             "must be a site: a base stack takes one station at a time.")
 BUSY = "another reader holds the archive lock"  # what `tensor_argvs` answers then; the press waits
+NOT_A_WINDOW = ("The window needs a start and an end in UTC, the end after the start: fill both fields, "
+                "or clear both to take the time the three sites share.")
 WAITS = "The tensor command waits for an archive read."
 DROPPED = "The waiting tensor command was dropped: a choice changed."
+SURVEY_DROPPED = "The waiting tensor command was dropped: a survey was opened."
 
 
 def _archive_runs(site: str, path, channels) -> list | None:
@@ -196,7 +202,9 @@ class ProcessTab(QWidget):
         self._stack_jobs: dict[int, str] = {}
         self._waits: list[str] = []  # the tensor presses waiting for the archive lock: "one", "star"
         self._wait_choices = None  # the choices shown at the first of them (`_choices`)
-        self._wait_note = ""  # WAITS while they wait, DROPPED after a change dropped them
+        self._wait_note = ""  # WAITS while they wait, DROPPED or SURVEY_DROPPED after they were dropped
+        self._survey_dropped = False  # the note SURVEY_DROPPED is kept through the reload that follows
+        self._reloading = False
 
         self.type_combo = QComboBox(self)
         for text, kind in TYPES:
@@ -244,7 +252,7 @@ class ProcessTab(QWidget):
         self.state.site_changed.connect(self.select_station)
         self.state.masks_reader.ready.connect(self._describe_masks)
         self.state.archive_lock.changed.connect(self._lock_changed)  # a tensor press may wait for the lock
-        self.state.survey_changed.connect(self._choices_edited)
+        self.state.survey_changed.connect(self._survey_opened)
         self.window_bar.window_changed.connect(lambda _start, _end: self._choices_edited())
         self.options.tag_edit.textChanged.connect(lambda _text: self._choices_edited())
         self.options.filters_check.toggled.connect(lambda _on: self._choices_edited())
@@ -311,7 +319,22 @@ class ProcessTab(QWidget):
     # --------------------------------------------------------- the lists
 
     def reload(self) -> None:
-        """Repopulate from the survey: sites, map, spans and band defaults."""
+        """Repopulate from the survey: sites, map, spans and band defaults.
+
+        A tensor press dropped because the survey was opened keeps its note
+        in the status line through the reload.
+        """
+        if not self._survey_dropped:
+            self._wait_note = ""
+        self._survey_dropped = False
+        self._reloading = True
+        try:
+            self._reload()
+        finally:
+            self._reloading = False
+
+    def _reload(self) -> None:
+        """Repopulate the lists, the map, the window bar and the run options (`reload`)."""
         self.options.reload()
         self.station_combo.blockSignals(True)
         self.station_combo.clear()
@@ -426,7 +449,7 @@ class ProcessTab(QWidget):
         """Update the map, spans, summary, buttons, filter line and masks switch for the current pair."""
         station, remote = self.station_combo.currentData(), self.remote_combo.currentData()
         self._star_note = ""
-        if not self._waits:
+        if not self._waits and not self._reloading:
             self._wait_note = ""
         self._check_waits()
         self.stack_builder.set_pair(station, remote)
@@ -617,6 +640,11 @@ class ProcessTab(QWidget):
             ""), or ({}, why no station could be judged): no survey, base
             or remote, or window fields that are not a window; or ({},
             `BUSY`) while another reader holds the lock.
+
+        While no window is chosen (`WindowBar.chosen` False) the bar fills
+        the fields in from the spans of the pair shown: the spans not known
+        yet are read under the lock first (`WindowBar.read_pair_now`), so
+        the fields are the pair's when the command lines are built.
         """
         kind, remote = self.type_combo.currentData(), self.remote_combo.currentData()
         base, stacked = self._base()
@@ -626,16 +654,20 @@ class ProcessTab(QWidget):
         no_filters = not self.options.filters_check.isChecked()
         if stacked:
             return {s: self.stack_builder.base_argv(base, s, tag, no_filters) for s in stations}, ""
-        start, end = (text or None for text in self.window_bar.window_text())
-        if (start or end) and self.window_bar.window() is None:
-            return {}, ("The window needs a start and an end in UTC, the end after the start: fill both fields, "
-                        "or clear both to take the time the three sites share.")
+        chosen = self.window_bar.chosen
+        if chosen and self._not_a_window():
+            return {}, NOT_A_WINDOW
         lock = self.state.archive_lock
         took = lock.holder is not self
         if not lock.acquire(self):
             return {}, BUSY
         runs_of = functools.lru_cache(maxsize=None)(_archive_runs)  # each run list read once for this press
         try:
+            if not chosen:
+                self.window_bar.read_pair_now()  # the fields the bar fills in are this pair's from here on
+                if self._not_a_window():
+                    return {}, NOT_A_WINDOW
+            start, end = (text or None for text in self.window_bar.window_text())
             return {s: stacks.pair_argv(self.state.python_exe, self.state.script("process_intersite.py"),
                                         str(self.state.survey_yaml), s, base, kind, remote, start, end, tag,
                                         no_filters, survey=self.state.survey, runs_of=runs_of)
@@ -643,6 +675,11 @@ class ProcessTab(QWidget):
         finally:
             if took:
                 lock.release(self)
+
+    def _not_a_window(self) -> bool:
+        """Return True when the window fields hold text that is not a window."""
+        start, end = self.window_bar.window_text()
+        return bool(start or end) and self.window_bar.window() is None
 
     def _queue_tensor(self, argv) -> int:
         """Add a tensor job: a base recipe's as Queue intersite adds it, a plain pair's with its base under Options."""
@@ -746,9 +783,10 @@ class ProcessTab(QWidget):
 
     def _choices(self) -> tuple:
         """Return what a tensor press depends on: the survey, the type, the sites, the window, the tag and the switch."""
+        window = self.window_bar.window_text() if self.window_bar.chosen else None  # filled in by the bar: no choice
         return (self.state.survey, self.state.survey_yaml, self.type_combo.currentData(),
                 self.station_combo.currentData(), self.remote_combo.currentData(), self.base_combo.currentData(),
-                self.window_bar.window_text(), self.options.tag_edit.text(), self.options.filters_check.isChecked())
+                window, self.options.tag_edit.text(), self.options.filters_check.isChecked())
 
     def _same_choices(self) -> bool:
         """Return whether the choices shown are those the waiting presses were made with."""
@@ -781,8 +819,16 @@ class ProcessTab(QWidget):
         self._wait_note = DROPPED
         return True
 
+    def _survey_opened(self) -> None:
+        """Drop the waiting presses when a survey is opened, the same one again too, and say so in the status line."""
+        if not self._waits:
+            return
+        self._waits, self._wait_choices = [], None
+        self._wait_note, self._survey_dropped = SURVEY_DROPPED, True
+        self._refresh_status()
+
     def _choices_edited(self) -> None:
-        """Drop the waiting presses after a change of the survey, the window, the tag or the filters switch."""
+        """Drop the waiting presses after a change of the window chosen, the tag or the filters switch."""
         if self._check_waits():
             self._refresh_status()
 
