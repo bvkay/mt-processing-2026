@@ -159,6 +159,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `stack_recipe_cli_unit.py`: `process_intersite.py --stack`, `build_stack.py --recipe` (`--quick`: without five other tests). *external*
 - `availability_model_unit.py`: Stacks tab: availability rows.
 - `availability_chart_unit.py`: Stacks tab: availability chart. *window*
+- `availability_pass_unit.py`: Stacks tab: the chart works its rows out once, after the last batch of reads. *window*
 - `stack_check_unit.py`: Stacks tab: the member check. *window*
 - `stacks_tab_unit.py`: Stacks tab and the recipe picker. *window*
 - `stacks_tab_shots.py`: not a test: figures of the member check (`--out DIR`). *window*

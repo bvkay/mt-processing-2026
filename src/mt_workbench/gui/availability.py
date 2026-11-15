@@ -30,18 +30,20 @@ Membership is `mt_workbench.stacks.resolve_members`, called on the GUI thread
 with `RunsCache.runs_of`, so it stats the archives and opens none; the
 candidates the curve counts are the members of the same call with
 ``min_overlap_hours=0.0``. The rows are worked out lazily: a change (the
-recipe, the window, the references, a read landing) marks them stale, and
+recipe, the window, the references, the masks) marks them stale, and
 they are rebuilt once, when `rows()` or `window()` is next read or on the
 next turn of the event loop, so a survey reload that sets the references,
-the night, the window and the recipe costs one pass. A pass stats each
+the night, the window and the recipe costs one pass. Reads landing mark
+the rows stale once, when the last queued batch has landed: a pass after
+every batch took 31 to 54 s of GUI time over a survey of 426 sites. While
+batches land, the status line counts the archives read. A pass stats each
 archive once and answers `runs_of` from those stats. The runs are read off
 the GUI thread: batches of up to 16 stale archives in one `ReadThread`
-holding `State.archive_lock`, four h5py attribute reads per archive
-(`availability_model.read_runs`), kept in `State.runs_cache`, which the
-Process tab's recipe picker reads too. Rows not read yet read
-`intersite.NOT_READ` until their batch lands; an archive that does not open
-reads "archive unreadable: ..." and is read again on the next `refresh` once
-its file changed. Raw folders are never read. Each site's masks, and their
+holding `State.archive_lock` (`availability_model.read_runs`), kept in
+`State.runs_cache`, which the Process tab's recipe picker reads too. Rows
+not read yet read `intersite.NOT_READ` until the last batch lands; an
+archive that does not open reads "archive unreadable: ..." and is read again
+on the next `refresh` once its file changed. Raw folders are never read. Each site's masks, and their
 times as seconds for drawing, are loaded in a `ReadThread` once per change
 of masks.yaml (after `State.masks_reader` has parsed it), not on every show
 or redraw: the Atlas survey's 30,802 masks took 0.46 s per load and 87 ms
@@ -202,6 +204,8 @@ class AvailabilityChart(QWidget):
         self._no_archive: set[str] = set()  # sites whose raw archive is not there
         self._queue: list[str] = []
         self._in_flight: list[str] = []
+        self._reads_asked = 0  # archives queued since the queue was last empty
+        self._reads_landed = 0  # of those, the archives whose batch has landed
         self._thread: ReadThread | None = None
         self._serial = 0  # bumped on reload: a batch of an earlier survey is dropped
         self._chosen = False  # a window was set by the tab, a drag or the fields
@@ -318,6 +322,7 @@ class AvailabilityChart(QWidget):
         """
         self._serial += 1
         self._queue.clear()
+        self._reads_asked, self._reads_landed = len(self._in_flight), 0  # a batch in flight still lands
         self._unread.clear()
         self._masks, self._mask_times, self._masks_key = {}, {}, None
         self._rows = []  # the last survey's rows are not shown while this one's wait for a pass
@@ -457,6 +462,9 @@ class AvailabilityChart(QWidget):
             return
         new = [s for s in sites if s not in self._queue and s not in self._in_flight]
         if new:
+            if not self._queue and not self._in_flight:
+                self._reads_asked = self._reads_landed = 0
+            self._reads_asked += len(new)
             self._queue += new
             QTimer.singleShot(0, self._kick)  # a tree click this turn takes the lock first
 
@@ -502,10 +510,19 @@ class AvailabilityChart(QWidget):
             self._unread[site] = (model.RunsCache.stamp(paths[site]), message)
 
     def _read_done(self) -> None:
-        """Release the lock after a batch, mark the rows stale and start the next batch."""
+        """Release the lock after a batch and start the next one; after the last, mark the rows stale.
+
+        While batches are queued the rows wait and the status line says how
+        many archives are read. The one pass after the last batch gives the
+        rows that a pass after every batch ends with.
+        """
         self._thread = None
+        self._reads_landed += len(self._in_flight)
         self._in_flight = []
-        self._recompute()
+        if self._queue:
+            self._update_status()
+        else:
+            self._recompute()
         self.state.archive_lock.release(self)  # its `changed` runs _kick for the next batch
 
     # ------------------------------------------------------------- masks
@@ -865,9 +882,8 @@ class AvailabilityChart(QWidget):
         parts = []
         if self._waiting_masks:
             parts.append("waiting for masks.yaml to be parsed")
-        pending = self.reads_pending()
-        if pending:
-            parts.append(f"reading {pending} archives")
+        if self.reads_pending():
+            parts.append(f"reading archives: {self._reads_landed} of {self._reads_asked} read")
         if self._unread:
             parts.append(f"{len(self._unread)} unreadable ({', '.join(sorted(self._unread)[:5])}"
                          f"{', ...' if len(self._unread) > 5 else ''})")
