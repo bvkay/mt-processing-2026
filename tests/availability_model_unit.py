@@ -278,8 +278,9 @@ def check_cache(survey, paths) -> None:
     first = len(OPENS)
     OPENS.clear()
     again = cache.read(survey, "S1", path)
-    check(first == 4 and not OPENS and again is kept,
-          f"7. read opens the archive {first} times (want 4), a second read {len(OPENS)} (want 0)")
+    check(first == 2 and not OPENS and again is kept,
+          f"7. read opens the archive {first} times (want 2: the channel summary, then the dc record), a second "
+          f"read {len(OPENS)} (want 0)")
     OPENS.clear()
     answers = (cache.get(survey, "S1", path), lookup("S1", path, ()), lookup("S1", path, ("hx", "hy")),
                lookup("S1", path, ["ex", "ey"]))
@@ -291,7 +292,7 @@ def check_cache(survey, paths) -> None:
     stale = (cache.get(survey, "S1", path), lookup("S1", path, ("hx", "hy")))
     check(stale == (None, None) and not OPENS, f"7. after an mtime change: {stale}, opens {OPENS}")
     cache.read(survey, "S1", path)
-    check(len(OPENS) == 4 and cache.get(survey, "S1", path) is not None,
+    check(len(OPENS) == 2 and cache.get(survey, "S1", path) is not None,
           f"7. the changed archive is read again ({len(OPENS)} opens)")
     OPENS.clear()
     gone = cache.get(survey, "S1", path.with_name("NONE.h5"))
