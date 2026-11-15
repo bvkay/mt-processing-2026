@@ -18,17 +18,18 @@ burst window is mostly gap. An item that draws no data (`GapEdges`, a
 the whole window when it starts or ends in a gap.
 
 At a coarse view pyqtgraph's peak decimation draws nothing for the block
-that holds a break point, so the samples beside a gap in that block, and a
-run of data shorter than about two blocks between two gaps, are not drawn
-by the curve. The span item (`GapEdges`) draws them: one vertical line in
-the curve's pen at each edge of a span of data next to a break, over the
-samples of that span that one block can hide. The lines repeat the block
-rule of pyqtgraph 0.14 (the block size from the mean spacing of the x it is
-handed and the view's width in pixels); if a later version changes that
-rule, the lines can come where no sample is dropped (ink over ink already
-drawn) or miss where a block is dropped, which is the curve without them.
-The lines do not set the y range: a run whose values lie beyond the rest
-of the view is cut by the panel, and shows in full on zooming in, where the
+that holds a break point, nor for the samples after the last whole block,
+so the samples beside a gap in that block, a run of data shorter than
+about two blocks between two gaps, and the end of a window whose last span
+starts after a gap are not drawn by the curve. The span item (`GapEdges`)
+draws them: one vertical line in the curve's pen in each pixel column that
+holds some, over their values. It reads the blocks from what the curve
+hands to the paint, and `stack_plots` makes each curve reduce its samples
+again when its view is resized (`redraw_on_resize`), which pyqtgraph does
+by itself only on a change of the range. A single sample alone between
+two gaps is a dot at a coarse view and is not drawn at a fine view. The
+lines do not set the y range: a run whose values lie beyond the rest of
+the view is cut by the panel, and shows in full on zooming in, where the
 curve draws it and the y range follows it. pyqtgraph takes the block size
 from the mean spacing of the x it is handed, so a burst window is reduced
 less than a window of every sample at the views between the full view and
@@ -51,6 +52,7 @@ from PySide6.QtWidgets import QWidget
 from mt_workbench.gui import theme
 
 AXIS_WIDTH = 72  # px, every left axis in a stack: see `stack_plots`
+CHUNK = 64  # samples a chunk whose extremes `GapEdges` keeps for a curve with gaps
 
 
 def covered_series(segment, arrays=None, offsets=None, dtype=None):
@@ -67,7 +69,8 @@ def covered_series(segment, arrays=None, offsets=None, dtype=None):
     A plot with peak decimation does not draw the block that holds a break
     point at a coarse view; `stack_plots` adds an item (`GapEdges`) that
     draws the samples such a block hides beside each gap, so a run of data
-    shorter than about two blocks between two gaps is drawn too. Those
+    shorter than about two blocks between two gaps is drawn too, and the end
+    of a window whose last span starts after a gap. Those
     samples do not set the y range at that view, as before: a run far beyond
     the rest is cut by the panel until the view is narrowed. The block size
     comes from the mean spacing of the handed x, so a burst window is
@@ -176,41 +179,48 @@ class WindowSpan(pg.GraphicsObject):
 
 
 class GapEdges(WindowSpan):
-    """The window's extent, and at a coarse view a vertical line at each edge of a gap.
+    """The window's extent, and at a coarse view the samples a peak block hides beside a gap.
 
     pyqtgraph's peak decimation cuts the samples in view into blocks and draws
     the largest and the smallest value of each; a block that holds a NaN
-    break point gives NaN and draws nothing. At a coarse view the samples of
-    a span of data that share a block with its break point are then not
-    drawn, nor a run of data shorter than about two blocks between two gaps.
-    This item draws, at the first and the last sample of each span of data
-    that a break point bounds, one vertical line in the pen of the curve,
-    from the smallest to the largest value of the samples of that span that
-    one block can hide beside the break: up to a block of samples from the
-    edge, never past the span's other end. A run shorter than a block is
-    drawn whole by its two lines.
+    break point gives NaN and draws nothing, and the samples after the last
+    whole block are not drawn either. At a coarse view the samples of a span
+    of data that share a block with its break point are then not drawn, nor
+    a run of data shorter than about two blocks between two gaps, nor the end
+    of a window whose last span starts after a gap. This item draws those
+    samples: in each pixel column that holds some, one vertical line in the
+    pen of the curve from their smallest to their largest value. The samples
+    after the last whole block count only when their span starts after a
+    break, so a window without a gap gets no line.
 
-    The block size is worked out as pyqtgraph 0.14 does it: the width of the
-    view divided by the mean spacing of the curve's x and by the view's width
-    in pixels times `autoDownsampleFactor`, rounded down. pyqtgraph keeps its
-    last block size while a new one is within one per cent of it, so a line
-    takes that much more. Lines are drawn only while the curve is
-    peak-decimated with two or more samples a block; at finer views and on a
-    window without a gap the item draws nothing, so the picture is the
-    curve's own. If pyqtgraph changes its rule, lines can come where no
-    sample is dropped (ink over samples the curve draws) or miss where a block is
-    dropped (the curve without lines). The lines are worked out again on
-    every change of the x range, from the samples beside the gaps only.
+    The blocks are read from what the curve hands to the paint (its
+    `PlotCurveItem` data: two points a block, at the block's middle sample),
+    not worked out again, so the lines follow the blocks the curve used
+    whatever view or width they came from. The lines are worked out again
+    whenever those points change. `stack_plots` makes each curve reduce its
+    samples again when its view is resized, which pyqtgraph does by itself
+    only on a change of the range. For a curve with gaps the item keeps the
+    smallest and largest value of every chunk of `CHUNK` samples, worked out
+    once per data, so the extremes of a long stretch are read from its whole
+    chunks; the work of a change of the view grows with the width of the
+    panel and the runs of blocks that hold a break, and the lines held are
+    at most one per pixel column, whatever the count of gaps.
 
-    The lines set no bounds: the y range follows the curve alone, as with
-    `WindowSpan`, and a line that leaves the visible range is cut by the
-    panel. The item is not a data item: the plot does not list it, and the
-    CSV export and the legend do not see it. It draws nothing while a
-    transform of the plot menu is on (Log X, Log Y, the FFT, dy/dx, Y vs Y',
-    the mean taken out) or the curve is not peak-decimated, and draws the
-    lines of a curve only while that curve is on show. A failure while the
-    lines are worked out or painted draws nothing and writes one line to the
-    log, the first time only; the curve is drawn as before.
+    Lines are drawn only while the curve is peak-decimated with two or more
+    samples a block; at finer views and on a window without a gap the item
+    draws nothing, so the picture is the curve's own. A single sample alone
+    between two gaps is a dot at a coarse view, and is not drawn at a fine
+    view (the curve draws no point without a neighbour). The lines set no
+    bounds: the y range follows the curve alone, as with `WindowSpan`, and a
+    line that leaves the visible range is cut by the panel.
+
+    The item is not a data item: the plot does not list it, and the CSV
+    export and the legend do not see it. It draws nothing while a transform
+    of the plot menu is on (Log X, Log Y, the FFT, dy/dx, Y vs Y', the mean
+    taken out) or the curve is not peak-decimated, and draws the lines of a
+    curve only while that curve is on show. A failure while the lines are
+    worked out or painted draws nothing and writes one line to the log, the
+    first time only; the curve is drawn as before.
 
     Args:
         x0 (float): First x of the window.
@@ -222,8 +232,8 @@ class GapEdges(WindowSpan):
     def __init__(self, x0: float, x1: float, plot_item=None, curves=()):
         super().__init__(x0, x1, plot_item=plot_item)
         self.curves = []
-        self._edges = {}  # id(curve) -> the edges of its spans, from its samples
-        self._key = None  # (x range, view width) of the lines held
+        self._breaks = {}  # id(curve) -> its break points and the extremes of its chunks
+        self._key = None  # what the lines held were worked out from
         self._lines = []
         self._failure_logged = False
         for curve in curves:
@@ -233,131 +243,168 @@ class GapEdges(WindowSpan):
         """Serve one more curve of the plot."""
         self.curves.append(curve)
         curve.sigPlotChanged.connect(self._data_changed)
+        curve.curve.sigPlotChanged.connect(self._painted_changed)  # the points handed to the paint
         self._data_changed()
 
     def _data_changed(self, *args) -> None:
-        self._edges.clear()
+        self._breaks.clear()
+        self._painted_changed()
+
+    def _painted_changed(self, *args) -> None:
         self._key = None
         self.prepareGeometryChange()
         self.update()
 
     def viewRangeChanged(self) -> None:  # noqa: N802 (pyqtgraph name)
-        """Work the lines out again for the new x range."""
+        """Repaint for the new view."""
         super().viewRangeChanged()
         self.prepareGeometryChange()
         self.update()
 
     @staticmethod
-    def _spans(y):
-        """Return the edges of the spans of finite y that a NaN bounds.
-
-        Returns:
-            tuple: (starts, starts_last, ends, ends_first): the first sample of
-            each span that follows a NaN and the last sample of that span; the
-            last sample of each span that precedes a NaN and the first sample
-            of that span.
-        """
-        m = y.size
-        nan = np.flatnonzero(np.isnan(y))
-        if nan.size == 0 or nan.size == m:
-            empty = np.empty(0, np.int64)
-            return empty, empty, empty, empty
-        after = np.r_[nan[1:], m]  # the next NaN after each NaN, or the end
-        before = np.r_[-1, nan[:-1]]  # the NaN before each NaN, or the start
-        s_ok = after > nan + 1  # a span of data follows this NaN
-        e_ok = before < nan - 1  # a span of data precedes it
-        return nan[s_ok] + 1, after[s_ok] - 1, nan[e_ok] - 1, before[e_ok] + 1
+    def reduced(curve) -> bool:
+        """Return True when the curve draws its samples as they are, peak-decimated (no transform of the menu)."""
+        opts = curve.opts
+        if opts.get("downsampleMethod") != "peak":
+            return False
+        return not (opts.get("fftMode") or any(opts.get("logMode") or ()) or opts.get("derivativeMode")
+                    or opts.get("phasemapMode") or opts.get("subtractMeanMode"))
 
     @staticmethod
-    def _extremes(y, first, end):
-        """Return the smallest and largest y of each range first[k]:end[k] (none empty).
+    def blocks(curve) -> tuple[int, int, int]:
+        """Return the blocks the curve's paint holds: (samples a block, first sample, count of blocks).
 
-        Only the samples of the ranges are read.
-        """
-        if first.size == 0:
-            return np.empty(0), np.empty(0)
-        size = end - first
-        starts = np.r_[0, np.cumsum(size)[:-1]]
-        index = np.arange(int(size.sum())) + np.repeat(first - starts, size)
-        part = y[index]
-        return np.minimum.reduceat(part, starts), np.maximum.reduceat(part, starts)
-
-    @staticmethod
-    def block(curve, x0: float, x1: float, width: float) -> int:
-        """Return the samples a peak block of the curve holds at an x range, or 0 when no block is dropped.
-
-        0 when the curve is not peak-decimated, a transform of the plot menu
-        is on, or a block holds one sample. The rule is pyqtgraph's (see the
-        class docstring).
+        Read from the points the curve hands to the paint: two a block at the
+        time of the block's middle sample. (0, 0, 0) when the paint holds no
+        blocks of two or more samples.
 
         Args:
             curve (pg.PlotDataItem): The curve.
-            x0 (float): First x of the view.
-            x1 (float): Last x of the view.
-            width (float): The view's width in pixels.
 
         Returns:
-            int: The samples of one block, or 0.
+            tuple[int, int, int]: The block size, the index of the first
+            sample of the first block, and the count of blocks.
         """
-        opts, x = curve.opts, curve.xData
-        if opts.get("downsampleMethod") != "peak":
-            return 0
-        if (opts.get("fftMode") or any(opts.get("logMode") or ()) or opts.get("derivativeMode")
-                or opts.get("phasemapMode") or opts.get("subtractMeanMode")):
-            return 0  # the curve does not draw its samples as they are
-        if not opts.get("autoDownsample"):
-            ds = opts.get("downsample")
-            return ds if isinstance(ds, int) and ds > 1 else 0
-        if x is None or x.size < 2 or x[-1] <= x[0] or width <= 0:
-            return 0
-        dx = float(x[-1] - x[0]) / (x.size - 1)
-        ds = int(max(1.0, (x1 - x0) / dx / (width * opts.get("autoDownsampleFactor", 5.0))))
-        return ds if ds > 1 else 0
+        x = curve.xData
+        xd = curve.curve.xData
+        if x is None or xd is None or xd.size < 4 or xd.size % 2 or xd[0] != xd[1] or xd[2] != xd[3]:
+            return 0, 0, 0
+        c0, c1 = np.searchsorted(x, (xd[0], xd[2]))
+        ds = int(c1 - c0)
+        if ds < 2 or c0 >= x.size or x[c0] != xd[0]:
+            return 0, 0, 0
+        return ds, int(c0) - ds // 2, xd.size // 2
+
+    def _summary(self, curve):
+        """Return the break points of a curve and the extremes of each chunk of `CHUNK` samples, once per data."""
+        if id(curve) not in self._breaks:
+            y = curve.yData
+            nan = np.flatnonzero(np.isnan(y))
+            chunks = None
+            if nan.size:
+                whole = y[:y.size // CHUNK * CHUNK].reshape(-1, CHUNK)
+                chunks = (np.r_[np.fmin.reduce(whole, axis=1), np.nan], np.r_[np.fmax.reduce(whole, axis=1), np.nan])
+            self._breaks[id(curve)] = (nan, chunks)
+        return self._breaks[id(curve)]
+
+    @staticmethod
+    def _extremes(y, chunks, a, b):
+        """Return the smallest and largest finite y of each range a[k]:b[k] (sorted, apart, not empty).
+
+        Whole chunks are read from their extremes; the samples before the
+        first and after the last whole chunk of a range (fewer than `CHUNK`
+        each) are read one by one.
+        """
+        c_lo, c_hi = chunks
+        ca = -(-a // CHUNK)  # the first whole chunk
+        cb = np.maximum(b // CHUNK, ca)  # the chunk after the last whole one
+        full = cb > ca
+        head = np.minimum(b, ca * CHUNK)
+        idx = np.empty(2 * a.size, np.int64)
+        idx[0::2], idx[1::2] = ca, cb
+        idx = np.minimum(idx, c_lo.size - 1)
+        f_lo = np.where(full, np.fmin.reduceat(c_lo, idx)[0::2], np.nan)
+        f_hi = np.where(full, np.fmax.reduceat(c_hi, idx)[0::2], np.nan)
+        step = np.arange(CHUNK)
+        out_lo, out_hi = f_lo, f_hi
+        for s0, s1 in ((a, head), (np.maximum(head, b // CHUNK * CHUNK), b)):  # each fewer than CHUNK samples
+            at = s0[:, None] + step
+            vals = np.where(at < s1[:, None], y[np.minimum(at, y.size - 1)], np.nan)
+            out_lo = np.fmin(out_lo, np.fmin.reduce(vals, axis=1))
+            out_hi = np.fmax(out_hi, np.fmax.reduce(vals, axis=1))
+        return out_lo, out_hi
 
     def lines(self, x_range=None) -> list:
-        """Return the lines at an x range (the view's when None).
+        """Return the lines at the present view, one per pixel column at most for each curve.
+
+        The samples the paint leaves out are those of the blocks whose two
+        points are NaN, and those after the last whole block when the view
+        reaches the window's end and their span starts after a break. They
+        are cut at the pixel columns, and each column's line runs from their
+        smallest to their largest value.
 
         Args:
-            x_range (tuple[float, float] | None): The x range.
+            x_range (tuple[float, float] | None): Not used: the lines follow
+                the view and what the curves hand to the paint.
 
         Returns:
-            list[tuple]: (curve, x, low, high, first, end) per line: the x of
-            the edge sample, the smallest and largest value of the samples
-            first to end - 1 of the curve that the line stands for.
+            list[tuple]: (curve, x, low, high) per curve with lines: arrays of
+            the x of each line (the middle of its pixel column) and of the
+            smallest and largest value of the samples it stands for.
         """
         box = self.getViewBox()
         if box is None or not self.x_in_seconds() or not hasattr(box, "viewRange"):
             return []
-        if x_range is None or x_range[0] is None or x_range[1] is None:
-            x_range = box.viewRange()[0]
-        x0, x1 = float(x_range[0]), float(x_range[1])
+        x0, x1 = (float(v) for v in box.viewRange()[0])
         width = float(box.width())
         if width <= 0 or x1 <= x0:
             return []
-        blocks = [self.block(curve, x0, x1, width) for curve in self.curves]
-        key = (x0, x1, width, tuple(blocks))  # a block size of 0 when a transform is switched on
+        painted = [(id(c.curve.xData), None if c.curve.xData is None else c.curve.xData.size, self.reduced(c))
+                   for c in self.curves]
+        key = (x0, x1, width, tuple(painted))
         if key == self._key:
             return self._lines
         out = []
         pixel = (x1 - x0) / width
-        for curve, ds in zip(self.curves, blocks):
+        for curve, (_i, _n, reduced) in zip(self.curves, painted):
             x, y = curve.xData, curve.yData
-            if ds and y is not None and y.size:
-                hide = int(ds / 0.99)  # the last block size, kept while within one per cent
-                if id(curve) not in self._edges:
-                    self._edges[id(curve)] = self._spans(y)
-                starts, starts_last, ends, ends_first = self._edges[id(curve)]
-                for edge, limit, after in ((starts, starts_last, True), (ends, ends_first, False)):
-                    at = x[edge]
-                    keep = (at >= x0 - pixel) & (at <= x1 + pixel)  # a block can reach into the view
-                    edge, limit, at = edge[keep], limit[keep], at[keep]
-                    if after:
-                        first, end = edge, np.minimum(edge + hide, limit + 1)
-                    else:
-                        first, end = np.maximum(edge + 1 - hide, limit), edge + 1
-                    low, high = self._extremes(y, first, end)
-                    out.extend((curve, float(t), float(p), float(q), int(a), int(b))
-                               for t, p, q, a, b in zip(at, low, high, first, end))
+            if not reduced or y is None or y.size == 0:
+                continue
+            ds, first, count = self.blocks(curve)
+            if not ds:
+                continue
+            nan, chunks = self._summary(curve)
+            if nan.size == 0:
+                continue
+            m = y.size
+            holding = np.isnan(curve.curve.yData[0:2 * count:2])  # the blocks whose two points are NaN
+            edge = np.diff(np.r_[0, holding.astype(np.int8), 0])
+            a = first + np.flatnonzero(edge == 1) * ds  # runs of such blocks, as samples
+            b = first + np.flatnonzero(edge == -1) * ds
+            end = first + count * ds
+            if m - end < ds and nan[0] < m - 1:  # the end of the window is in view
+                a, b = np.r_[a, max(end, nan[0] + 1)], np.r_[b, m]
+            lo_s, hi_s = np.searchsorted(x, (x0 - pixel, x1 + pixel))
+            a, b = np.maximum(a, lo_s), np.minimum(b, hi_s)
+            keep = b > a
+            a, b = a[keep], b[keep]
+            if a.size == 0:
+                continue
+            columns = np.searchsorted(x, x0 + np.arange(-1, int(width) + 3) * pixel)
+            cuts = np.unique(np.concatenate((a, b, columns)))
+            j = np.searchsorted(a, cuts[:-1], side="right") - 1
+            inside = (j >= 0) & (cuts[:-1] < b[np.maximum(j, 0)])
+            p0, p1 = cuts[:-1][inside], cuts[1:][inside]
+            low, high = self._extremes(y, chunks, p0, p1)
+            found = np.isfinite(low)
+            p0, low, high = p0[found], low[found], high[found]
+            if p0.size == 0:
+                continue
+            column = np.floor((x[p0] - x0) / pixel).astype(np.int64)
+            cut = np.flatnonzero(np.r_[True, column[1:] != column[:-1]])  # one line per pixel column
+            where = np.minimum(x0 + (column[cut] + 0.5) * pixel, x1 - pixel)  # the last column can be cut
+            out.append((curve, where, np.minimum.reduceat(low, cut).astype(float),
+                        np.maximum.reduceat(high, cut).astype(float)))
         self._key, self._lines = key, out
         return out
 
@@ -373,11 +420,11 @@ class GapEdges(WindowSpan):
             lines = self.lines()
             if not lines:
                 return QRectF()
-            xs = [line[1] for line in lines]
-            low = min(line[2] for line in lines)
-            high = max(line[3] for line in lines)
+            xs = np.concatenate([line[1] for line in lines])
+            low = min(float(line[2].min()) for line in lines)
+            high = max(float(line[3].max()) for line in lines)
             px, py = self.pixelWidth() or 0.0, self.pixelHeight() or 0.0
-            return QRectF(min(xs) - px, low - py, max(xs) - min(xs) + 2 * px, high - low + 2 * py)
+            return QRectF(float(xs.min()) - px, low - py, float(xs.max() - xs.min()) + 2 * px, high - low + 2 * py)
         except Exception as exc:  # noqa: BLE001 (Qt calls this from the paint: a raise would end the window)
             self._failed(exc)
             return QRectF()
@@ -385,17 +432,31 @@ class GapEdges(WindowSpan):
     def paint(self, painter, *args) -> None:
         """Draw the lines in the pens of their curves, for the curves on show; nothing when they fail."""
         try:
-            by_curve = {}
-            for curve, t, low, high, _first, _end in self.lines():
-                by_curve.setdefault(id(curve), (curve, []))[1].append(QLineF(t, low, t, high))
-            for curve, segments in by_curve.values():
+            for curve, xs, lows, highs in self.lines():
                 if not curve.isVisible() or curve.opts.get("pen") is None:
                     continue
                 painter.setRenderHint(painter.RenderHint.Antialiasing, bool(curve.opts.get("antialias")))
                 painter.setPen(pg.mkPen(curve.opts["pen"]))
-                painter.drawLines(segments)
+                painter.drawLines([QLineF(t, p, t, q) for t, p, q in zip(xs.tolist(), lows.tolist(), highs.tolist())])
         except Exception as exc:  # noqa: BLE001 (a raise in a paint would end the window)
             self._failed(exc)
+
+
+def redraw_on_resize(plot) -> None:
+    """Make the curves of a plot reduce their samples again whenever its view is resized.
+
+    pyqtgraph works a curve's peak blocks out on a change of the range only,
+    so a plot whose range was set before the layout gave it its width keeps
+    blocks for the earlier width. On each resize every data item of the plot
+    is told that the x range changed (`PlotDataItem.viewRangeChanged`).
+    """
+    box = plot.getViewBox()
+
+    def resized(view, item=plot.getPlotItem()):
+        for curve in item.listDataItems():
+            curve.viewRangeChanged(view, view.viewRange(), [True, False])
+
+    box.sigResized.connect(resized)
 
 
 def gap_edges(plot):
@@ -474,6 +535,7 @@ def stack_plots(box: QWidget, comps, x, series, unit_of, x_label: str, span=None
         plot.setClipToView(True)
         curve = plot.plot(x, series[comp], pen=theme.pen(comp), connect="finite")
         plot.addItem(GapEdges(*span, plot_item=plot.getPlotItem(), curves=[curve]))
+        redraw_on_resize(plot)
         if plots:
             plot.setXLink(plots[0])
         plots.append(plot)
