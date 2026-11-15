@@ -115,12 +115,14 @@ def summary_runs(path, site: str) -> dict | None:
     first.
 
     The table is not used (None) when it is missing or empty, when it holds
-    no row of the station (a name over its 30 characters among them), when
-    a time of a row does not parse, or when the station's run groups (a
-    listing of the station group, the Fourier_Coefficients,
+    no row of the station, when the station's name or one of its run names
+    fills its column of the table (30 and 20 characters: a longer name is
+    cut there, and a cut name can match another station or run), when a
+    time of a row does not parse, or when the names of the station's run
+    groups (a listing of the station group, the Fourier_Coefficients,
     Transfer_Functions and Features groups apart, with no attribute read)
-    are not as many as the runs it lists, which is how a writer that
-    stopped before its close leaves the file. What the table cannot show:
+    are not the run names it lists, which is how a writer that stopped
+    before its close leaves the file. What the table cannot show:
     a time period, or a channel, changed in place with h5py after the last
     close, and a run whose stored time period is not its channels'. No
     writer of the workbench edits an archive in place.
@@ -145,21 +147,29 @@ def summary_runs(path, site: str) -> dict | None:
             rows = table.fields(list(SUMMARY_FIELDS))[()]
         except (KeyError, ValueError):  # a table of another layout
             return None
-        groups = 0
+        groups: list[str] = []  # the station's run groups, in every survey group that holds it
         for survey_group in f.get("Experiment/Surveys", {}).values():
             station = survey_group.get(f"Stations/{site}")
             if station is None:
                 continue
-            groups += sum(1 for name in station
-                          if name.lower() not in AUX_GROUPS and station.get(name, getclass=True) is h5py.Group)
-    mine = rows["station"] == site.encode("utf-8")
+            groups += [name for name in station
+                       if name.lower() not in AUX_GROUPS and station.get(name, getclass=True) is h5py.Group]
+    width = {key: rows.dtype[key].itemsize if rows.dtype[key].kind == "S" else 0 for key in ("station", "run")}
+    name = site.encode("utf-8")
+    if len(name) >= width["station"] or any(len(g.encode("utf-8")) >= width["run"] for g in groups):
+        return None  # a name the table may hold cut
+    mine = rows["station"] == name
     if not mine.any():
         return None
     runs: dict[tuple[bytes, bytes], list] = {}
-    for survey, run, comp, start, end in zip(rows["survey"][mine], rows["run"][mine], rows["component"][mine],
-                                             rows["start"][mine], rows["end"][mine]):
-        runs.setdefault((survey, run), []).append((comp.decode("utf-8"), start, end))
-    if len(runs) != groups:
+    try:
+        for survey, run, comp, start, end in zip(rows["survey"][mine], rows["run"][mine],
+                                                 rows["component"][mine], rows["start"][mine], rows["end"][mine]):
+            runs.setdefault((survey, run), []).append((comp.decode("utf-8"), start, end))
+        listed = sorted(run.decode("utf-8") for _survey, run in runs)
+    except (AttributeError, UnicodeDecodeError):  # a column of another type, or not text
+        return None
+    if listed != sorted(groups):
         return None
     parsed: dict[bytes, int] = {}
     try:
