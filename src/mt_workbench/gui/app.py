@@ -723,4 +723,5 @@ class MainWindow(QMainWindow):
         self.crosspower_tab.wait()  # a chunk-impedance compute or a window read
         self.stacks_tab.wait()  # the availability chart's run reads and the member check's reads
         self.state.masks_reader.wait()  # a masks.yaml parse
+        self.tensors_tab.wait()  # the read of the tf folder's tensor sidecars
         super().closeEvent(event)

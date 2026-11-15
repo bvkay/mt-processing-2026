@@ -37,8 +37,10 @@ Usage:
 
 **This test fails if**
 
-1. (the tab) the window's tab after "View EDIs" is not "View tensors", or
-   opening the survey does not fill its list;
+1. (the tab) the window's tab after "View EDIs" is not "View tensors";
+   opening the survey opens a sidecar of the tf folder while the tab is
+   hidden; showing the tab does not fill its list, or opens a sidecar on
+   the GUI thread;
 2. (the list) the rows are not exactly the five products and the copy
    under a plain file name, grouped by local site and sorted by local,
    base, reference, window, tensor and tag; or the EDI, the impedance
@@ -97,6 +99,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -189,6 +192,26 @@ def pump(app: QApplication, seconds: float = 0.2) -> None:
     end = time.time() + seconds
     while time.time() < end:
         app.processEvents()
+
+
+def settle(tab, seconds: float = 30.0) -> None:
+    """Let the tab's read of the tf folder end, when it reads in a thread, and its results land."""
+    app = QApplication.instance()
+    end = time.time() + seconds
+    while getattr(tab, "reading", lambda: False)() and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    pump(app, 0.05)
+
+
+SIDECARS_OPENED: list[tuple[str, bool]] = []  # (file name, on the GUI thread) of every sidecar the tab opens
+
+
+def counting_open(file, *args, **kwargs):
+    """`open` as the tensors module sees it, recording each sidecar of the tf folder it opens."""
+    if str(file).endswith(".json") and Path(file).parent.resolve() == TF.resolve():
+        SIDECARS_OPENED.append((Path(file).name, threading.current_thread() is threading.main_thread()))
+    return open(file, *args, **kwargs)
 
 
 # ------------------------------------------------------------------ the survey and its products
@@ -491,20 +514,24 @@ def check_reload(tab, runner) -> None:
     copy_product(RUNS[1][0], LATE, "late")
     check(LATE not in listed(tab), "9 control: a product written after the tab was made is not listed yet")
     tab.reload_button.click()
+    settle(tab)
     check(LATE in listed(tab) and listed(tab)[LATE][4] == "late", "9 Reload lists it")
     side = sidecar(LATE)
     side["tag"] = "again"
     (TF / f"{LATE}.json").write_text(json.dumps(side), encoding="utf-8")
     tab.reload_button.click()
+    settle(tab)
     check(listed(tab).get(LATE, [""] * 6)[4] == "again",
           f"9 a product written again is read again: its row's tag reads {listed(tab).get(LATE, [''] * 6)[4]!r}")
     copy_product(RUNS[1][0], LATER, "later")
     argv = [sys.executable, str(SCRIPT), "survey.yaml", "L", "B", "--kind", "magnetic", "--remote", "R"]
     runner.jobs.append(Job(label="tensor job", argv=argv, status="failed"))
     runner.job_finished.emit(len(runner.jobs) - 1, False)
+    settle(tab)
     check(LATER not in listed(tab), "9 a failed job of process_intersite.py does not reread the folder")
     runner.jobs.append(Job(label="tensor job", argv=argv, status="done"))
     runner.job_finished.emit(len(runner.jobs) - 1, True)
+    settle(tab)
     check(LATER in listed(tab), "9 a job of process_intersite.py that ended well rereads the folder")
 
 
@@ -560,17 +587,25 @@ def main() -> int:
     print(f"   survey and products written in {time.time() - started:.0f} s: {TF}")
     app = QApplication.instance() or QApplication(sys.argv)
     theme.apply(app)
+    tensors.open = counting_open
     window = MainWindow(survey_yaml=yaml_path)
     window.resize(1400, 900)
     window.show()
     pump(app)
     tab = window.tensors_tab
+    at_opening = len(SIDECARS_OPENED)
+    check(at_opening == 0, f"1 opening the survey opened {at_opening} sidecars while the tab was hidden")
+    window.tabs.setCurrentWidget(tab)
+    settle(tab)
+    on_gui = [name for name, gui in SIDECARS_OPENED if gui]
+    check(len(SIDECARS_OPENED) > 0 and not on_gui,
+          f"1 showing the tab opened {len(SIDECARS_OPENED)} sidecars, {len(on_gui)} of them on the GUI thread")
 
     titles = [window.tabs.tabText(k) for k in range(window.tabs.count())]
     after = titles.index("View EDIs") + 1 if "View EDIs" in titles else 0
     check(titles[after: after + 1] == ["View tensors"] and window.tabs.widget(after) is tab,
           f"1 the tab after View EDIs: {titles[after: after + 1]}")
-    check(len(listed(tab)) > 0, f"1 opening the survey filled the list ({len(listed(tab))} rows)")
+    check(len(listed(tab)) > 0, f"1 showing the tab filled the list ({len(listed(tab))} rows)")
     check_rows(tab)
 
     totals = {"not estimated": 0, "mixed": 0}
