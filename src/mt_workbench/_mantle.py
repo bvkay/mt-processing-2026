@@ -5,8 +5,11 @@ The one place the MANTLE package is imported
 MANTLE (Magnetotelluric ANalysis with Truth-Led Estimation) is installed
 today under its provisional import name and is being renamed; `PACKAGE`
 resolves whichever of the two names imports, and `module` and `version`
-give the seam module its submodules and its version string. The rename
-therefore touches `CANDIDATES` alone.
+give the seam module its submodules and its version string. The two names
+are `mt_workbench._mantle_names.CANDIDATES`, which the window also reads to
+ask whether MANTLE is installed without importing it, so the rename
+touches `CANDIDATES` there alone. Importing this module where neither name
+is installed raises ImportError.
 
 @author: ben kay (ben@auscope.org.au)
 
@@ -20,7 +23,7 @@ import subprocess
 from pathlib import Path
 from types import ModuleType
 
-CANDIDATES = ("mantle", "mt_proc")  # the planned import name first, the provisional one second
+from mt_workbench._mantle_names import CANDIDATES
 
 
 def _resolve() -> ModuleType:

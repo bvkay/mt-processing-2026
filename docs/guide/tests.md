@@ -29,6 +29,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `process_tab_unit.py`: Process tab: masks switch, engine, band controls. *window*, *external*
 - `process_station_list_unit.py`: Process tab: the station list. *window*, *external*
 - `process_type_unit.py`: Process tab: processing type, the queued tensor command. *window*
+- `mantle_engine_choice_unit.py`: Process tab: the engine `mantle` greyed out where MANTLE is not installed, and chosen as before where it is. *window*
 - `edi_index_unit.py`: View EDIs: the list from `tf/index.json`. *window*
 - `view_tensors_unit.py`: View tensors tab and the tensor figure. *window*
 - `tensor_index_unit.py`: View tensors: the list from `tf/tensor_index.json`.

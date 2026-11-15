@@ -128,6 +128,8 @@ For MT, a band option is passed only when moved off the survey's
 `processing:` value. "use declared filters" off adds `--no-filters`, "apply
 masks.yaml" off adds `--no-masks`, and the engine `mantle` applies no
 masks.
+Where MANTLE is not installed, the engine `mantle` is listed greyed out
+and cannot be chosen.
 
 A tensor type shows a Base box: the sites with an archive at the station's
 sample rate, then the base stacks saved on the Stacks tab ("stack: NAME").

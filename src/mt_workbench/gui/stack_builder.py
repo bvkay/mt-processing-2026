@@ -58,7 +58,7 @@ from PySide6.QtWidgets import (
     QToolButton, QVBoxLayout, QWidget,
 )
 
-from mt_workbench import intersite, stacks
+from mt_workbench import _mantle_names, intersite, stacks
 from mt_workbench.bands import build_band_scheme
 from mt_workbench.ingest import variant_ready
 from mt_workbench.masks import is_stack, load_masks, masks_for_role, remote_masks
@@ -508,6 +508,12 @@ class RunOptions(QGroupBox):
     samples and min bin stay enabled: MANTLE pools its estimate onto the
     same band scheme, whose longest-period band edges they move.
 
+    Where MANTLE is not installed (`mt_workbench._mantle_names.installed`,
+    asked once when the box is built, without importing the package) the
+    item "mantle" is listed disabled, with `MANTLE_ABSENT_TIP` as its
+    tooltip, and a choice of it by code is turned back to aurora, so the
+    engine stays aurora.
+
     A tensor run (scripts/process_intersite.py, the Process tab's
     Processing type) takes the tag and the filters switch of this box and
     none of its other settings. `set_tensor` disables those while a tensor
@@ -520,6 +526,7 @@ class RunOptions(QGroupBox):
     """
 
     ENGINES = ("aurora", "mantle")
+    MANTLE_ABSENT_TIP = "MANTLE is not installed on this machine."
     engine_changed = Signal(str)
     TENSOR_TIP = ("Not passed to a tensor run: scripts/process_intersite.py estimates on the survey's band layout "
                   "with its own estimator and always applies masks.yaml. The tag and the filters switch are passed.")
@@ -549,6 +556,12 @@ class RunOptions(QGroupBox):
             "fine-grid EDI and report JSON land beside it. The aurora estimator block and masks.yaml do "
             "not reach a MANTLE run."
         )
+        self.mantle_installed = _mantle_names.installed()
+        if not self.mantle_installed:
+            item = self.engine_combo.model().item(self.ENGINES.index("mantle"))
+            item.setEnabled(False)
+            item.setToolTip(self.MANTLE_ABSENT_TIP)
+            self.engine_combo.setToolTip(self.engine_combo.toolTip() + " " + self.MANTLE_ABSENT_TIP)
         self.engine_combo.currentTextChanged.connect(self._engine_changed)
 
         self.min_spin = QDoubleSpinBox(self, decimals=4, minimum=0.0001, maximum=100.0,
@@ -637,7 +650,14 @@ class RunOptions(QGroupBox):
         return self.engine_combo.currentText()
 
     def _engine_changed(self, engine: str) -> None:
-        """Disable the aurora estimator block, the min band windows control and the masks switch for MANTLE."""
+        """Disable the aurora estimator block, the min band windows control and the masks switch for MANTLE.
+
+        Where MANTLE is not installed a choice of it turns the combo back to
+        aurora, whose own change then runs this again.
+        """
+        if engine == "mantle" and not self.mantle_installed:
+            self.engine_combo.setCurrentText(self.ENGINES[0])
+            return
         aurora = engine == self.ENGINES[0] and not self._tensor  # a tensor type keeps all three disabled
         self.advanced.setEnabled(aurora)
         self.floor_spin.setEnabled(aurora)
