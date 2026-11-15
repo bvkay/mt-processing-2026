@@ -23,7 +23,10 @@ site's frame as recorded, and whether the timing delay was determined.
 Reload rereads the folder, and so does a finished job of
 process_intersite.py. The folder is read when the tab is shown, not when
 a survey opens, and in a thread with a line of progress, since a burst
-survey holds thousands of products. A sidecar is read once per
+survey holds thousands of products. When another survey opens during a
+read, that read ends at its next sidecar and the new folder is read
+after it. A read that fails says so in the status line, and the next
+show or Reload reads again. A sidecar is read once per
 modification time and size, and only the facts the tab shows are kept
 (`run_facts`), in this process and in the folder's index
 (`mt_workbench.tensor_index`), so a later launch reads only the sidecars
@@ -39,6 +42,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import marshal
 import os
 import threading
 from pathlib import Path
@@ -122,6 +126,10 @@ def run_facts(sidecar) -> dict | None:
     }
 
 
+# the keys of the facts, from `run_facts` itself: an index entry without one of them is not used
+FACT_KEYS = tuple(run_facts({"kind": next(iter(intersite.TENSORS))}))
+
+
 class ReadStopped(Exception):
     """Raised inside `find_products` when its `stop` asks it to end before the folder is read."""
 
@@ -133,13 +141,19 @@ def index_version() -> str:
     """Return a digest of the code that makes the facts the index keeps: `run_facts` and the tensor kinds.
 
     A change of `run_facts` gives another digest, so an index written
-    before it is not used and the sidecars are read again.
+    before it is not used and the sidecars are read again. Without a
+    source file the whole compiled function stands for it, its constants
+    and names with its instructions. The digest does not cover what
+    `find_products` does with the facts on their way into the index and
+    back (which facts it stores, the stamp it compares), nor the JSON
+    parse of the sidecar: a change there is seen only once the index
+    files are removed or `run_facts` changes too.
     """
     if not _VERSION:
         try:
             source = inspect.getsource(run_facts)
         except (OSError, TypeError):  # no source file: the compiled code stands for it
-            source = run_facts.__code__.co_code.hex()
+            source = marshal.dumps(run_facts.__code__).hex()
         text = source + repr(sorted(intersite.TENSORS.items()))
         _VERSION.append(hashlib.sha256(text.encode("utf-8")).hexdigest()[:16])
     return _VERSION[0]
@@ -157,7 +171,8 @@ def find_products(tf_dir, kept: dict | None = None, stop=None, progress=None) ->
     (`mt_workbench.tensor_index`, read only when `kept` lacks a sidecar as
     it is now), else from the sidecar itself. When a sidecar was read, or
     the index holds a product no longer there, the index is written again
-    with the products of the folder.
+    with the products of the folder. A sidecar that cannot be read gives
+    no entry, so its read alone does not write the index.
 
     Args:
         tf_dir (str or Path): The folder, `<workspace>/tf`.
@@ -182,7 +197,7 @@ def find_products(tf_dir, kept: dict | None = None, stop=None, progress=None) ->
     kept = {} if kept is None else kept
     names = set(os.listdir(tf_dir)) if tf_dir.is_dir() else set()
     stems = sorted(name[:-5] for name in names if name.endswith(".json") and f"{name[:-5]}.csv" in names)
-    version, indexed, read, products = index_version(), None, 0, []
+    version, indexed, read, stored, products = index_version(), None, 0, 0, []
     for number, stem in enumerate(stems):
         path = tf_dir / f"{stem}.json"
         try:
@@ -190,7 +205,7 @@ def find_products(tf_dir, kept: dict | None = None, stop=None, progress=None) ->
             stamp = (status.st_mtime_ns, status.st_size)
             if kept.get(str(path), (None, None))[0] != stamp:
                 if indexed is None:
-                    indexed = tensor_index.load(tf_dir, version)
+                    indexed = tensor_index.load(tf_dir, version, FACT_KEYS)
                 entry = indexed.get(stem)
                 if entry is not None and entry[0] == stamp:
                     kept[str(path)] = entry
@@ -203,6 +218,7 @@ def find_products(tf_dir, kept: dict | None = None, stop=None, progress=None) ->
                     read += 1
                     with open(path, encoding="utf-8") as handle:
                         kept[str(path)] = (stamp, run_facts(json.load(handle)))
+                    stored += 1
             facts, problem = kept[str(path)][1], None
             if facts is None:  # a sidecar of something else, such as an impedance
                 continue
@@ -211,7 +227,7 @@ def find_products(tf_dir, kept: dict | None = None, stop=None, progress=None) ->
         products.append({"stem": stem, "csv": tf_dir / f"{stem}.csv", "facts": facts, "problem": problem})
 
     gone = indexed is not None and any(stem not in names for stem in (s + ".json" for s in indexed))
-    if read or gone:
+    if stored or gone:
         entries = {}
         for stem in stems:
             entry = kept.get(str(tf_dir / f"{stem}.json"))
@@ -330,9 +346,12 @@ class TensorTab(QWidget):
         self._stale = True  # the tf folder is read at the next show
         self._shown_dir = None  # the tf folder the rows were read from
         self._thread: ReadThread | None = None
+        self._reading_dir = None  # the tf folder of the read in flight
         self._again = False  # a read was asked for while one ran
-        self._stop = threading.Event()  # set on close: a read in flight ends at its next sidecar
+        self._stop = threading.Event()  # the read in flight ends at its next sidecar once this is set
+        self._closing = False  # the window is closing: no read follows
         self._reading_text = ""
+        self._failed = ""  # why the last read failed, shown until the next read
 
         self.tree = QTreeWidget(self)
         self.tree.setHeaderLabels(list(COLUMNS))
@@ -379,11 +398,16 @@ class TensorTab(QWidget):
         """Read the tf folder again: now when the tab is on screen, else at its next show.
 
         A survey opening calls this on every tab; a hidden tab does not
-        read then. The rows of another folder are taken off at once.
+        read then. The rows of another folder are taken off at once, and a
+        read of another folder in flight ends at its next sidecar.
         """
         self._stale = True
-        if self.state.tf_dir() != self._shown_dir:
-            self._fill([], self.state.tf_dir())
+        tf_dir = self.state.tf_dir()
+        if self._thread is not None and self._reading_dir != tf_dir and not self._stop.is_set():
+            self._stop.set()
+            self._reading_text = "" if tf_dir is None else f"reading the tensor products of {tf_dir}"
+        if tf_dir != self._shown_dir:
+            self._fill([], tf_dir)
         if self.isVisible():
             self._read()
 
@@ -399,6 +423,7 @@ class TensorTab(QWidget):
 
     def wait(self) -> None:
         """Stop a read of the tf folder at its next sidecar and wait for it; used on window close."""
+        self._closing = True
         self._stop.set()
         if self._thread is not None:
             self._thread.wait()
@@ -413,7 +438,8 @@ class TensorTab(QWidget):
         if tf_dir is None:
             self._fill([], None)
             return
-        self._stop.clear()
+        self._stop = threading.Event()  # one of its own for each read
+        self._reading_dir, self._failed = tf_dir, ""
         self._reading_text = f"reading the tensor products of {tf_dir}"
         thread = ReadThread(find_products, tf_dir, tf_dir, self._kept, self._stop.is_set, report_progress=True,
                             parent=self)
@@ -427,7 +453,9 @@ class TensorTab(QWidget):
         self.draw()
 
     def _progress(self, _percent: int, message: str) -> None:
-        """Show how far the read of the sidecars has come."""
+        """Show how far the read of the sidecars has come; a read that was stopped shows nothing."""
+        if self._stop.is_set():
+            return
         self._reading_text = message
         self.status_label.setText(message)
 
@@ -437,14 +465,20 @@ class TensorTab(QWidget):
             self._fill(products, tf_dir)
 
     def _read_failed(self, tf_dir, message: str) -> None:
-        """Say that the folder could not be listed; a read stopped on close says nothing."""
-        if not self._stop.is_set():
-            self.status_label.setText(f"the tensor products of {tf_dir} could not be listed: {message}")
+        """Say that the folder could not be listed, and read it again at the next show or Reload.
+
+        A read that was stopped (on close, or by another survey) says nothing.
+        """
+        if self._stop.is_set() or tf_dir != self.state.tf_dir():
+            return
+        self._stale = True
+        self._failed = f"the tensor products of {tf_dir} could not be listed: {message}"
+        self.status_label.setText(self._failed)
 
     def _read_done(self) -> None:
         """Start the read asked for during this one, now if the tab is on screen, else at its next show."""
-        self._thread = None
-        if self._again and not self._stop.is_set():
+        self._thread, self._reading_dir = None, None
+        if self._again and not self._closing:
             self._again = False
             self._stale = True
             if self.isVisible():
@@ -519,9 +553,11 @@ class TensorTab(QWidget):
             self._say(message, facts="")
             if self.reading():
                 self.status_label.setText(self._reading_text)
-                return
-            self.status_label.setText(f"{count} tensor product{'s' if count != 1 else ''}"
-                                      + (f" in {tf_dir}" if tf_dir is not None else ""))
+            elif self._failed:
+                self.status_label.setText(self._failed)
+            else:
+                self.status_label.setText(f"{count} tensor product{'s' if count != 1 else ''}"
+                                          + (f" in {tf_dir}" if tf_dir is not None else ""))
             return
         facts, problem = product["facts"], product["problem"]
         if problem is None:

@@ -21,10 +21,19 @@ has no entry and is read again at every listing, as the tab reports it.
 ``version`` names the code that made the facts (a digest the tab takes
 from its reading function): an index of another version is not used. A
 missing, damaged, cut or foreign file gives no entry and is replaced at
-the next save. The facts go through JSON, so a tuple comes back as a list;
-the tab's readers take both. `_save` is the one function that writes the
-file, atomically (`mt_workbench.masks.replace_text`); a folder that cannot
-be written is left as it was, with a log line.
+the next save, and so does a file that reads as JSON and still cannot be
+used (a stamp too large for an integer, a nesting too deep to parse). An
+entry whose facts lack a key the tab reads is left out, so its sidecar is
+read again. The facts go through JSON, so a tuple comes back as a list;
+the tab's readers take both.
+
+`_save` is the one function that writes the file, atomically
+(`mt_workbench.masks.replace_text`); a folder that cannot be written is
+left as it was, with a log line. On Windows the move onto the final name
+is refused while another process has the file open (a second window
+listing the same folder): the save is then given up with a log line, the
+file stays whole, and the next launch reads the sidecars of the entries
+that save would have added.
 
 @author: ben kay (ben@auscope.org.au)
 
@@ -48,25 +57,34 @@ def index_path(tf_dir) -> Path:
     return Path(tf_dir) / INDEX_FILE
 
 
-def load(tf_dir, version: str) -> dict[str, tuple[tuple[int, int], dict | None]]:
+def load(tf_dir, version: str, keys=()) -> dict[str, tuple[tuple[int, int], dict | None]]:
     """Return the index's entries as ``{stem: ((st_mtime_ns, st_size), facts)}``.
 
     Args:
         tf_dir (str or Path): The products folder.
         version (str): The version the entries must carry.
+        keys (iterable of str): The keys facts must hold to be used.
 
     Returns:
         dict: The entries, {} when the file is missing, does not read as
-        an index or carries another version. An entry that is not of the
-        index's form is left out.
+        an index, carries another version or holds a value that cannot be
+        taken (any error while it is read or its entries are taken). An
+        entry that is not of the index's form, or whose facts lack one of
+        `keys`, is left out.
     """
     try:
-        with open(index_path(tf_dir), encoding="utf-8") as handle:
-            document = json.load(handle)
-    except (OSError, ValueError) as exc:
-        if not isinstance(exc, FileNotFoundError):
-            logger.info(f"{index_path(tf_dir)} not used: {type(exc).__name__}: {exc}")
+        return _entries(tf_dir, version, frozenset(keys))
+    except FileNotFoundError:
         return {}
+    except Exception as exc:  # noqa: BLE001 (a file that cannot be used starts empty, whatever it holds)
+        logger.info(f"{index_path(tf_dir)} not used: {type(exc).__name__}: {exc}")
+        return {}
+
+
+def _entries(tf_dir, version: str, keys: frozenset) -> dict[str, tuple[tuple[int, int], dict | None]]:
+    """Read the index file and take its entries, for `load`, which catches what this raises."""
+    with open(index_path(tf_dir), encoding="utf-8") as handle:
+        document = json.load(handle)
     if not isinstance(document, dict) or document.get("version") != version:
         return {}
     products = document.get("products")
@@ -79,7 +97,7 @@ def load(tf_dir, version: str) -> dict[str, tuple[tuple[int, int], dict | None]]
             facts = entry["facts"]
         except (KeyError, TypeError, ValueError):
             continue
-        if facts is None or isinstance(facts, dict):
+        if facts is None or (isinstance(facts, dict) and keys <= facts.keys()):
             out[str(stem)] = (stamp, facts)
     return out
 

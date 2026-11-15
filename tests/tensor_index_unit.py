@@ -30,10 +30,11 @@ Usage:
 2. (a new launch) a second listing with a dict of its own opens any
    sidecar but the cut one, or differs from the reference;
 3. (new, rewritten, deleted) after one product is added, one sidecar is
-   rewritten with another size and one with the same size and another
-   time, and one product is deleted, a new launch opens other sidecars
-   than those two, the new one and the cut one, or differs from the
-   reference; the next new launch opens any but the cut one;
+   rewritten with another size and its old modification time, one with
+   the same size and another time, and one product is deleted, a new
+   launch opens other sidecars than those two, the new one and the cut
+   one, or differs from the reference; the next new launch opens any but
+   the cut one;
 4. (a damaged index) an index cut short, an index of JSON that is not an
    index, or an index of another version is used (the listing opens fewer
    sidecars than the folder holds) or gives a listing other than the
@@ -48,7 +49,22 @@ Usage:
    tried;
 7. (stop and progress) a `stop` that answers True does not end the
    listing with `ReadStopped` before a sidecar is read, or a listing that
-   reads sidecars gives no progress line naming how many of how many.
+   reads sidecars gives no progress line naming how many of how many;
+8. (no needless save) a new launch that finds every sidecar in the index
+   (the cut one apart, which gives no entry) writes the index, or a
+   second listing with the same dict writes it;
+9. (a product deleted) after a product is deleted and the folder listed,
+   the index still holds its stem, or the product is listed;
+10. (a stopped read) a listing stopped after it has read one changed
+    sidecar of two changes the index file (its text or its modification
+    time);
+11. (an index that reads and cannot be used) an index with a stamp of
+    Infinity, or one nested 100,000 deep, makes the listing raise, is
+    used (the listing opens fewer sidecars than the folder holds), gives
+    a listing other than the reference or is not replaced (the next new
+    launch opens any but the cut one); an entry whose facts lack the key
+    "local" is used (its sidecar is not opened again) or the listing
+    differs from the reference.
 """
 
 from __future__ import annotations
@@ -222,6 +238,102 @@ def build() -> list[str]:
 # ------------------------------------------------------------------ the criteria
 
 
+def index_state() -> tuple[str, int]:
+    """Return the index file's text and modification time."""
+    return INDEX.read_text(encoding="utf-8"), INDEX.stat().st_mtime_ns
+
+
+def more_criteria(count: int) -> None:
+    """Criteria 8 to 11: the saves, a deleted product, a stopped read and an index that cannot be used."""
+    saves = []
+    real_save = tensors.tensor_index._save
+
+    def recording(*args, **kwargs):
+        saves.append(args[0])
+        return real_save(*args, **kwargs)
+
+    tensors.tensor_index._save = recording
+    try:
+        listing()  # the index as the folder is now
+        saves.clear()
+        kept = {}
+        OPENED.clear()
+        tensors.find_products(TF, kept)
+        opened = sorted(OPENED)
+        check(opened == [CUT] and not saves, f"8 a new launch that found every entry in the index opened {opened} "
+                                             f"and wrote the index {len(saves)} times")
+        tensors.find_products(TF, kept)
+        check(len(saves) == 0, f"8 a second listing with the same dict wrote the index ({len(saves)} saves in all)")
+    finally:
+        tensors.tensor_index._save = real_save
+
+    gone = "P39_te"
+    for suffix in (".csv", ".json"):
+        (TF / f"{gone}{suffix}").unlink()
+    products, _opened = listing()
+    held = json.loads(INDEX.read_text(encoding="utf-8")).get("products", {})
+    check(gone not in held and gone not in {p["stem"] for p in products},
+          f"9 after {gone} was deleted the index holds it: {gone in held}; listed: "
+          f"{gone in {p['stem'] for p in products}}")
+    count -= 1
+
+    changed = ["P05_te", "P06_te"]
+    for stem in changed:
+        path = TF / f"{stem}.json"
+        later = path.stat().st_mtime_ns + 7_000_000_000
+        os.utime(path, ns=(later, later))
+    before = index_state()
+    asked = []
+
+    def stop() -> bool:
+        asked.append(1)
+        return len(asked) >= 2
+
+    OPENED.clear()
+    try:
+        tensors.find_products(TF, {}, stop=stop)
+        stopped = "not stopped"
+    except tensors.ReadStopped:
+        stopped = "stopped"
+    opened = sorted(OPENED)
+    check(stopped == "stopped" and opened == changed[:1] and index_state() == before,
+          f"10 a listing {stopped} after it read {opened} left the index as it was: {index_state() == before}")
+    listing()
+
+    good = INDEX.read_text(encoding="utf-8")
+    infinite = json.loads(good)
+    first = sorted(infinite["products"])[0]
+    infinite["products"][first]["mtime_ns"] = float("inf")
+    for label, damaged in (("with a stamp of Infinity", json.dumps(infinite)),
+                           ("nested 100,000 deep", "[" * 100_000 + "]" * 100_000)):
+        INDEX.write_text(damaged, encoding="utf-8")
+        try:
+            products, opened = listing()
+        except Exception as exc:  # noqa: BLE001 (the criterion: nothing raises)
+            check(False, f"11 an index {label}: the listing raised {type(exc).__name__}")
+            continue
+        check(len(opened) == count, f"11 an index {label}: the listing opened {len(opened)} of {count} sidecars")
+        same_as_reference(products, f"11 an index {label}")
+        products, opened = listing()
+        check(opened == [CUT], f"11 an index {label} was replaced: the next new launch opened {opened}")
+
+    INDEX.write_text(good, encoding="utf-8")  # a whole index again, whatever the cases above left
+    lacking = json.loads(good)
+    stem = next(s for s, entry in sorted(lacking["products"].items()) if entry["facts"])
+    del lacking["products"][stem]["facts"]["local"]
+    INDEX.write_text(json.dumps(lacking), encoding="utf-8")
+    try:
+        products, opened = listing()
+    except Exception as exc:  # noqa: BLE001 (the criterion: nothing raises)
+        check(False, f"11 facts without local: the listing raised {type(exc).__name__}: {exc}")
+        return
+    check(opened == sorted([CUT, stem]), f"11 facts of {stem} without local: the listing opened {opened}")
+    try:
+        same_as_reference(products, "11 facts without local")
+    except KeyError as exc:  # the texts of facts without a key cannot be made
+        check(False, f"11 facts without local: the texts of the listing raised KeyError: {exc}")
+
+
 def main() -> int:
     """Run the criteria and return 1 on any failure."""
     print(__doc__.split("**This test fails if**")[1].rstrip())
@@ -240,7 +352,10 @@ def main() -> int:
     write_product("P40_te", sidecar(40))
     bigger = sidecar(1)
     bigger["tag"] = "rewritten"
-    (TF / f"{stems[1]}.json").write_text(json.dumps(bigger, indent=1), encoding="utf-8")
+    first_path = TF / f"{stems[1]}.json"
+    first_status = first_path.stat()
+    first_path.write_text(json.dumps(bigger, indent=1), encoding="utf-8")
+    os.utime(first_path, ns=(first_status.st_atime_ns, first_status.st_mtime_ns))
     path = TF / f"{stems[2]}.json"
     text = path.read_text(encoding="utf-8")
     swapped = text.replace('"late"', '"LATE"') if '"late"' in text else text.replace('"swap"', '"SWAP"')
@@ -252,6 +367,8 @@ def main() -> int:
         (TF / f"{stems[3]}{suffix}").unlink()
     products, opened = listing()
     want = sorted([CUT, "P40_te", stems[1], stems[2]])
+    check(first_path.stat().st_mtime_ns == first_status.st_mtime_ns and first_path.stat().st_size
+          != first_status.st_size, "3 the first rewrite kept the sidecar's time and changed its size")
     check(path.stat().st_size == size and swapped != text, "3 the second rewrite kept the sidecar's size")
     check(opened == want, f"3 after the changes a new launch opened {opened} (expected {want})")
     same_as_reference(products, "3 after the changes")
@@ -332,6 +449,8 @@ def main() -> int:
     total = f"of {count:,} sidecars"
     check(bool(messages) and all(total in m for m in messages),
           f"7 the progress lines name how many of how many: {messages[:2]}")
+
+    more_criteria(count)
 
     print(f"\n   mt_workbench from {mt_workbench.__file__}")
     if failures:

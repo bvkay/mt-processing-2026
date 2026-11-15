@@ -89,7 +89,15 @@ Usage:
     script's figure, or the tab does not draw through
     `intersite.draw_estimate`, or no PNG is written;
 12. (View EDIs) the View EDIs tab lists anything but the one EDI;
-13. any Qt slot raised, or a job was started.
+13. any Qt slot raised, or a job was started;
+14. (another survey during a read) on a tab of its own, after another tf
+    folder is opened while a slow read of the first one runs, a row of the
+    first folder or its progress line is shown, the first read goes on to
+    its last sidecar, or the rows of the new folder are not listed at the
+    end;
+15. (a read that fails) once a read that raises has ended, the status line
+    does not say that the folder could not be listed, or the next show of
+    the tab does not read the folder again.
 """
 
 from __future__ import annotations
@@ -112,7 +120,7 @@ if os.environ.get("QT_QPA_PLATFORM") == "offscreen" and sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 
 from matplotlib.colors import to_rgba  # noqa: E402
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QObject, Qt, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -121,6 +129,7 @@ sys.path.insert(0, str(REPO / "tests"))
 
 from _scratch import scratch_dir  # noqa: E402
 from intersite_unit import FS2, T_START, fields, write_site  # noqa: E402
+import mt_workbench  # noqa: E402
 from mt_workbench import intersite  # noqa: E402
 from mt_workbench.gui import theme  # noqa: E402
 from mt_workbench.gui.app import MainWindow  # noqa: E402
@@ -574,6 +583,128 @@ def check_one_function(tab) -> None:
     check(calls == ["T", "M"], f"11 the tab drew through draw_estimate ({calls[1:]})")
 
 
+class StubRunner(QObject):
+    """The job runner as the tab sees it: a signal and no job."""
+
+    job_finished = Signal(int, bool)
+
+    def __init__(self):
+        super().__init__()
+        self.jobs = []
+
+
+class StubState:
+    """The shared state as the tab sees it: a tf folder that the test changes, and a runner."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        self.runner = StubRunner()
+
+    def tf_dir(self) -> Path:
+        """Return the open survey's tf folder."""
+        return self.folder
+
+
+def copies(folder: Path, letter: str, number: int) -> list[str]:
+    """Copy the products of the script into `folder` under new stems, `number` in all; return the stems."""
+    folder.mkdir(parents=True, exist_ok=True)
+    stems = []
+    for k in range(number):
+        source = RUNS[k % len(RUNS)][0]
+        stem = f"{source}_{letter}{k:02d}"
+        shutil.copy2(TF / f"{source}.csv", folder / f"{stem}.csv")
+        shutil.copy2(TF / f"{source}.json", folder / f"{stem}.json")
+        stems.append(stem)
+    return stems
+
+
+def check_survey_change_and_failure(app: QApplication) -> None:
+    """Criteria 14 and 15, on a tab of its own whose tf folder the test changes."""
+    shutil.rmtree(SCRATCH / "switch", ignore_errors=True)
+    first, second = SCRATCH / "switch" / "a" / "tf", SCRATCH / "switch" / "b" / "tf"
+    many = copies(first, "a", 15)
+    few = copies(second, "b", 2)
+    opened_first = []
+    counting = tensors.open
+
+    def slow_open(file, *args, **kwargs):
+        if str(file).endswith(".json") and Path(file).parent.resolve() == first.resolve():
+            opened_first.append(Path(file).name)
+            time.sleep(0.25)
+        return counting(file, *args, **kwargs)
+
+    tensors.open = slow_open
+    state = StubState(first)
+    tab = tensors.TensorTab(state)
+    tab.resize(900, 600)
+    tab.show()
+    end = time.time() + 10
+    while len(opened_first) < 2 and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    pump(app, 0.05)
+    progress = f"of {len(many)} sidecars"
+    shown_before = tab.status_label.text()
+    check(progress in shown_before, f"14 control: during the read of the first folder the status reads "
+                                    f"{shown_before!r}")
+    state.folder = second
+    tab.reload()
+    seen_rows, seen_lines = [], []
+    end = time.time() + 30
+    while time.time() < end:
+        app.processEvents()
+        line = tab.status_label.text()
+        parents = {Path(item.data(0, Qt.UserRole)["csv"]).parent.resolve() for item in tab.rows()}
+        if first.resolve() in parents:
+            seen_rows.append(line)
+        if progress in line or str(first) in line:
+            seen_lines.append(line)
+        if not tab.reading() and set(listed(tab)) == set(few):
+            break
+        time.sleep(0.02)
+    pump(app, 0.1)
+    check(not seen_rows and not seen_lines, f"14 after the change no row of the first folder was shown "
+                                            f"({len(seen_rows)} samples) and no line of its read "
+                                            f"({seen_lines[:1]})")
+    check(len(opened_first) < len(many), f"14 the read of the first folder stopped after {len(opened_first)} of "
+                                         f"{len(many)} sidecars")
+    check(sorted(listed(tab)) == sorted(few), f"14 the rows of the new folder at the end: {sorted(listed(tab))}")
+    tensors.open = counting
+
+    real, calls = tensors.find_products, []
+
+    def failing(*args, **kwargs):
+        calls.append("failing")
+        raise RuntimeError("the folder is held by another program")
+
+    def counted(*args, **kwargs):
+        calls.append("read")
+        return real(*args, **kwargs)
+
+    tensors.find_products = failing
+    try:
+        tab.reload()
+        settle(tab)
+        pump(app, 0.2)
+        line = tab.status_label.text()
+        check(calls == ["failing"] and "could not be listed" in line and "held" in line,
+              f"15 after the failed read the status reads {line!r}")
+        tensors.find_products = counted
+        tab.hide()
+        pump(app, 0.05)
+        tab.show()
+        settle(tab)
+        pump(app, 0.1)
+        check(calls == ["failing", "read"] and sorted(listed(tab)) == sorted(few),
+              f"15 the next show read the folder again ({calls}; {len(listed(tab))} rows)")
+    finally:
+        tensors.find_products = real
+    tab.wait()
+    tab.close()
+    tab.deleteLater()
+    pump(app, 0.05)
+
+
 def main() -> int:
     """Build the survey and its products, drive the tab, and return 1 on any failure."""
     print(__doc__.split("**This test fails if**")[1].rstrip())
@@ -631,6 +762,7 @@ def main() -> int:
     check_reload(tab, window.state.runner)
     check_unreadable(tab)
     check_one_function(tab)
+    check_survey_change_and_failure(app)
 
     window.edis_tab.reload()
     tree = window.edis_tab.tree
@@ -649,6 +781,7 @@ def main() -> int:
     check(all(Path(argv[1]).name == "fetch_basemap.py" for argv in STARTED) and not any(
         job.status == "running" for job in window.state.runner.jobs), f"13 no job started: {STARTED}")
     print(f"   the tab on {RUNS[2][0]}: {shot}")
+    print(f"   mt_workbench from {mt_workbench.__file__}")
     if failures:
         print(f"\nFAIL  view_tensors_unit ({len(failures)} failure(s))")
         for msg in failures:
