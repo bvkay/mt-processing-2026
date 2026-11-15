@@ -570,7 +570,7 @@ def main() -> None:
     pump(app, 0.05)
     status = tab.status_label.text()
     check(len(recorded) == jobs and len(BOXES) == opened and "waits for an archive read" in status,
-          f"(5) while a reader holds the archive lock nothing is queued, no box opens and the status line says "
+          f"(5) while a reader holds the archive lock no job is queued, no box opens and the status line says "
           f"the command waits: {status!r}")
     state.archive_lock.release(holder)
     pump(app, 0.1)

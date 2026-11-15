@@ -30,8 +30,9 @@ with ``background=True`` and is refused while a foreground reader waits or
 holds a claim (`hold_back`). On a release the foreground readers retry
 first; a waiter that does not take the lock then no longer waits, and the
 background readers are called again. The Metadata tab's rebuild after a
-Save takes no part in this: it is not a taker of the lock, and waits until
-the lock is free before its job starts.
+Save is not a taker of the lock: while it waits for a free lock it asks
+the holder to give the lock up (`wait_for`) and holds the background
+readers back (`hold_back`) until its job has started.
 
 @author: ben kay (ben@auscope.org.au)
 

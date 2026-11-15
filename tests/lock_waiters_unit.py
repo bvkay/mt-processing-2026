@@ -17,6 +17,14 @@ to E", station P30, remote P31, base P29 and the window from hour 31 to
 hour 34, and Add to queue is pressed once the chart's first batch of 16
 has read two archives.
 
+The Metadata tab's Save starts a rebuild job of a site whose swap box
+changed, once no reader holds an archive open. On the same survey, with a
+raw folder per site (`State.raw_sites` is replaced) and `JobRunner.run_now`
+replaced by a recorder that starts nothing, P30's "Ex and Ey swapped" box
+is ticked and Save survey.yaml is pressed: while a batch is in flight,
+while a stand-in foreground reader holds the lock, and with no read at
+all. One case runs in a `MainWindow`, closed while the rebuild waits.
+
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/lock_waiters_unit.py
 
@@ -46,7 +54,26 @@ Usage:
    same sites, window and runs, or open a box, or a press reads a run
    list other than once per site;
 7. a Qt slot raised, a warning box opened, or the lock is left with a
-   holder, a claim or a waiter after an opening.
+   holder, a claim or a waiter after an opening;
+8. a Save pressed while the chart's batch is in flight starts its
+   rebuild job later than 0.6 s after the Save, or a chart read starts
+   between the release of the lock before the job and the start of the
+   job, or a reader holds the lock when the job starts;
+9. that Save starts other than one job, or a claim on the lock is left
+   once the job has started, or afterwards an archive is read by the
+   chart other than once, or not read;
+10. while a foreground reader holds the lock, the Save starts a job or
+    holds no claim; or, at that reader's release, a foreground reader may
+    not take the lock or a background reader may; or then the job does
+    not start, or the claim does not end;
+11. a rebuild that waits for a running job of the queue holds a claim on
+    the lock, or a background reader may not take the free lock meanwhile;
+12. the claim is held on, or the rebuild is started, after another survey
+    was opened while the rebuild waited for the lock, or after the window
+    was closed while it waited; or no claim was held while it waited;
+13. the lock is left with a holder, a claim or a waiter after a Save;
+14. with no read in flight the Save starts other than one job, the
+    rebuild of P30 with its command line, at once.
 """
 
 from __future__ import annotations
@@ -77,7 +104,8 @@ from mt_workbench import stacks  # noqa: E402
 from mt_workbench.gui import availability  # noqa: E402
 from mt_workbench.gui import availability_model as model  # noqa: E402
 from mt_workbench.gui.app import State  # noqa: E402
-from mt_workbench.gui.tabs import process  # noqa: E402
+from mt_workbench.gui.jobs import JobRunner  # noqa: E402
+from mt_workbench.gui.tabs import metadata, process  # noqa: E402
 
 SCRATCH = scratch_dir("lock_waiters_unit")
 SITES = [f"P{i:02d}" for i in range(1, 41)]
@@ -359,6 +387,209 @@ def part_a(app) -> None:
         run.close()
 
 
+JOBS: list[tuple[float, str, list[str], str | None]] = []  # (time, label, argv, lock holder) per rebuild started
+LOCKS: list = []  # the archive lock of the case running, read when a job starts
+
+
+def _recording_run_now(self, label, argv, **details):
+    """Stand-in for `JobRunner.run_now`: record a rebuild job and start nothing."""
+    if label.startswith(metadata.REBUILD):
+        holder = LOCKS[-1].holder if LOCKS else None
+        JOBS.append((time.perf_counter(), label, [str(a) for a in argv],
+                     None if holder is None else type(holder).__name__))
+    return -1
+
+
+def _raw_sites(self) -> dict:
+    """Stand-in for `State.raw_sites`: every declared site has a folder under data_root."""
+    if self.survey is None:
+        return {}
+    root = Path(self.survey.data_root)
+    return {site: root / site for site in (self.survey.config.get("sites") or {})}
+
+
+def write_survey_b(folder: Path) -> Path:
+    """Write the survey of part A with a position per site entry (Save edits block entries) and a raw folder per site."""
+    path = write_survey(folder)
+    survey = yaml.safe_load(path.read_text(encoding="utf-8"))
+    survey["sites"] = {s: {"latitude": -31.0 - i / 100, "longitude": 140.5} for i, s in enumerate(SITES)}
+    path.write_text(yaml.safe_dump(survey, sort_keys=False), encoding="utf-8")
+    for site in SITES:
+        (folder / "no_drive" / site).mkdir(parents=True)
+    return path
+
+
+def tick_and_save(tab, site: str = STATION) -> bool:
+    """Tick the site's "Ex and Ey swapped" box and press Save survey.yaml."""
+    from PySide6.QtCore import Qt
+
+    row = next(r for r in range(tab.table.rowCount()) if tab.table.item(r, 0).text() == site)
+    tab.table.item(row, metadata.COLUMNS.index("swap_e")).setCheckState(Qt.Checked)
+    return tab.save()
+
+
+class SaveOpening:
+    """A State, an availability chart and a Metadata tab on a fresh copy of the survey; the chart reads when `reads`."""
+
+    def __init__(self, app, label: str, reads: bool = True):
+        READS.clear()
+        ASKED.clear()
+        JOBS.clear()
+        self.app = app
+        self.state = State(REPO)
+        self.chart = availability.AvailabilityChart(self.state)
+        self.tab = metadata.MetadataTab(self.state)
+        self.survey_yaml = write_survey_b(SCRATCH / label)
+        self.state.open_survey(self.survey_yaml, fetch_basemap=False)
+        LOCKS[:] = [self.state.archive_lock]
+        self.tab.reload()
+        if reads:
+            self.chart.reload()
+
+    in_flight = Opening.in_flight
+    done = Opening.done
+    run_until = Opening.run_until
+    counts = Opening.counts
+
+    def close(self) -> None:
+        """Wait for the reads in flight and close the views."""
+        self.chart.wait()
+        self.state.masks_reader.wait()
+        self.chart.close()
+        self.tab.close()
+        self.app.processEvents()
+
+
+def part_b(app) -> None:
+    """Clauses 8 to 13 for the rebuild a Save starts."""
+    background = object()  # a background reader that only asks whether it may take the lock
+    # (8) (9): a Save while a batch is in flight
+    run = SaveOpening(app, "b_save")
+    try:
+        lock = run.state.archive_lock
+        freed: list[float] = []  # the times the lock became free
+        asked_up: list[float] = []  # the times a holder was asked to give the lock up
+        lock.changed.connect(lambda: freed.append(time.perf_counter()) if lock.holder is None else None)
+        lock.give_up.connect(lambda: asked_up.append(time.perf_counter()))
+        pressed = run.run_until(run.in_flight, 30)
+        t_save = time.perf_counter()
+        saved = tick_and_save(run.tab)
+        run.run_until(lambda: JOBS, 30)
+        t_job = JOBS[0][0] if JOBS else float("inf")
+        claims_after = list(lock._claims)
+        t_free = max((t for t in freed if t <= t_job), default=t_save)
+        t_ask = min((t for t in asked_up if t >= t_save), default=float("inf"))
+        between = [r[0] for r in READS if t_free <= r[1] < t_job]
+        before_ask = [r[0] for r in READS if t_save <= r[1] < min(t_ask, t_job)]
+        run.run_until(run.done, 60)
+        pump(app, 0.3)
+        twice, asked, unread = run.counts()
+        held = JOBS[0][3] if JOBS else "no job"
+        check(8, pressed and saved and t_job - t_save <= 0.6 and not between and held is None,
+              f"lock holder when the job started: {held}; "
+              f"the rebuild job started {t_job - t_save:.2f} s after the Save (want <= 0.6 s; one archive is "
+              f"{READ_S} s); chart reads started between the release before the job and the job: "
+              f"{between or 'none'} (reads started during the Save, before it asked for the lock: "
+              f"{before_ask or 'none'})")
+        check(9, len(JOBS) == 1 and not claims_after and not twice and not asked and not unread,
+              f"jobs started {len(JOBS)} (want 1); claims on the lock once it started {len(claims_after)}; archives "
+              f"read more than once {twice or 'none'}, asked other than once {asked or 'none'}, unread "
+              f"{unread or 'none'} ({len(READS)} reads)")
+        check(13, not lock_state(run.state.archive_lock),
+              f"the lock after the Save: {lock_state(run.state.archive_lock) or 'clean'}")
+    finally:
+        run.close()
+
+    # (10) (11): a reader holds the lock; the claim, a foreground reader first, a job of the queue waited for
+    run = SaveOpening(app, "b_held", reads=False)
+    try:
+        lock, holder, other = run.state.archive_lock, object(), object()
+        lock.acquire(holder)
+        tick_and_save(run.tab)
+        claimed = run.tab in lock._claims and not JOBS
+        lock.release(holder)
+        fore_first = lock.can_take(other) and not lock.can_take(background, background=True)
+        run.run_until(lambda: JOBS, 5)
+        started = len(JOBS) == 1 and not lock._claims and lock.can_take(background, background=True)
+        check(10, claimed and fore_first and started,
+              f"while a reader held the lock the Save started no job and held a claim: {claimed}; at the release a "
+              f"foreground reader may take the lock and a background one may not: {fore_first}; then the job "
+              f"started and the claim ended: {started} ({len(JOBS)} job(s), {len(lock._claims)} claim(s))")
+    finally:
+        run.close()
+    run = SaveOpening(app, "b_job", reads=False)
+    try:
+        lock, holder = run.state.archive_lock, object()
+        lock.acquire(holder)
+        tick_and_save(run.tab, "P30")
+        claimed = run.tab in lock._claims
+        run.state.runner._process = object()  # a job of the queue runs from here on
+        lock.release(holder)
+        pump(app, 0.2)
+        while_job = len(lock._claims)
+        free = lock.can_take(background, background=True)
+        run.state.runner._process = None
+        check(11, claimed and while_job == 0 and free and not JOBS,
+              f"claim while the lock was held: {claimed}; claims while a job of the queue runs: {while_job} "
+              f"(want 0); a background reader may take the lock meanwhile: {free}; rebuilds started {len(JOBS)}")
+    finally:
+        run.state.runner._process = None
+        run.close()
+
+    # (12): another survey opened while the rebuild waits, and the window closed while it waits
+    run = SaveOpening(app, "b_survey", reads=False)
+    try:
+        lock, holder = run.state.archive_lock, object()
+        lock.acquire(holder)
+        tick_and_save(run.tab)
+        claimed = run.tab in lock._claims
+        run.state.open_survey(write_survey_b(SCRATCH / "b_survey_other"), fetch_basemap=False)
+        after_open = len(lock._claims)
+        lock.release(holder)
+        pump(app, 0.3)
+        survey_ok = claimed and after_open == 0 and not JOBS and lock.can_take(background, background=True)
+        survey_note = (f"another survey: claim while waiting {claimed}, claims after the opening {after_open}, "
+                       f"rebuilds started {len(JOBS)}")
+    finally:
+        run.close()
+    from mt_workbench.gui.app import MainWindow
+
+    JOBS.clear()
+    window = MainWindow(survey_yaml=write_survey_b(SCRATCH / "b_close"))
+    try:
+        pump(app, 0.3)
+        lock, holder = window.state.archive_lock, object()
+        lock.acquire(holder)
+        tick_and_save(window.metadata_tab)
+        claimed = window.metadata_tab in lock._claims
+        window.close()
+        after_close = len(lock._claims)
+        lock.release(holder)
+        pump(app, 0.3)
+        close_ok = claimed and after_close == 0 and not JOBS
+        close_note = (f"window closed: claim while waiting {claimed}, claims after the close {after_close}, rebuilds "
+                      f"started {len(JOBS)}")
+    finally:
+        window.deleteLater()
+        app.processEvents()
+    check(12, survey_ok and close_ok, f"{survey_note}; {close_note}")
+
+    # (14): with no read in flight the Save starts its job at once, as before
+    run = SaveOpening(app, "b_free")
+    try:
+        run.run_until(run.done, 60)
+        pump(app, 0.3)
+        saved = tick_and_save(run.tab)
+        want = run.tab.rebuild_command(STATION)
+        check(14, saved and [(j[1], j[2]) for j in JOBS] == [(f"{metadata.REBUILD} {STATION}", [str(a) for a in want])],
+              f"lock free: the Save started {[(j[1], j[2][3:]) for j in JOBS]} at once (want one "
+              f"'{metadata.REBUILD} {STATION}' with the rebuild command line)")
+        check(13, not lock_state(run.state.archive_lock),
+              f"the lock after the Save with no read: {lock_state(run.state.archive_lock) or 'clean'}")
+    finally:
+        run.close()
+
+
 def main() -> int:
     """Run the parts; return 0 on success."""
     print(f"mt_workbench imported from {mt_workbench.__file__}")
@@ -371,9 +602,15 @@ def main() -> int:
     model.read_runs = _slow_read_runs
     model.RunsCache.read = _counted_cache_read
     process._archive_runs = _stand_in_archive_runs
+    real_run_now, real_raw_sites = JobRunner.run_now, State.raw_sites
+    JobRunner.run_now = _recording_run_now
+    State.raw_sites = _raw_sites
     try:
         part_a(app)
+        part_b(app)
     finally:
+        JobRunner.run_now = real_run_now
+        State.raw_sites = real_raw_sites
         model.read_runs = _real_read_runs
         model.RunsCache.read = _real_cache_read
         process._archive_runs = _real_archive_runs

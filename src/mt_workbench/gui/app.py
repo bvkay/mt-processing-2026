@@ -711,12 +711,14 @@ class MainWindow(QMainWindow):
 
         Qt aborts the process if a running QThread is destroyed with its
         parent window. A tree read takes under a second and a segment QC up
-        to a minute. The console strip and the loguru sink are detached
+        to a minute. A tensor press or a Save's rebuild still waiting for
+        the archive lock is dropped first. The console strip and the loguru sink are detached
         first, so a log line arriving during teardown is dropped.
         """
         self.console.begin_shutdown()
         logger.remove(self._log_sink_id)
         self.process_tab.stop_waiting()  # a tensor press waiting for the archive lock is not finished
+        self.metadata_tab.stop_waiting()  # a Save's rebuild waiting for the lock is not started
         self.timeseries_tab.wait_for_read()
         self.process_tab.window_bar.wait_for_read()
         self.state.segment_store.wait()

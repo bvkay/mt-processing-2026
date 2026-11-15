@@ -164,7 +164,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `availability_pass_unit.py`: Stacks tab: the chart works its rows out once, after the last batch of reads. *window*
 - `runs_index_unit.py`: Stacks tab: the runs kept in `<workspace>/mth5/runs_index.json`, used in a new process only while the archive is unchanged. *window*
 - `archive_lock_unit.py`: the archive lock's foreground and background readers: a window click stops the chart's batch at its next archive. *window*
-- `lock_waiters_unit.py`: the Process tab's tensor command line waits for the archive lock and finishes the press by itself. *window*
+- `lock_waiters_unit.py`: the Process tab's tensor command line waits for the archive lock and finishes the press by itself; the rebuild a Save of the Metadata tab starts holds the chart's reads back until its job has started. *window*
 - `stack_check_unit.py`: Stacks tab: the member check. *window*
 - `stacks_tab_unit.py`: Stacks tab and the recipe picker. *window*
 - `stacks_tab_shots.py`: not a test: figures of the member check (`--out DIR`). *window*

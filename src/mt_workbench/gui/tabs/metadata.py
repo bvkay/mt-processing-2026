@@ -75,7 +75,9 @@ not for scripts/new_survey.py, which only adds sites to a file that
 exists, `rewriting_script`). A Save that changes a swap box or the
 electric gain of a site with an archive then builds that archive again by
 itself, with the job Rebuild archive starts, one site after another
-(`_advance`), and selects again the window the reopening cleared
+(`_advance`): a job starts once no reader of the window holds an archive
+open, and while it waits the background reads are held back
+(`State.archive_lock`). The tab then selects again the window the reopening cleared
 (`_reselect`); a swap equal to what the archive records starts no job. Such a
 Save is refused, the file unwritten and the edits kept, while a job runs or
 when the site's raw data folder is not found. When a job ends, the row's
@@ -624,6 +626,7 @@ class MetadataTab(QWidget):
         self.state.runner.job_finished.connect(self._job_finished)
         self.state.runner.queue_changed.connect(self._update_rebuild)  # a job started or ended
         self.state.archive_lock.changed.connect(self._lock_changed)  # a read a Save's rebuild waits for ended
+        self.state.survey_changed.connect(self._survey_opened)  # drops the rebuilds a Save left waiting
         self._set_enabled(False)
 
     # ------------------------------------------------------------ filling
@@ -1105,23 +1108,39 @@ class MetadataTab(QWidget):
         """Start the next rebuild of a Save when none of them runs and the runner is free.
 
         Called after a Save, after every job that ends and when the archive
-        lock is released: a job of the Process tab's queue that runs
-        meanwhile is waited for, and so is a read of an archive in flight
+        lock changes: a job of the Process tab's queue that runs meanwhile
+        is waited for, and so is a read of an archive in flight
         (`State.archive_lock`), which would hold the file the job deletes; a
         survey opened in between drops the sites still waiting (their marks
         show on the swap boxes when the survey is opened again).
+
+        While it waits for the lock the tab asks the holder to give it up
+        (`ArchiveLock.wait_for`: a batch of the availability chart stops at
+        its next archive) and holds the background readers back
+        (`ArchiveLock.hold_back`), so the job starts at the first moment no
+        reader holds a file open. The claim ends when the job has started,
+        while a job of the queue is waited for, when the sites waiting are
+        dropped, and when the window closes (`stop_waiting`). A foreground
+        reader, such as a click on a window, may still take the lock first.
         """
         if self._applying is not None or not self._apply:
             return
         if self.state.survey_yaml != self._apply_yaml:
-            logger.info(f"Save survey.yaml: another survey was opened, not built again: "
-                        f"{', '.join(site for site, _keys in self._apply)}")
-            self._apply = []
+            self._drop_apply()
             return
-        if self.state.runner.running or self.state.archive_lock.busy:
-            return  # the next job_finished, or the lock's release, calls this again
+        lock = self.state.archive_lock
+        if self.state.runner.running:
+            lock.let_go(self)  # the claim is for the wait on the lock alone
+            return  # the next job_finished calls this again
+        if lock.busy:
+            lock.wait_for(self)
+            lock.hold_back(self)
+            return  # the lock's release calls this again (`_lock_changed`)
         site, keys = self._applying = self._apply.pop(0)
-        self.state.runner.run_now(f"{REBUILD} {site}", self.rebuild_command(site), station=site)
+        try:
+            self.state.runner.run_now(f"{REBUILD} {site}", self.rebuild_command(site), station=site)
+        finally:
+            lock.let_go(self)  # after the job has started: the background readers go on
         self._refresh_archive_cells(site)  # no archive and no mark while its job runs (`State.has_archive`)
         before = ""
         if self._applied:
@@ -1131,8 +1150,37 @@ class MetadataTab(QWidget):
                      f"data ...", tip=self._saved_tip)
         self._update_rebuild()
 
+    def _drop_apply(self) -> None:
+        """Drop the rebuilds of a Save still waiting after another survey was opened, and end the tab's claim."""
+        if self._apply:
+            logger.info(f"Save survey.yaml: another survey was opened, not built again: "
+                        f"{', '.join(site for site, _keys in self._apply)}")
+        self._apply = []
+        self.state.archive_lock.let_go(self)
+
+    def _survey_opened(self) -> None:
+        """Drop the rebuilds still waiting for the lock or a job when another survey is opened."""
+        if self._apply and self._applying is None and self.state.survey_yaml != self._apply_yaml:
+            self._drop_apply()
+
+    def stop_waiting(self) -> None:
+        """End the claim on the archive lock of a rebuild still waiting; the window calls this when it closes.
+
+        The sites still waiting are not built: their marks show on the swap
+        boxes when the survey is opened again.
+        """
+        if self._apply:
+            logger.info(f"Save survey.yaml: the window closed, not built again: "
+                        f"{', '.join(site for site, _keys in self._apply)}")
+        self._apply = []
+        self.state.archive_lock.let_go(self)
+
     def _lock_changed(self) -> None:
-        """Start a Save's next rebuild once the archive lock is free, after the slot that released it returns."""
+        """Start a Save's next rebuild once the archive lock is free, after the slot that released it returns.
+
+        The tab's claim (`_advance`) keeps the background readers off the
+        lock during that turn of the event loop.
+        """
         if self._apply and self._applying is None:
             QTimer.singleShot(0, self._advance)
         if self._reread and not self.state.archive_lock.busy:
@@ -1198,6 +1246,7 @@ class MetadataTab(QWidget):
         """
         self._stopped = True
         dropped, self._apply = self._apply, []
+        self.state.archive_lock.let_go(self)  # a claim of a rebuild waiting for the lock (`_advance`)
         self._applied.extend((site, keys, False) for site, keys in dropped)
         if dropped:
             logger.info(f"Save survey.yaml: stopped, not built again: {', '.join(site for site, _keys in dropped)}")

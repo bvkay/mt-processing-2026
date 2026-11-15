@@ -708,7 +708,7 @@ class ProcessTab(QWidget):
         return self._finish(which, *lines)
 
     def _finish(self, which: str, name, answers: dict, why: str):
-        """Queue what a tensor press read, or show why nothing is queued.
+        """Queue what a tensor press read, or show in a box why no run is queued.
 
         Args:
             which (str): "one" (Add to queue) or "star" (Add every site on this base).
