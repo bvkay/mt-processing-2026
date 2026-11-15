@@ -94,7 +94,9 @@ Usage:
     folder is opened while a slow read of the first one runs, a row of the
     first folder or its progress line is shown, the first read goes on to
     its last sidecar, or the rows of the new folder are not listed at the
-    end;
+    end; or a progress line of the first read delivered after the change,
+    while that read is still in flight (as a queued signal lands), is shown
+    in the status line or kept as the tab's reading text;
 15. (a read that fails) once a read that raises has ended, the status line
     does not say that the folder could not be listed, or the next show of
     the tab does not read the folder again.
@@ -649,6 +651,13 @@ def check_survey_change_and_failure(app: QApplication) -> None:
                                     f"{shown_before!r}")
     state.folder = second
     tab.reload()
+    late = f"reading tensor products: 7 {progress}"
+    in_flight = tab.reading() and tab._reading_dir == first
+    tab._progress(50, late)  # the slot of the first read's progress signal, as a queued signal calls it
+    shown, kept = tab.status_label.text(), tab._reading_text
+    check(in_flight and late not in (shown, kept) and str(second) in shown and str(second) in kept,
+          f"14 a progress line of the first read delivered after the change (read in flight: {in_flight}) left "
+          f"the status {shown!r} and the reading text {kept!r}")
     seen_rows, seen_lines = [], []
     end = time.time() + 30
     while time.time() < end:
