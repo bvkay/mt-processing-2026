@@ -938,6 +938,29 @@ def curve_data(plot, index: int = 0):
     return np.asarray(x, dtype=float), np.asarray(y, dtype=float)
 
 
+def window_points(segment, x, y):
+    """Return the samples of a Segment that hold data and the positions of the curve points at them.
+
+    A Time Series curve holds the samples outside the Segment's gaps, each at
+    its own time, and one break point per gap (y NaN, at a sample of the gap).
+    The count of points is asserted here.
+
+    Returns:
+        tuple[np.ndarray, np.ndarray]: The sample indices that hold data, and
+        the index into `x` and `y` of the point at each of them.
+    """
+    covered = np.ones(segment.n, bool)
+    for a, b in segment.gaps:
+        covered[a:b] = False
+    data = np.flatnonzero(covered)
+    assert y.size == data.size + len(segment.gaps), (
+        f"{y.size} points for {data.size} samples with data and {len(segment.gaps)} gaps")
+    k = np.clip(np.rint(x * segment.sample_rate).astype(np.int64), 0, segment.n - 1)
+    at = np.flatnonzero(covered[k])
+    assert np.array_equal(k[at], data), "a sample with data is not at its own time in the curve"
+    return data, at
+
+
 def edi_curves(axes):
     """Return [(period, value)] of the data line inside each error-bar container of a matplotlib axes.
 
@@ -1185,10 +1208,12 @@ def check_panels(app, ts, look, truth_comp, truth) -> None:
         assert text.startswith(f"{name} ("), f"{comp}: labelled {text!r}, expected {name} (..."
         pen = pg.mkPen(plot.getPlotItem().listDataItems()[0].opts["pen"]).color().name()
         assert pen == want_pen.lower(), f"{comp}: pen {pen}, expected {want_pen}"
-    _x, shown = curve_data(ts.plots[ts.comps.index(truth_comp)])
+    x, shown = curve_data(ts.plots[ts.comps.index(truth_comp)])
+    assert truth.size == ts.segment.n, (truth.size, ts.segment.n)
+    data, at = window_points(ts.segment, x, shown)
     atol = 1e-6 * float(np.ptp(truth))
-    assert shown.size == truth.size and np.allclose(shown, truth, rtol=0, atol=atol), (
-        f"{truth_comp} as plotted differs from the file by up to {np.max(np.abs(shown - truth)):g}")
+    assert np.allclose(shown[at], truth[data], rtol=0, atol=atol), (
+        f"{truth_comp} as plotted differs from the file by up to {np.max(np.abs(shown[at] - truth[data])):g}")
 
 
 def check_spectra(spectra, titles) -> None:
@@ -2089,7 +2114,8 @@ def main() -> int:
     assert SITE in ts.hint_label.text(), ts.hint_label.text()
     for comp, plot in zip(EXPECTED_CHANNELS, ts.plots):
         x, y = curve_data(plot)
-        assert y.size == WINDOW_SAMPLES and np.isfinite(y).mean() > 0.99, f"{comp}: {np.isfinite(y).sum()} finite"
+        _data, at = window_points(segment, x, y)
+        assert np.isfinite(y[at]).sum() > 0.99 * WINDOW_SAMPLES, f"{comp}: {np.isfinite(y).sum()} finite"
         limits = plot.getViewBox().state["limits"]["xLimits"]
         assert limits == [0.0, WINDOW_SAMPLES / fs], f"{comp}: x limits {limits}"
     lo, hi = ts.visible_seconds()
@@ -2125,14 +2151,17 @@ def main() -> int:
     raw = independent_ex(SITE, win_start, CHECK_S)
     expected = raw / segment.gains["ex"]
     got = segment.arrays["ex"][:n_check].astype("float64") + segment.offsets["ex"]
-    _x, shown = curve_data(ts.plots[ts.comps.index("ex")])
+    x_ex, shown = curve_data(ts.plots[ts.comps.index("ex")])
+    data, at = window_points(segment, x_ex, shown)
+    first = data < n_check  # the samples with data in the first CHECK_S s
+    shown_first, expected_first = shown[at[first]], expected[data[first]]
     spread = float(np.ptp(expected))
     atol = 1e-6 * spread
     diff = float(np.max(np.abs(got - expected)))
     assert np.allclose(got, expected, rtol=0, atol=atol), (
         f"ex from the Segment differs from h5py by up to {diff:g} mV/km (atol {atol:g})")
-    diff_shown = float(np.max(np.abs(shown[:n_check] - expected)))
-    assert np.allclose(shown[:n_check], expected, rtol=0, atol=atol), (
+    diff_shown = float(np.max(np.abs(shown_first - expected_first)))
+    assert np.allclose(shown_first, expected_first, rtol=0, atol=atol), (
         f"ex as plotted differs from h5py by up to {diff_shown:g} mV/km")
     print(f"(5) ex over the first {CHECK_S:.0f} s: Segment + offset and the plot both allclose to the "
           f"h5py read (max |diff| {diff:.3g} / {diff_shown:.3g} mV/km, atol {atol:.3g}, "
