@@ -117,7 +117,7 @@ class ArchiveLock(QObject):
         return not (background and self.foreground_waiting)
 
     def wait_for(self, holder) -> None:
-        """Note that the foreground reader `holder` waits for the lock; ask a background holder to give it up.
+        """Record the foreground reader `holder` as waiting for the lock; ask a background holder to give it up.
 
         Called by a foreground reader that found the lock held. The note
         lasts until the next release.
