@@ -45,12 +45,13 @@ adds what mt-workbench needs on top:
   ex, ey: the dipole (mV/km to mV), `MV_TO_V` (mV to V), the receiver's
   curve (V to V); hx, hy, hz: the coil table named by the coil's serial
   (`COIL_PREFIX`, nT to mV), the H input polarity (`H_POLARITY`, mV to
-  mV, gain -1), `MV_TO_V`, the receiver's curve. mt-io's
-  chain carries a `v_to_mv` stage of gain 1000 where the divide needs
-  1/1000, so that calibrated E and H come out 10^6 too small; it is
-  replaced, after checking that it is that stage. mt-io reads no coil
-  response (`get_sensor_filter` is a stub), so the coil's
-  ``<serial>_*.scal.json`` is attached here. The Phoenix records H with
+  mV, gain -1), `MV_TO_V`, the receiver's curve. Older mt-io
+  carries a `v_to_mv` stage of gain 1000 where the divide needs 1/1000
+  (calibrated E and H 10^6 too small); newer mt-io carries `mv_to_v` of
+  gain 1/1000. Either is checked to be that stage and written as
+  `MV_TO_V`, so the archive does not depend on the mt-io version. The
+  coil's ``<serial>_*.scal.json`` is attached here, and mt-io is not given
+  it (a newer mt-io would add a coil stage of its own). The Phoenix records H with
   the sign of the LEMI-423's recorded H (the stored volts and counts are
   in phase); mt-workbench's convention (lemimt's, the LEMI-423 chain's
   `lemi423_b_scale` of gain -1000) negates H, and the polarity stage puts
@@ -116,11 +117,18 @@ _STAMP_TOLERANCE_S = 1e-6
 # a file joins the run before it when it starts within this many samples of that run's end
 _JOIN_TOLERANCE_SAMPLES = 0.5
 # the stage that turns the receiver's recorded volts into the millivolts the coil and dipole stages
-# give: mV in, V out, gain 1/1000. It takes the place of mt-io's `v_to_mv` (V in, mV out, gain 1000)
+# give: mV in, V out, gain 1/1000. It takes the place of mt-io's own units stage, written under this
+# name with the same gain, units and comment whichever form mt-io gives (`_units_stage`)
 MV_TO_V = "phoenix_mv_to_v"
-# mt-io's stage it replaces, and that stage's gain
+MV_TO_V_GAIN = 1.0e-3
+# mt-io's units stage in older mt-io: V in, mV out, gain 1000, pointing the wrong way (10^6 off when divided
+# out; docs/upstream_issues.md 62); and the form that replaces it in newer mt-io: mV in, V out, gain 1/1000
 MTIO_V_TO_MV = "v_to_mv"
 MTIO_V_TO_MV_GAIN = 1000.0
+MTIO_MV_TO_V = "mv_to_v"
+# each form mt-io gives, by name: (gain, units in, units out)
+MTIO_UNITS_STAGES = {MTIO_V_TO_MV: (MTIO_V_TO_MV_GAIN, "Volt", "milliVolt"),
+                     MTIO_MV_TO_V: (MV_TO_V_GAIN, "milliVolt", "Volt")}
 # the name of a coil's response stage: the prefix and the coil's serial alone (the scal file's own
 # name carries the receiver the coil was calibrated on, which is not the one it recorded on)
 COIL_PREFIX = "phoenix_coil_"
@@ -135,8 +143,9 @@ H_POLARITY_GAIN = -1.0
 H_POLARITY_COMMENT = ("Phoenix H into mt-workbench's (LEMI-423 chain's) polarity convention; "
                       "docs/upstream_issues.md 81")
 # the run comment's note on the replaced units stage
-UNITS_NOTE = (f"phoenix_units: mt-io {MTIO_V_TO_MV} (gain {MTIO_V_TO_MV_GAIN:g}) replaced by {MV_TO_V} "
-              f"(gain {1 / MTIO_V_TO_MV_GAIN:g}), calibrated E in mV/km and H in nT")
+UNITS_NOTE = (f"phoenix_units: mt-io's units stage ({MTIO_V_TO_MV} gain {MTIO_V_TO_MV_GAIN:g} in older mt-io, "
+              f"{MTIO_MV_TO_V} gain {MV_TO_V_GAIN:g} in newer) written as {MV_TO_V} (gain {MV_TO_V_GAIN:g}), "
+              f"calibrated E in mV/km and H in nT")
 
 
 def component_of(tag: str, swap_e: bool = False) -> str:
@@ -404,7 +413,7 @@ def recording_files(rec: PhoenixRecording, suffix: str) -> dict[int, list[Phoeni
 
 
 def unread_types(rec: PhoenixRecording) -> list[str]:
-    """Return the file types of a recording that mt-io has no reader for (`PHOENIX_UNREAD`)."""
+    """Return the file types of a recording that the workbench does not ingest (`PHOENIX_UNREAD`)."""
     found = {p.suffix.lower() for c in rec.tags for p in (rec.path / str(c)).iterdir()}
     return [s for s in PHOENIX_UNREAD if s in found]
 
@@ -727,34 +736,45 @@ def _metadata_dipole(rec: PhoenixRecording, tag: str, md) -> float:
 
 
 def _units_stage(chain: list, name: str):
-    """Return the stage that takes mt-io's `v_to_mv` place, and whether it replaced it.
+    """Return the units stage written in place of mt-io's, and whether mt-io's was replaced.
+
+    Older mt-io gives a `v_to_mv` stage (V in, mV out, gain 1000) that
+    points the wrong way; newer mt-io gives `mv_to_v` (mV in, V out,
+    gain 1/1000), which is right. Either is replaced by `MV_TO_V` of gain
+    1/1000 with the same units and comment, so an archive is the same
+    whichever mt-io read it.
 
     Args:
         chain (list): mt-io's filters for one channel.
         name (str): The channel, for the message.
 
     Returns:
-        tuple: (filter, replaced). A `v_to_mv` stage of gain
-        `MTIO_V_TO_MV_GAIN` is replaced by `MV_TO_V`; one of gain 1/1000
-        (a reader that already fixed it) is kept.
+        tuple: (filter, True).
 
     Raises:
-        ValueError: If the chain holds no such stage.
+        ValueError: If the chain holds neither form, both, more than one,
+            or one whose gain or units differ from that form's, naming
+            what was found.
     """
     from mt_metadata.timeseries.filters import CoefficientFilter
 
-    found = [f for f in chain if f.name == MTIO_V_TO_MV]
-    if len(found) == 1 and abs(float(found[0].gain) - MTIO_V_TO_MV_GAIN) < 1e-9:
-        stage = CoefficientFilter()
-        stage.name, stage.gain = MV_TO_V, 1.0 / MTIO_V_TO_MV_GAIN
-        stage.units_in, stage.units_out = "milliVolt", "Volt"
-        stage.comments = "Phoenix receiver output: the coil or dipole millivolts as recorded volts"
-        return stage, True
-    if len(found) == 1 and abs(float(found[0].gain) * MTIO_V_TO_MV_GAIN - 1.0) < 1e-9:
-        return found[0], False
-    raise ValueError(f"{name}: mt-io's chain {[(f.name, getattr(f, 'gain', None)) for f in chain]} has no "
-                     f"{MTIO_V_TO_MV} stage of gain {MTIO_V_TO_MV_GAIN:g} (or 1/{MTIO_V_TO_MV_GAIN:g}); "
-                     f"the reader's units have changed, check them before ingesting")
+    found = [f for f in chain if f.name in MTIO_UNITS_STAGES]
+    if len(found) == 1:
+        f = found[0]
+        gain, units_in, units_out = MTIO_UNITS_STAGES[f.name]
+        if (abs(float(f.gain) / gain - 1.0) < 1e-9 and str(f.units_in) == units_in
+                and str(f.units_out) == units_out):
+            stage = CoefficientFilter()
+            stage.name, stage.gain = MV_TO_V, MV_TO_V_GAIN
+            stage.units_in, stage.units_out = "milliVolt", "Volt"
+            stage.comments = "Phoenix receiver output: the coil or dipole millivolts as recorded volts"
+            return stage, True
+    seen = [(f.name, getattr(f, "gain", None), str(getattr(f, "units_in", "")), str(getattr(f, "units_out", "")))
+            for f in chain]
+    wanted = " or ".join(f"{k} (gain {g:g}, {i} in, {o} out)" for k, (g, i, o) in MTIO_UNITS_STAGES.items())
+    raise ValueError(f"{name}: mt-io's chain [(name, gain, units in, units out)] {seen} holds "
+                     f"{len(found)} units stage(s) where it should hold one: {wanted}; the reader's units have "
+                     f"changed, check them before ingesting")
 
 
 def _dipole_stage(length_m: float):
@@ -950,8 +970,8 @@ def _channel_chain(reader, rec: PhoenixRecording, folder: int, site, calibration
     """Return a channel's filter chain from the field to the recorded volts and its comment pieces.
 
     mt-io's chain for the channel (the receiver's curve from the rxcal
-    file, `v_to_mv` and, for E, the dipole) is taken apart: the receiver
-    curve is kept, `v_to_mv` is replaced (`_units_stage`), the dipole is
+    file, its units stage and, for E, the dipole) is taken apart: the receiver
+    curve is kept, mt-io's units stage is replaced (`_units_stage`), the dipole is
     rebuilt at the length used, and on hx, hy and hz the coil table
     (`_coil_stage`) and the polarity stage (`_h_polarity_stage`, gain -1,
     the comment piece "phoenix_h_polarity -1") are added; E gets no
@@ -975,7 +995,7 @@ def _channel_chain(reader, rec: PhoenixRecording, folder: int, site, calibration
 
     Returns:
         tuple: (filters from the field to the volts, comment pieces,
-        whether `v_to_mv` was replaced).
+        whether mt-io's units stage was replaced).
 
     Raises:
         ValueError: If there is no calibration folder, the receiver curve

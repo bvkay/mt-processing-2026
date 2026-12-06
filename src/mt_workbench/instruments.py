@@ -126,7 +126,8 @@ PHOENIX_NAME = re.compile(r"^(\d+)_([0-9A-Fa-f]{8})_(\d+)_([0-9A-Fa-f]{8})$")
 PHOENIX_RATES = {".td_150": 150.0, ".td_30": 30.0, ".td_24k": 24000.0}
 PHOENIX_CONTINUOUS = (".td_150", ".td_30")  # one stream per file, no sub-headers
 PHOENIX_BURSTS = ".td_24k"  # segments of 32-byte sub-header plus samples
-# file types the receivers write and mt-io has no reader for (not in mt_io.phoenix.read.READERS)
+# file types the receivers write that the workbench does not ingest (older mt-io has no reader for
+# them, newer mt-io reads them; the workbench's own Phoenix path reads PHOENIX_RATES only)
 PHOENIX_UNREAD = (".td_2400", ".td_96k")
 PHOENIX_HEADER_BYTES = 128
 PHOENIX_SUBHEADER_BYTES = 32

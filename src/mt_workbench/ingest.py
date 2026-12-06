@@ -4123,7 +4123,7 @@ def _read_phoenix_run(group: tuple, site: SiteConfig, calibration_dir: Path):
     run, notes, _correction = read_continuous(rec, plan, site, calibration_dir)
     unread = unread_types(rec)
     if unread:
-        notes.append(f"phoenix_unread: {' '.join(unread)} files not read (no mt-io reader)")
+        notes.append(f"phoenix_unread: {' '.join(unread)} files not read (not ingested by mt-workbench)")
     run.run_metadata.comments.value = "; ".join(notes)
     return run
 
