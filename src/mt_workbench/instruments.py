@@ -318,6 +318,25 @@ def detect_instrument(site_dir: str | Path, prefer: str = "lemi423") -> str | No
     return next((i for i in (prefer, *INSTRUMENTS) if i in seen), None)
 
 
+def phoenix_burst_file(site_dir: str | Path) -> Path | None:
+    """Return the first Phoenix burst file (`PHOENIX_BURSTS`) found under a site folder.
+
+    Only names are read (`is_record`), so a folder is listed and no file is
+    opened. The walk stops at the first burst file.
+
+    Args:
+        site_dir (str or Path): The site's folder.
+
+    Returns:
+        Path or None: A burst file, or None when the folder holds none.
+    """
+    for dirpath, _dirnames, filenames in os.walk(site_dir):
+        for name in sorted(filenames):
+            if name.lower().endswith(PHOENIX_BURSTS) and is_record(Path(dirpath) / name, "phoenix"):
+                return Path(dirpath) / name
+    return None
+
+
 def _orange_head(path: Path) -> dict | None:
     """Return an Orange Box file's header (`mt_workbench.orangebox.read_header`), None if it does not parse."""
     from .orangebox import read_header
