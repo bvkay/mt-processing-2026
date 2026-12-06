@@ -34,7 +34,12 @@ Usage:
     scheme `build_band_scheme(24000, ...)` builds, or with 0.0269 does not
     print the line saying the site's own is used; or a --min-period of
     0.0003 on E7H, or 0.0269 on the 150 Hz pair E7 / RR, is not kept as
-    given.
+    given;
+  - (F1) in a 128 Hz survey whose min_period 0.01 is exact at four
+    decimals (an old queue never passed it), `--min-period 0.01` on the
+    512 Hz pair F1 / F2 is not kept, the band scheme built from the
+    resolution does not start at 0.01 s, or the line saying the site's own
+    is used is printed.
 """
 
 from __future__ import annotations
@@ -108,6 +113,22 @@ def lemi_survey() -> Path:
     return root / "survey.yaml"
 
 
+def exact_survey() -> Path:
+    """A 128 Hz survey whose min_period 0.01 is exact at four decimals, with two sites F1 / F2 at 512 Hz."""
+    root = SCRATCH / "exact"
+    shutil.rmtree(root, ignore_errors=True)
+    for site in ("F1", "F2"):
+        (root / "raw" / site).mkdir(parents=True)
+        (root / "raw" / site / "1624949744.B423").write_bytes(b"")
+    config = {"name": "exact_options", "instrument": "lemi423", "sample_rate": 128,
+              "data_root": str(root / "raw"), "workspace": str(root / "work"),
+              "processing": {"min_period": 0.01, "max_period": 5000.0, "periods_per_decade": 10.0,
+                             "notch_frequencies": [50.0, 150.0]},
+              "sites": {"F1": {"remote": "F2", "sample_rate": 512.0}, "F2": {"sample_rate": 512.0}}}
+    (root / "survey.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    return root / "survey.yaml"
+
+
 def show(options: RunOptions, station: str) -> bool:
     """Tell the options the station shown, as the Process tab does; False when the code has no such call."""
     setter = getattr(options, "set_station", None)
@@ -162,8 +183,8 @@ def main() -> int:
     process_rr.check_pair = lambda *args, **kwargs: {}
     started = dt.datetime.now()
 
-    def resolved(*argv):
-        args = process_rr.build_parser().parse_args([str(phx), *argv])
+    def resolved(*argv, survey=phx):
+        args = process_rr.build_parser().parse_args([str(survey), *argv])
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             try:
@@ -190,6 +211,17 @@ def main() -> int:
     res, printed = resolved("E7", "RR", "--min-period", "0.0269")
     check("process_rr E7 / RR (150 Hz), --min-period 0.0269: kept", res is not None
           and res["scheme_kwargs"]["min_period"] == 0.0269, f"{res['scheme_kwargs']['min_period'] if res else printed}")
+    res, printed = resolved("F1", "F2", "--min-period", "0.01", survey=exact_survey())
+    period = res["scheme_kwargs"]["min_period"] if res else None
+    try:
+        start = min(1 / float(edges[:, 1].max()) for edges in
+                    build_band_scheme(512.0, **res["scheme_kwargs"])["band_edges"].values()) if res else None
+    except Exception as exc:
+        start = f"{type(exc).__name__}: {exc}"
+    line = "its own shortest period" in printed
+    check("process_rr F1 / F2 (512 Hz, survey 128 Hz at min_period 0.01), --min-period 0.01: kept, no old-box line",
+          period == 0.01 and isinstance(start, float) and abs(start - 0.01) < 1e-9 and not line,
+          f"min_period {period}, band scheme starts at {start}, line printed {line}")
     shutil.rmtree(SCRATCH, ignore_errors=True)
     print()
     print(f"FAIL  process_burst_options_unit: {len(failed)} check(s)" if failed else "PASS  process_burst_options_unit")

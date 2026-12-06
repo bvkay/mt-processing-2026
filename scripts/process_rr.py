@@ -806,7 +806,10 @@ def resolve(args, started) -> dict:
     `OLD_BOX_DECIMALS` decimals (what the Process tab passed before it
     showed the site's own, still in saved queues; at 24 kHz it leaves no
     band scheme) is read as none: the site's own is applied and a line says
-    so. `lowest_harmonic` is
+    so. That holds only where the survey's min_period is not exact at those
+    decimals (0.026944, not 0.01): the old tab passed no --min-period when
+    its box held the survey's value, so an exact value was given on purpose
+    and is kept. `lowest_harmonic` is
     the lowest band edge of the decimated levels in FFT harmonics
     (`mt_workbench.bands.lowest_harmonic` of the band kwargs at `sample_rate`).
 
@@ -880,9 +883,12 @@ def resolve(args, started) -> dict:
         raise RateMismatch(f"{args.local} is at {local_rate:g} Hz and {args.remote} at {remote_rate:g} Hz; aurora "
                            f"needs one sample rate for both{hint}")
     # the survey's min_period at the Process tab's old four decimals (a queue saved before the tab showed a
-    # faster site's own) on a faster site: the site's own is applied, as with no --min-period
+    # faster site's own) on a faster site: the site's own is applied, as with no --min-period. Only where the
+    # survey's value is not exact at those decimals: the old box passed nothing when it held the survey's value,
+    # so an exact one (0.01, 0.005) given here was given on purpose
     survey_min = float(survey.processing.get("min_period", defaults["min_period"]))
     old_box = (args.min_period is not None and local_rate > survey.sample_rate
+               and abs(survey_min - round(survey_min, OLD_BOX_DECIMALS)) > 1e-9
                and round(float(args.min_period), OLD_BOX_DECIMALS) == round(survey_min, OLD_BOX_DECIMALS))
     if (args.min_period is None or old_box) and local_rate != survey.sample_rate:
         scheme_kwargs["min_period"] = site_min_period(local_rate, survey.sample_rate, survey_min,
