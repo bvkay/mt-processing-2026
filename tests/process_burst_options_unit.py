@@ -26,6 +26,10 @@ Usage:
   - (B5a) for the burst station E7H the box does not show 1/6000 s to 8
     decimals (0.00016667), the flags hold --min-period with the box left
     as it is, or a value typed in the box (0.0003) is not passed;
+  - (F2) 0.05 typed in the box on E7, then E7H shown, then E7 again: the
+    box does not read 0.05 or the flags do not hold `--min-period 0.05`;
+    E7H shown again, `reload()`, then E7: the box does not read the
+    survey's default (0.0269);
   - (B5b) the remote preset (`State.default_remote`) of E7H is not RRH,
     the burst site of E7's remote, or that of E7 is not RR;
   - (B5c) `process_rr.resolve` of E7H / RRH with no --min-period, or with
@@ -169,6 +173,18 @@ def main() -> int:
           if "--min-period" in flags else False, f"{flags}")
     show(options, "E7")
     check("E7 again after E7H: the flags as before", options.flags() == FLAGS_BEFORE["phoenix"], f"{options.flags()}")
+    options.min_spin.setValue(0.05)
+    show(options, "E7H")
+    show(options, "E7")
+    value, flags = options.min_spin.value(), options.flags()
+    check("E7: a typed 0.05 survives a visit to E7H", abs(value - 0.05) < 1e-12 and "--min-period" in flags
+          and flags[flags.index("--min-period") + 1] == "0.05", f"box {value!r}, flags {flags}")
+    show(options, "E7H")
+    options.reload()
+    show(options, "E7")
+    value = options.min_spin.value()
+    check("E7 after E7H, reload, E7: the box reads the survey's default", abs(value - round(MIN_150, 4)) < 1e-12
+          and options.flags() == FLAGS_BEFORE["phoenix"], f"box {value!r}, flags {options.flags()}")
 
     check("the remote preset of E7H is RRH", state.default_remote("E7H") == "RRH", f"{state.default_remote('E7H')}")
     check("the remote preset of E7 is RR", state.default_remote("E7") == "RR", f"{state.default_remote('E7')}")

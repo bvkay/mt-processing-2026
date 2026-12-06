@@ -556,6 +556,7 @@ class RunOptions(QGroupBox):
         self._min_station = None  # the station the min period box was last set for (`set_station`)
         self._min_own: float | None = None  # its own shortest period when it is faster than the survey, else None
         self._min_shown = 0.0  # the value the box was set to for it
+        self._min_kept: float | None = None  # the box's value when a station at the survey's rate was left
         self._tensor = False  # True while a tensor type is chosen on the Process tab (`set_tensor`)
         self._tips: dict = {}  # the tooltips `TENSOR_TIP` stands in for meanwhile
 
@@ -637,9 +638,13 @@ class RunOptions(QGroupBox):
             grid.setColumnStretch(column, 1)
 
     def reload(self) -> None:
-        """Reset to the survey's band block with aurora, filters and masks on and no tag."""
+        """Reset to the survey's band block with aurora, filters and masks on and no tag.
+
+        A min period kept by `set_station` for a station at the survey's
+        rate is forgotten.
+        """
         self.defaults = band_defaults(self.state.survey)
-        station, self._min_station, self._min_own = self._min_station, None, None
+        station, self._min_station, self._min_own, self._min_kept = self._min_station, None, None, None
         self.min_spin.setDecimals(4)
         self.min_spin.setMinimum(0.0001)
         for spin, key in ((self.min_spin, "min_period"), (self.max_spin, "max_period"),
@@ -663,9 +668,11 @@ class RunOptions(QGroupBox):
         survey's gets `mt_workbench.bands.site_min_period`, the period
         scripts/process_rr.py takes for it without --min-period, at
         `FAST_DECIMALS`. Going back to a station at the survey's rate puts
-        the survey's value back at four decimals. Between two stations at
-        the survey's rate, and for the same station again, the box is left
-        as it is.
+        back, at four decimals, the value the box held when the last such
+        station was left (a typed value survives a look at a burst
+        station), or the survey's value when there is none (`reload`
+        forgets it). Between two stations at the survey's rate, and for the
+        same station again, the box is left as it is.
 
         Args:
             station (str | None): The local station.
@@ -682,11 +689,14 @@ class RunOptions(QGroupBox):
                                       int(survey.processing.get("factor", 4)))
         if own is None and self._min_own is None:
             return
+        if self._min_own is None:  # leaving a station at the survey's rate: keep what its box held
+            self._min_kept = self.min_spin.value()
         self._min_own = own
         if own is None:
+            kept, self._min_kept = self._min_kept, None
             self.min_spin.setDecimals(4)
             self.min_spin.setMinimum(0.0001)
-            self.min_spin.setValue(float(self.defaults["min_period"]))
+            self.min_spin.setValue(float(self.defaults["min_period"]) if kept is None else kept)
         else:
             self.min_spin.setDecimals(self.FAST_DECIMALS)
             self.min_spin.setMinimum(10.0 ** -self.FAST_DECIMALS)
