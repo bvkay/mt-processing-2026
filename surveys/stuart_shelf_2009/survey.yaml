@@ -36,7 +36,9 @@ defaults:
   # bartington = Mag-03 fluxgates, long period. Set from the survey's rate (UoA:
   # coils at 500/1000 Hz, fluxgates at 10 Hz): check the field sheet
   sensor_type: bartington
-  # from the field notes: 2009 trip-2 electrics are 10x the 2009 conversion; trips 1 and 3 unverified
+  # Ben 5 Dec 2026 (S12): total E chain x100 on every trip = the reader's x10 terminal box x this 10; cause not
+  # recorded (2008-09 UoA kit). Evidence: SA AusLAMP level at 500-2000 s (notes/stage1b), UoA's own 2008
+  # Carrapateena code (rrrmt_BBconvert.f ecal = 1000/(100 L)), the 2009 products; magnetics read F 1.1 x IGRF
   electric_gain: 10.0
 # lemimt-style even log-period band layout (see mtproc.bands.lemimt_band_scheme)
 processing:
@@ -63,6 +65,11 @@ sites:
       diameter, ~30m away), railway (600m away), N electrode at 44m 2.7V, at 38m 2.0V,
       at 30 1.3V | N and E electrode cables were chewed and electrodes pulled out of
       ground
+    flip_h: [hx, hy]
+    declination: 7.4
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h: -24.97
   ST02:
     dipole_length_ex: 30.0
     dipole_length_ey: 46.0
@@ -77,6 +84,10 @@ sites:
       declination 7.35; deployed 12/02/2009 17:00:00 local = 2009-02-12 06:30 UTC, recovered
       15/02/2009 07:40:00 local = 2009-02-14 21:10 UTC; 250m from road, power lines
       200m away, microwave tower 300m away
+    declination: 7.35
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h_parts: [['2009-02-12T06:59:10Z', '2009-02-12T17:48:00Z', -6.17], ['2009-02-12T17:58:00Z', '2009-02-14T17:48:00Z', -6.74]]
   ST03:
     dipole_length_ex: 46.5
     dipole_length_ey: 48.0
@@ -91,6 +102,10 @@ sites:
       Low, declination 7.32; deployed 12/02/2009 19:00:00 local = 2009-02-12 08:30 UTC,
       recovered 15/02/2009 08:20:00 local = 2009-02-14 21:50 UTC; 300m from road, left
       side of road (from PA)
+    declination: 7.32
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h: 0.77
   ST04:
     dipole_length_ex: 42.0
     dipole_length_ey: 46.0
@@ -106,6 +121,10 @@ sites:
       16/02/2009 07:00:00 local = 2009-02-15 20:30 UTC; the sheet's typed start UTC
       20:00:00 disagrees with its local time; 400-500m from road on left side (from
       PA)
+    declination: 7.28
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h: 0.54
   ST05:
     dipole_length_ex: 45.0
     dipole_length_ey: 47.0
@@ -120,6 +139,10 @@ sites:
       declination 7.25; deployed 13/02/2009 09:50:00 local = 2009-02-12 23:20 UTC, recovered
       16/02/2009 07:45:00 local = 2009-02-15 21:15 UTC; ~300m from road on right side
       (from PA)
+    declination: 7.25
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h: -3.25
   ST06:
     dipole_length_ex: 47.0
     dipole_length_ey: 37.0
@@ -135,6 +158,10 @@ sites:
       16/02/2009 08:20:00 local = 2009-02-15 21:50 UTC; shrubs to small trees. 100 -200m
       from road right side (from Port Augusta). Moved N electrode down to 39m ~ 2-3V,
       moved further to 37.5m ~ 2.8V
+    declination: 7.23
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h: 5.21
   ST07:
     dipole_length_ex: 37.5
     dipole_length_ey: 45.0
@@ -148,6 +175,10 @@ sites:
     notes: Stuart Shelf1; box 9, EDL 5437, HD 5447, Bartington 1124, 10 Hz, gain Low,
       declination 7.22; deployed 14/02/2009 09:15:00 local = 2009-02-13 22:45 UTC, recovered
       17/02/2009 08:35:00 local = 2009-02-16 22:05 UTC
+    declination: 7.22
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h: -25.56
   ST08:
     dipole_length_ex: 45.0
     dipole_length_ey: 46.0
@@ -163,6 +194,10 @@ sites:
       17/02/2009 09:10:00 local = 2009-02-16 22:40 UTC; 100-150m from right side. Camel
       tracks? Medium trees, small scrubs. Moved E electrode to 40m, was 2V at 44m, ~100mV
       at 40m. Replaced mag as voltage appeared too low, marked faulty with black tape.
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h: -6.22
   ST09:
     dipole_length_ex: 47.0
     dipole_length_ey: 44.0
@@ -179,6 +214,11 @@ sites:
       used for E electrode cable and E cable was used for N, Mag was not working properly,
       Mag was taken from Box 8 (mag no. 1116), approx. 100m from the right side of road
       (from PA)
+    flip_h: [hx, hy]
+    declination: 7.17
+    declination_model: unknown
+    declination_epoch: 2009.12
+    rot_h: -2.50
   ST10:
     dipole_length_ex: 49.5
     dipole_length_ey: 47.0
@@ -194,6 +234,10 @@ sites:
       18/02/2009 08:30:00 local = 2009-02-17 22:00 UTC; 200m from road, wooded area,
       mag was showing ~-6V on channels 1&2 ~5V on channel 6,gain set incorrectly, need
       to have been v.low
+    declination: 7.13
+    declination_model: unknown
+    declination_epoch: 2009.13
+    rot_h: 19.58
   ST11:
     dipole_length_ex: 50.0
     dipole_length_ey: 47.0
@@ -209,6 +253,9 @@ sites:
       18/02/2009 09:05:00 local = 2009-02-17 22:35 UTC; 100m from road, powerlines other
       side close to road, stoney ground with small shrubs, gain set incorrectly for
       mags as some off scale, should have been set v.low gain | Bad (data quality flagged, unverified)
+    declination: 7.1
+    declination_model: unknown
+    declination_epoch: 2009.13
   ST12:
     dipole_length_ex: 50.0
     dipole_length_ey: 47.0
@@ -223,6 +270,9 @@ sites:
       declination 7.07; deployed 15/02/2009 12:40:00 local = 2009-02-15 02:10 UTC, recovered
       18/02/2009 09:30:00 local = 2009-02-17 23:00 UTC; 100m from road, stony ground
       | Bad (data quality flagged, unverified)
+    declination: 7.07
+    declination_model: unknown
+    declination_epoch: 2009.13
   ST13:
     dipole_length_ex: 47.0
     dipole_length_ey: 45.0
@@ -236,6 +286,10 @@ sites:
     notes: Stuart Shelf1; box 12, EDL 5429, HD 5454, Bartington 1120, 10 Hz, gain Low,
       declination 7.05; deployed 16/02/2009 09:45:00 local = 2009-02-15 23:15 UTC, recovered
       19/02/2009 08:00:00 local = 2009-02-18 21:30 UTC; 200m from road, stony ground
+    declination: 7.05
+    declination_model: unknown
+    declination_epoch: 2009.13
+    rot_h: -5.20
   ST14:
     dipole_length_ex: 50.0
     azimuth_ex: 0.0
@@ -250,6 +304,10 @@ sites:
       19/02/2009 08:30:00 local = 2009-02-18 22:00 UTC; Y dipole length blank on the
       sheet: the survey default applies; wooded sand dunes, 100m from road, noisy mag
       channels-all three'
+    declination: 7.03
+    declination_model: unknown
+    declination_epoch: 2009.13
+    rot_h: -1.60
   ST15:
     dipole_length_ex: 48.0
     dipole_length_ey: 44.0
@@ -263,6 +321,10 @@ sites:
     notes: Stuart Shelf1; box 4, EDL 5430, HD 5456, Bartington 1183, 10 Hz, gain Low,
       declination 7.00; deployed 16/02/2009 11:40:00 local = 2009-02-16 01:10 UTC, recovered
       19/02/2009 09:00:00 local = 2009-02-18 22:30 UTC
+    declination: 7.0
+    declination_model: unknown
+    declination_epoch: 2009.13
+    rot_h: -6.96
   ST16:
     dipole_length_ex: 45.0
     dipole_length_ey: 44.0
@@ -277,6 +339,11 @@ sites:
       declination 6.97; deployed 17/02/2009 10:50:00 local = 2009-02-17 00:20 UTC, recovered
       20/02/2009 09:00:00 local = 2009-02-19 22:30 UTC; stony ground ~300m from road,
       x-dipole 4V @ 46.5m, 2V @ 40m, 1.1V  @ 35m | Bad (data quality flagged, unverified)
+    flip_h: [hx, hy]
+    declination: 6.97
+    declination_model: unknown
+    declination_epoch: 2009.13
+    rot_h: 13.00
   ST17:
     dipole_length_ex: 35.0
     dipole_length_ey: 48.0
@@ -290,6 +357,10 @@ sites:
     notes: Stuart Shelf1; box 9, EDL 5437, HD 5452, Bartington 1124, 10 Hz, gain Low,
       declination 6.95; deployed 17/02/2009 11:55:00 local = 2009-02-17 01:25 UTC, recovered
       20/02/2009 08:20:00 local = 2009-02-19 21:50 UTC; 100m from road, stony ground
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.13
+    rot_h: 5.30
   ST18:
     dipole_length_ex: 48.0
     dipole_length_ey: 48.0
@@ -303,6 +374,10 @@ sites:
     notes: Stuart Shelf1; box 7, EDL 5433, HD 5457, Bartington 1115, 10 Hz, gain Low,
       declination 6.92; deployed 17/02/2009 12:57:00 local = 2009-02-17 02:27 UTC, recovered
       20/02/2009 07:45:00 local = 2009-02-19 21:15 UTC
+    declination: 6.92
+    declination_model: unknown
+    declination_epoch: 2009.13
+    rot_h: -2.7
   ST19:
     dipole_length_ex: 44.0
     dipole_length_ey: 40.0
@@ -316,6 +391,10 @@ sites:
     notes: Stuart Shelf2; box 8, EDL 5441, HD 5446, Bartington 1121, 10 Hz, gain Low,
       declination 7.42; deployed 20/03/2009 16:57:00 local = 2009-03-20 06:27 UTC, recovered
       24/03/2009 09:30:00 local = 2009-03-23 23:00 UTC
+    declination: 7.42
+    declination_model: unknown
+    declination_epoch: 2009.22
+    rot_h: -2.28
   ST20:
     dipole_length_ex: 45.0
     dipole_length_ey: 41.0
@@ -329,6 +408,10 @@ sites:
     notes: 'Stuart Shelf2; box 11, EDL 5442, HD 5964, Bartington 1501, 10 Hz, gain Low,
       declination 7.38; deployed 21/03/2009 00:00:00 local = 2009-03-20 13:30 UTC, recovered
       25/03/2009 08:28:00 local = 2009-03-24 21:58 UTC; Y: 44m ~3V, 41m ~80mV'
+    declination: 7.38
+    declination_model: unknown
+    declination_epoch: 2009.22
+    rot_h: 17.60
   ST21:
     dipole_length_ex: 45.0
     dipole_length_ey: 45.0
@@ -343,6 +426,10 @@ sites:
       declination 7.42; deployed 21/03/2009 13:40:00 local = 2009-03-21 03:10 UTC, recovered
       24/03/2009 09:09:00 local = 2009-03-23 22:39 UTC; 10m from road (east side), mag
       1119 noisy
+    declination: 7.42
+    declination_model: unknown
+    declination_epoch: 2009.22
+    rot_h: 2.84
   ST22:
     dipole_length_ex: 43.0
     dipole_length_ey: 35.0
@@ -357,6 +444,10 @@ sites:
       24/03/2009 00:00:00 local = 2009-03-23 13:30 UTC; the sheet''s typed end UTC 21:55:00
       disagrees with its local time; X: 45m ~1.9V, 43m ~1.5V Y: 42m ~ 2.7V, 39m ~2.5V,
       37m ~2.7V, 35m ~2.4V'
+    declination: 7.43
+    declination_model: unknown
+    declination_epoch: 2009.22
+    rot_h: 9.68
   ST23:
     dipole_length_ex: 42.0
     dipole_length_ey: 40.0
@@ -371,6 +462,10 @@ sites:
       declination 7.38; deployed 22/03/2009 10:30:00 local = 2009-03-22 00:00 UTC, recovered
       25/03/2009 10:05:00 local = 2009-03-24 23:35 UTC; the sheet's typed end UTC 11:35:00
       disagrees with its local time; Swapped Mag | Mag 90 degrees off
+    declination: 7.38
+    declination_model: unknown
+    declination_epoch: 2009.22
+    rot_h: -92.77
   ST24:
     dipole_length_ex: 47.0
     dipole_length_ey: 44.0
@@ -384,6 +479,10 @@ sites:
     notes: Stuart Shelf2; box 4, EDL 5439, HD 5968, Bartington 1115, 10 Hz, gain Low,
       declination 7.37; deployed 22/03/2009 12:45:00 local = 2009-03-22 02:15 UTC, recovered
       26/03/2009 08:33:00 local = 2009-03-25 22:03 UTC
+    declination: 7.37
+    declination_model: unknown
+    declination_epoch: 2009.22
+    rot_h: 8.12
   ST25:
     dipole_length_ex: 38.0
     dipole_length_ey: 45.0
@@ -398,6 +497,10 @@ sites:
       declination 7.33; deployed 22/03/2009 14:00:00 local = 2009-03-22 03:30 UTC, recovered
       26/03/2009 09:16:00 local = 2009-03-25 22:46 UTC; X: 43m ~3V, 38m ~4.5V, Y: 45m
       ~6V, moved centre electrode ~1m => X: ~100mV, Y: ~1.2V => ?'
+    declination: 7.33
+    declination_model: unknown
+    declination_epoch: 2009.22
+    rot_h: -11.66
   ST26:
     dipole_length_ex: 43.0
     dipole_length_ey: 41.0
@@ -411,6 +514,10 @@ sites:
     notes: Stuart Shelf2; box 6, EDL 5430, HD 5968, Bartington 1119, 10 Hz, gain Low,
       declination 7.45; deployed 24/03/2009 07:36:00 local = 2009-03-23 21:06 UTC, recovered
       26/03/2009 07:39:00 local = 2009-03-25 21:09 UTC; east electrode was pulled out
+    declination: 7.45
+    declination_model: unknown
+    declination_epoch: 2009.23
+    rot_h: 3.64
   ST27:
     dipole_length_ex: 47.0
     dipole_length_ey: 47.0
@@ -426,6 +533,10 @@ sites:
       27/03/2009 08:30:00 local = 2009-03-26 22:00 UTC; electric channels showed ~4.7V,
       moving the centre electrode ~2m reduced both to ~1.2V | Logger was not acquiring
       data at recovery => battery was flat | data quality flagged, unverified
+    declination: 7.33
+    declination_model: unknown
+    declination_epoch: 2009.22
+    rot_h: 2.36
   ST28:
     dipole_length_ex: 41.0
     dipole_length_ey: 44.0
@@ -439,6 +550,10 @@ sites:
     notes: Stuart Shelf2; box 10, EDL 5436, HD 5452, Bartington 1124, 10 Hz, gain Low,
       declination 7.32; deployed 24/03/2009 13:20:00 local = 2009-03-24 02:50 UTC, recovered
       27/03/2009 09:04:00 local = 2009-03-26 22:34 UTC
+    declination: 7.32
+    declination_model: unknown
+    declination_epoch: 2009.23
+    rot_h: -0.18
   ST29:
     dipole_length_ex: 44.0
     dipole_length_ey: 43.0
@@ -452,6 +567,10 @@ sites:
     notes: Stuart Shelf2; box 5, EDL 5438, HD 5457, Bartington 1116, 10 Hz, gain Low,
       declination 7.27; deployed 24/03/2009 17:43:00 local = 2009-03-24 07:13 UTC, recovered
       26/03/2009 10:58:00 local = 2009-03-26 00:28 UTC
+    declination: 7.27
+    declination_model: unknown
+    declination_epoch: 2009.23
+    rot_h: -3.67
   ST30:
     dipole_length_ex: 40.0
     dipole_length_ey: 35.0
@@ -465,6 +584,10 @@ sites:
     notes: Stuart Shelf2; box 9, EDL 5437, HD 5458, Bartington 1185, 10 Hz, gain Low,
       declination 7.28; deployed 24/03/2009 18:36:00 local = 2009-03-24 08:06 UTC, recovered
       27/03/2009 10:17:00 local = 2009-03-26 23:47 UTC
+    declination: 7.28
+    declination_model: unknown
+    declination_epoch: 2009.23
+    rot_h: -0.12
   ST31:
     dipole_length_ex: 41.0
     dipole_length_ey: 42.0
@@ -479,6 +602,10 @@ sites:
       declination 7.25; deployed 25/03/2009 12:51:00 local = 2009-03-25 02:21 UTC, recovered
       28/03/2009 09:08:00 local = 2009-03-27 22:38 UTC; Mag 1183 was inserted 90° off
       of correct orientation
+    declination: 7.25
+    declination_model: unknown
+    declination_epoch: 2009.23
+    rot_h: 7.63
   ST32:
     dipole_length_ex: 40.0
     dipole_length_ey: 40.0
@@ -494,6 +621,10 @@ sites:
       28/03/2009 09:39:00 local = 2009-03-27 23:09 UTC; N & E electric channels way
       too high ~ 4 to 6V on both => moved site to other side of the road (correct coords
       and dipole lengths have been entered here)
+    declination: 7.22
+    declination_model: unknown
+    declination_epoch: 2009.23
+    rot_h: 8.23
   ST33:
     dipole_length_ex: 45.0
     dipole_length_ey: 45.0
@@ -508,6 +639,10 @@ sites:
       declination 7.22; deployed 26/03/2009 13:07:00 local = 2009-03-26 02:37 UTC, recovered
       28/03/2009 08:07:00 local = 2009-03-27 21:37 UTC; channels were initially connected
       wrong way around, this was fixed at 13.07, ~70m from road | data quality flagged, unverified
+    declination: 7.22
+    declination_model: unknown
+    declination_epoch: 2009.23
+    rot_h: 3.47
   ST35:
     dipole_length_ex: 48.0
     dipole_length_ey: 37.0
@@ -521,6 +656,10 @@ sites:
     notes: Stuart Shelf2; box 4, EDL 5439, HD 5446, Bartington 1115, 10 Hz, gain Low,
       declination 7.17; deployed 26/03/2009 15:51:00 local = 2009-03-26 05:21 UTC, recovered
       29/03/2009 10:00:00 local = 2009-03-28 23:30 UTC
+    declination: 7.17
+    declination_model: unknown
+    declination_epoch: 2009.23
+    rot_h: -2.26
   ST36A:
     dipole_length_ex: 44.0
     dipole_length_ey: 42.0
@@ -534,6 +673,10 @@ sites:
     notes: Stuart Shelf2; box 10, EDL 5436, HD 5457, Bartington 1124, 10 Hz, gain Low,
       declination 7.18; deployed 30/03/2009 09:48:00 local = 2009-03-29 23:18 UTC, recovered
       01/04/2009 10:00:00 local = 2009-03-31 23:30 UTC
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.24
+    rot_h: 3.36
   ST37:
     dipole_length_ex: 45.0
     dipole_length_ey: 37.0
@@ -548,6 +691,10 @@ sites:
       declination 7.18; deployed 27/03/2009 13:00:00 local = 2009-03-27 02:30 UTC, recovered
       30/03/2009 09:06:00 local = 2009-03-29 22:36 UTC; the sheet's typed end UTC 20:36:00
       disagrees with its local time; Redone
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.24
+    rot_h: -12.08
   ST38:
     dipole_length_ex: 42.0
     dipole_length_ey: 45.0
@@ -561,6 +708,10 @@ sites:
     notes: Stuart Shelf2; box 7, EDL 5433, HD 5444, Bartington 1120, 10 Hz, gain Low,
       declination 7.18; deployed 27/03/2009 14:12:00 local = 2009-03-27 03:42 UTC, recovered
       30/03/2009 10:50:00 local = 2009-03-30 00:20 UTC
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.24
+    rot_h: -4.29
   ST39:
     dipole_length_ex: 40.0
     dipole_length_ey: 44.0
@@ -574,6 +725,10 @@ sites:
     notes: Stuart Shelf2; box 8, EDL 5441, HD 5968, Bartington 1121, 10 Hz, gain Low,
       declination 7.18; deployed 27/03/2009 14:56:00 local = 2009-03-27 04:26 UTC, recovered
       30/03/2009 11:34:00 local = 2009-03-30 01:04 UTC
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.24
+    rot_h_parts: [['2009-03-27T04:33:22Z', '2009-03-28T01:55:00Z', 1.84], ['2009-03-28T02:05:00Z', '2009-03-30T01:03:00Z', 3.97]]
   ST40:
     dipole_length_ex: 44.0
     dipole_length_ey: 37.0
@@ -590,6 +745,10 @@ sites:
       ~1.6V | Logger was not acquiring data at recovery => battery was flat | could
       not run birrp5<gawler_lp.script, reduced number of decimations and window length
       to 8192'
+    declination: 7.1
+    declination_model: unknown
+    declination_epoch: 2009.24
+    rot_h: -2.77
   ST41:
     dipole_length_ex: 44.0
     dipole_length_ey: 42.0
@@ -604,6 +763,10 @@ sites:
       declination 7.12; deployed 28/03/2009 13:55:00 local = 2009-03-28 03:25 UTC, recovered
       31/03/2009 10:53:00 local = 2009-03-31 00:23 UTC; Y: 42m ~2.7V, 37m ~3.8V, 32m
       ~4V, 42 ~3.4V'
+    declination: 7.12
+    declination_model: unknown
+    declination_epoch: 2009.24
+    rot_h: 6.27
   ST42:
     dipole_length_ex: 35.0
     dipole_length_ey: 39.0
@@ -618,6 +781,10 @@ sites:
       declination 7.12; deployed 28/03/2009 15:05:00 local = 2009-03-28 04:35 UTC, recovered
       31/03/2009 11:58:00 local = 2009-03-31 01:28 UTC; X: 40m ~4.5V, 35m ~3.9V, 30m
       ~4.6V, 35m ~2.6V'
+    declination: 7.12
+    declination_model: unknown
+    declination_epoch: 2009.24
+    rot_h: 34.57
   ST43:
     dipole_length_ex: 41.0
     dipole_length_ey: 44.0
@@ -631,6 +798,10 @@ sites:
     notes: Stuart Shelf2; box 9, EDL 5437, HD 5959, Bartington 1185, 10 Hz, gain Low,
       declination 7.22; deployed 29/03/2009 11:35:00 local = 2009-03-29 01:05 UTC, recovered
       01/04/2009 08:36:00 local = 2009-03-31 22:06 UTC
+    declination: 7.22
+    declination_model: unknown
+    declination_epoch: 2009.24
+    rot_h: 29.43
   ST44:
     dipole_length_ex: 43.0
     dipole_length_ey: 41.0
@@ -648,6 +819,10 @@ sites:
       length, but script does not work ("mfftm is too small for input value of nfft),
       second length worked using 8192 window, but there are negative phase angles, and
       mohr circles look random'
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: 1.88
   ST45:
     dipole_length_ex: 43.0
     dipole_length_ey: 44.0
@@ -661,6 +836,10 @@ sites:
     notes: Stuart Shelf2; box 7, EDL 5433, HD 5444, Bartington 1120, 10 Hz, gain Low,
       declination 6.93; deployed 30/03/2009 15:45:00 local = 2009-03-30 05:15 UTC, recovered
       02/04/2009 10:43:00 local = 2009-04-02 00:13 UTC
+    declination: 6.93
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: 1.92
   ST46:
     dipole_length_ex: 44.0
     dipole_length_ey: 41.0
@@ -675,6 +854,10 @@ sites:
       declination 6.93; deployed 30/03/2009 16:50:00 local = 2009-03-30 06:20 UTC, recovered
       02/04/2009 09:22:00 local = 2009-04-01 22:52 UTC; Time Series:Appears to be some
       correlation between Ey and Bz, Birrp: negative phases and corrupts Mtimp'
+    declination: 6.93
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: -8.54
   ST47:
     dipole_length_ex: 41.0
     dipole_length_ey: 40.0
@@ -691,6 +874,10 @@ sites:
       dodgy and there is some correlation with Bz, Birrp: processed full length (there
       may be something in the App Res vs. Freq plot) and second half of the data (low
       coherences and random mohr circles)'
+    declination: 7.0
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: 5.34
   ST48:
     dipole_length_ex: 42.0
     dipole_length_ey: 42.0
@@ -704,6 +891,10 @@ sites:
     notes: Stuart Shelf2; box 11, EDL 5442, HD 5452, Bartington 1501, 10 Hz, gain Low,
       declination 6.97; deployed 31/03/2009 15:58:00 local = 2009-03-31 05:28 UTC, recovered
       03/04/2009 09:21:00 local = 2009-04-02 22:51 UTC
+    declination: 6.97
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: 19.84
   ST49:
     dipole_length_ex: 41.0
     dipole_length_ey: 43.0
@@ -717,6 +908,10 @@ sites:
     notes: Stuart Shelf2; box 6, EDL 5430, HD 5456, Bartington 1119, 10 Hz, gain Low,
       declination 7.08; deployed 01/04/2009 13:39:00 local = 2009-04-01 03:09 UTC, recovered
       04/04/2009 09:00:00 local = 2009-04-03 22:30 UTC
+    declination: 7.08
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: 12.84
   ST50:
     dipole_length_ex: 41.0
     dipole_length_ey: 44.0
@@ -730,6 +925,10 @@ sites:
     notes: Stuart Shelf2; box 10, EDL 5436, HD 5457, Bartington 1124, 10 Hz, gain Low,
       declination 7.05; deployed 01/04/2009 14:30:00 local = 2009-04-01 04:00 UTC, recovered
       04/04/2009 09:30:00 local = 2009-04-03 23:00 UTC
+    declination: 7.05
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: -4.74
   ST51:
     dipole_length_ex: 41.0
     dipole_length_ey: 41.0
@@ -744,6 +943,10 @@ sites:
       declination 7.02; deployed 01/04/2009 15:24:00 local = 2009-04-01 04:54 UTC, recovered
       04/04/2009 10:00:00 local = 2009-04-03 23:30 UTC; Birrp: some randomness in the
       mohr circles and app res vs. freq'
+    declination: 7.02
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: -10.38
   ST52:
     dipole_length_ex: 46.0
     dipole_length_ey: 45.0
@@ -757,6 +960,10 @@ sites:
     notes: Stuart Shelf2; box 7, EDL 5433, HD 5444, Bartington 1120, 10 Hz, gain Low,
       declination 6.93; deployed 02/04/2009 13:34:00 local = 2009-04-02 03:04 UTC, recovered
       05/04/2009 11:00:00 local = 2009-04-05 01:30 UTC
+    declination: 6.93
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: -4.32
   ST53:
     dipole_length_ex: 40.0
     dipole_length_ey: 38.0
@@ -771,6 +978,10 @@ sites:
       declination 6.92; deployed 02/04/2009 14:22:00 local = 2009-04-02 03:52 UTC, recovered
       05/04/2009 10:15:00 local = 2009-04-05 00:45 UTC; Mag cable chewed through and
       E electrode pulled out
+    declination: 6.92
+    declination_model: unknown
+    declination_epoch: 2009.25
+    rot_h: -2.65
   ST54:
     dipole_length_ex: 43.0
     dipole_length_ey: 44.0
@@ -788,6 +999,10 @@ sites:
       coherences low, plots suggest some information is there) processed from 20000s
       (higher coherences, still some negative phases, corrupts mtimp), processed from
       90000s (higher coherences, few negative phases, marginal app res vs. freq)'
+    declination: 6.98
+    declination_model: unknown
+    declination_epoch: 2009.26
+    rot_h: 20.29
   ST55:
     dipole_length_ex: 40.0
     dipole_length_ey: 43.0
@@ -807,6 +1022,10 @@ sites:
       suggests there is some information), re-processed first two thirds due to error
       (better coherences, phase angles, and plots), first third (looks worse than first
       two thirds, but okay...)'
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.26
+    rot_h: 8.59
   ST56:
     dipole_length_ex: 38.0
     dipole_length_ey: 41.0
@@ -820,6 +1039,10 @@ sites:
     notes: Stuart Shelf2; box 6, EDL 5430, HD 5456, Bartington 1119, 10 Hz, gain Low,
       declination 6.93; deployed 04/04/2009 11:25:00 local = 2009-04-04 00:55 UTC, recovered
       07/04/2009 08:11:00 local = 2009-04-06 22:41 UTC
+    declination: 6.93
+    declination_model: unknown
+    declination_epoch: 2009.26
+    rot_h: 6.34
   ST57:
     dipole_length_ex: 35.0
     dipole_length_ey: 36.0
@@ -838,6 +1061,10 @@ sites:
       and show similar sporadic "humps", which seem to correspond to humps in Bz, Birrp:
       processing for the whole length produces low coherences, negative phase angles,
       corrupts mtimp'
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.26
+    rot_h: 12.10
   ST58:
     dipole_length_ex: 45.0
     dipole_length_ey: 39.0
@@ -854,6 +1081,10 @@ sites:
       and there appears to be some sort of correlation between Ex and Bz, Birrp: processing
       the full length produces low coherences, but app res vs. freq suggest there is
       some information…'
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.26
+    rot_h: -8.36
   ST59:
     dipole_length_ex: 36.0
     dipole_length_ey: 48.0
@@ -870,6 +1101,10 @@ sites:
       48m ~3.5V, then ~3V => ? | Time series: both electric channels have a strong correlation
       with Bz, it is unclear whether any of this station has good data, Birrp: processing
       the full length produces low coherences, negative phase angles, and bad plots'
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.26
+    rot_h: 12.07
   ST60:
     dipole_length_ex: 40.0
     dipole_length_ey: 45.0
@@ -884,6 +1119,10 @@ sites:
       declination 6.92; deployed 05/04/2009 14:39:00 local = 2009-04-05 05:09 UTC, recovered
       08/04/2009 07:09:00 local = 2009-04-07 21:39 UTC; X: 45m ~4.8V, 40m <1V, site
       name was not changed on HD'
+    declination: 6.92
+    declination_model: unknown
+    declination_epoch: 2009.26
+    rot_h_parts: [['2009-04-05T05:18:24Z', '2009-04-05T09:55:00Z', 5.22], ['2009-04-05T10:15:00Z', '2009-04-07T20:00:00Z', 2.92]]
   ST65:
     dipole_length_ex: 46.0
     dipole_length_ey: 41.0
@@ -899,6 +1138,11 @@ sites:
       recovered 20/06/2009 09:15:00 local = 2009-06-19 23:45 UTC; ~50m from road, jagged
       stones on ground, small bushes, silty sand | PC light was on, but had difficulty
       accessing FTP => Logger
+    electric_gain: 1.0
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: 2.31
   ST66:
     dipole_length_ex: 42.0
     dipole_length_ey: 44.0
@@ -913,6 +1157,11 @@ sites:
       Low, declination 6.80; deployed 17/06/2009 09:40:00 local = 2009-06-17 00:10 UTC,
       recovered 20/06/2009 08:30:00 local = 2009-06-19 23:00 UTC; ~50m from road, silty
       soil with stones, small-medium bushes scattered around, C electrode in clay
+    electric_gain: 1.0
+    declination: 6.8
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: 8.59
   ST68:
     dipole_length_ex: 46.0
     dipole_length_ey: 44.0
@@ -927,6 +1176,11 @@ sites:
       Low, declination 6.82; deployed 18/06/2009 08:20:00 local = 2009-06-17 22:50 UTC,
       recovered 21/06/2009 09:05:00 local = 2009-06-20 23:35 UTC; ~25m from track, silty
       sand, small shrubs and small trees, ~70m from hill
+    electric_gain: 1.0
+    declination: 6.82
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: 2.59
   ST69:
     dipole_length_ex: 44.0
     dipole_length_ey: 41.0
@@ -942,6 +1196,11 @@ sites:
       recovered 21/06/2009 10:25:00 local = 2009-06-21 00:55 UTC; ~50m from track, silty
       sand, small shrubs and bushes, ~60m from sand ridge | east electrode looks off
       scale along with vertical mags
+    electric_gain: 1.0
+    declination: 6.82
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: -2.24
   ST70:
     dipole_length_ex: 38.0
     dipole_length_ey: 45.0
@@ -956,6 +1215,11 @@ sites:
       Low, declination 6.85; deployed 18/06/2009 12:20:00 local = 2009-06-18 02:50 UTC,
       recovered 21/06/2009 11:10:00 local = 2009-06-21 01:40 UTC; ~15m from track, silty
       soil, ~40m from hill, small trees
+    electric_gain: 1.0
+    declination: 6.85
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: -0.97
   ST71:
     dipole_length_ex: 40.0
     dipole_length_ey: 41.0
@@ -971,6 +1235,10 @@ sites:
       recovered 21/06/2009 11:50:00 local = 2009-06-21 02:20 UTC; clay/sand, dry lake
       bed with grass, connection to power box cuts out if knocked | small number of
       files in each day folder, replaced logger and redone
+    electric_gain: 1.0
+    declination: 6.87
+    declination_model: unknown
+    declination_epoch: 2009.46
   ST71_redone:
     dipole_length_ex: 40.0
     dipole_length_ey: 41.0
@@ -985,6 +1253,11 @@ sites:
       Low, declination 6.87; deployed 21/06/2009 12:10:00 local = 2009-06-21 02:40 UTC,
       recovered 23/06/2009 09:00:00 local = 2009-06-22 23:30 UTC; new logger and hard
       disk
+    electric_gain: 1.0
+    declination: 6.87
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: -5.96
   ST76:
     dipole_length_ex: 45.0
     dipole_length_ey: 36.0
@@ -1000,6 +1273,11 @@ sites:
       recovered 23/06/2009 07:30:00 local = 2009-06-22 22:00 UTC; the sheet's typed
       end UTC 22/06/2009 10:00:00 disagrees with its local time; ~10m from track, scattered
       bushes, lake bed, silty soil
+    electric_gain: 1.0
+    declination: 6.92
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: 0.21
   ST78:
     dipole_length_ex: 48.0
     dipole_length_ey: 45.0
@@ -1014,6 +1292,11 @@ sites:
       Low, declination 6.85; deployed 20/06/2009 16:20:00 local = 2009-06-20 06:50 UTC,
       recovered 23/06/2009 09:50:00 local = 2009-06-23 00:20 UTC; ~100m from track,
       silty soil, small bushes
+    electric_gain: 1.0
+    declination: 6.85
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: 5.46
   ST79:
     dipole_length_ex: 43.0
     dipole_length_ey: 43.0
@@ -1028,11 +1311,16 @@ sites:
       Low, declination 6.70; deployed 21/06/2009 15:25:00 local = 2009-06-21 05:55 UTC,
       recovered 24/06/2009 09:00:00 local = 2009-06-23 23:30 UTC; ~15m from track, silty
       sandy soil, medium trees, small shrubs, ~50m from sand dune
+    electric_gain: 1.0
+    declination: 6.7
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: -6.94
   ST80:
     dipole_length_ex: 43.0
     dipole_length_ey: 42.0
-    azimuth_ex: 0.0
-    azimuth_ey: 90.0
+    azimuth_ex: 180.0
+    azimuth_ey: 270.0
     latitude: -30.00472
     longitude: 136.84852
     elevation: 123.0
@@ -1042,6 +1330,12 @@ sites:
       Low, declination 6.72; deployed 21/06/2009 16:10:00 local = 2009-06-21 06:40 UTC,
       recovered 24/06/2009 09:36:00 local = 2009-06-24 00:06 UTC; ~10m from track, sandy
       soil, scattered trees
+    flip_h: [hy]
+    electric_gain: 1.0
+    declination: 6.72
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: 3.99
   ST81:
     dipole_length_ex: 42.0
     dipole_length_ey: 43.0
@@ -1056,6 +1350,11 @@ sites:
       Low, declination 6.75; deployed 21/06/2009 16:55:00 local = 2009-06-21 07:25 UTC,
       recovered 24/06/2009 10:20:00 local = 2009-06-24 00:50 UTC; ~50m from track, sandy
       soil, scattered bushes and small trees
+    electric_gain: 1.0
+    declination: 6.75
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: -10.03
   ST86:
     dipole_length_ex: 44.0
     dipole_length_ey: 45.0
@@ -1072,6 +1371,11 @@ sites:
       soil with scattered smalled bushes, +ve cable came loose on power box 5, substituted
       power box 6 | power box 6 had a loose connection in the fuse, which caused logger
       to cut out, site was redone
+    electric_gain: 1.0
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: 4.89
   ST86_redone:
     dipole_length_ex: 44.0
     dipole_length_ey: 45.0
@@ -1086,6 +1390,11 @@ sites:
       Low, declination 6.78; deployed 26/06/2009 11:15:00 local = 2009-06-26 01:45 UTC,
       recovered 28/06/2009 10:20:00 local = 2009-06-28 00:50 UTC; Appears logger ran
       out of power as it did not log full 3 days
+    electric_gain: 1.0
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.49
+    rot_h: 4.74
   ST87:
     dipole_length_ex: 42.0
     dipole_length_ey: 41.0
@@ -1100,6 +1409,11 @@ sites:
       Low, declination 6.77; deployed 23/06/2009 15:00:00 local = 2009-06-23 05:30 UTC,
       recovered 26/06/2009 11:45:00 local = 2009-06-26 02:15 UTC; ~100m from track,
       sand dunes with scattered trees, E electrode in hard silt
+    electric_gain: 1.0
+    declination: 6.77
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: 1.18
   ST88:
     dipole_length_ex: 40.0
     dipole_length_ey: 38.0
@@ -1115,6 +1429,11 @@ sites:
       recovered 26/06/2009 12:30:00 local = 2009-06-26 03:00 UTC; ~50m from track, sandy
       soil, scattered small bushes, Y: 43m ~340mV, 40m ~400mV, 38 ~220mV | mag signal
       went haywire, possibly due to rain the night before'
+    electric_gain: 1.0
+    declination: 6.77
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: 3.76
   ST89:
     dipole_length_ex: 44.0
     dipole_length_ey: 43.0
@@ -1130,6 +1449,11 @@ sites:
       recovered 27/06/2009 09:25:00 local = 2009-06-26 23:55 UTC; ~30m from track, clay
       like soil with pebbles on surface, scattered small bushes | N electrode almost
       completely dried out
+    electric_gain: 1.0
+    declination: 6.87
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: -6.46
   ST90:
     dipole_length_ex: 42.0
     dipole_length_ey: 42.0
@@ -1145,6 +1469,11 @@ sites:
       recovered 27/06/2009 09:55:00 local = 2009-06-27 00:25 UTC; ~20m from track, ~100m
       from fence, sandy soil mixed with jagged pebbles, scattered small bushes | N electrode
       completely dried out
+    electric_gain: 1.0
+    declination: 6.83
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: 8.32
   ST93:
     dipole_length_ex: 44.0
     dipole_length_ey: 45.0
@@ -1160,6 +1489,11 @@ sites:
       recovered 29/06/2009 07:10:00 local = 2009-06-28 21:40 UTC; the sheet's typed
       end UTC 28/06/2009 11:40:00 disagrees with its local time; ~30m from track and
       fence, clay soil with small pebbles on surface and scattered trees
+    electric_gain: 1.0
+    declination: 6.73
+    declination_model: unknown
+    declination_epoch: 2009.49
+    rot_h: -0.80
   ST94:
     dipole_length_ex: 42.0
     dipole_length_ey: 43.0
@@ -1174,3 +1508,1655 @@ sites:
       Low, declination 6.77; deployed 26/06/2009 14:45:00 local = 2009-06-26 05:15 UTC,
       recovered 29/06/2009 07:40:00 local = 2009-06-28 22:10 UTC; ~30m from track/fence,
       clay soil with stones, small scattered bushes
+    electric_gain: 1.0
+    declination: 6.77
+    declination_model: unknown
+    declination_epoch: 2009.49
+    rot_h: 13.76
+  ST61:
+    instrument: orangebox
+    dipole_length_ex: 20.0
+    dipole_length_ey: 15.0
+    azimuth_ey: -90.0
+    latitude: -30.67502
+    longitude: 137.07263
+    elevation: 101.9
+    serial: hfm1
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 100000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -9.0
+    clock_offset_s: 1.0
+    start: '2009-06-16T02:01:04Z'
+    end: '2009-06-18T23:36:30Z'
+    notes: 'Stuart Shelf3; box HFM1, Bartington 1378, 10 Hz, declination 6.90; deployed 16/06/2009 11:31:00 local = 2009-06-16 02:01 UTC, recovered 19/06/2009 09:07:00 local = 2009-06-18 23:37 UTC; ~20m from track,medium to large bushes, clayey sand, E electrode deployed west || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.1 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -9.00 s = -r x T_dep from a linear refit of stage 0b''s points (stage 0b fitted a quadratic, which time_base cannot express) (H+E, r +3.105 +- 0.252 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +1.0 s = minus the fit''s delay at the first header (-0.95 +- 0.93 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.9
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: 0.8
+  ST62:
+    instrument: orangebox
+    dipole_length_ex: 20.0
+    dipole_length_ey: 20.0
+    latitude: -30.64763
+    longitude: 136.99212
+    elevation: 105.0
+    serial: hfm5
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -0.68
+    clock_offset_s: 1.6
+    start: '2009-06-16T03:28:05Z'
+    end: '2009-06-19T00:41:15Z'
+    notes: 'Stuart Shelf3; box HFM5, Bartington 921, 10 Hz, declination 6.87; deployed 16/06/2009 12:58:00 local = 2009-06-16 03:28 UTC, recovered 19/06/2009 10:12:00 local = 2009-06-19 00:42 UTC; ~10m from track, small to medium trees, just near hill, some clay in soil || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.1 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -0.68 s = -r x T_dep from stage 0b''s linear fit (H+E, r +0.235 +- 0.162 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +1.6 s = minus the fit''s delay at the first header (-1.60 +- 0.39 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.87
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: -0.03
+  ST63:
+    instrument: orangebox
+    dipole_length_ex: 15.0
+    dipole_length_ey: 20.0
+    latitude: -30.59833
+    longitude: 137.08257
+    elevation: 120.0
+    serial: hfm4
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -9.88
+    clock_offset_s: 1.6
+    start: '2009-06-16T04:57:04Z'
+    end: '2009-06-19T01:46:59Z'
+    notes: 'Stuart Shelf3; box HFM4, Bartington 1572, 10 Hz, declination 6.88; deployed 16/06/2009 14:27:00 local = 2009-06-16 04:57 UTC, recovered 19/06/2009 11:18:00 local = 2009-06-19 01:48 UTC; ~40m from track, clayey silt, no vegetation, ~60m from sand dunes || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.1 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -9.88 s = -r x T_dep from stage 0b''s linear fit (H+E, r +3.443 +- 0.246 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +1.6 s = minus the fit''s delay at the first header (-1.57 +- 0.67 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: -1.21
+  ST64:
+    instrument: orangebox
+    dipole_length_ex: 17.0
+    dipole_length_ey: 15.0
+    latitude: -30.52277
+    longitude: 137.10115
+    elevation: 118.0
+    serial: hfm2
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -3.33
+    clock_offset_s: 1.7
+    start: '2009-06-16T05:52:00Z'
+    end: '2009-06-19T02:34:18Z'
+    notes: 'Stuart Shelf3; box HFM2, Bartington 1578, 10 Hz, declination 6.88; deployed 16/06/2009 15:22:00 local = 2009-06-16 05:52 UTC, recovered 19/06/2009 12:05:00 local = 2009-06-19 02:35 UTC; ~50m from track, stoney sand, E electrode in clayey soil, no vegetation || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -3.33 s = -r x T_dep from stage 0b''s linear fit (H+E, r +1.164 +- 0.158 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +1.7 s = minus the fit''s delay at the first header (-1.67 +- 0.44 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: -0.62
+  ST67:
+    instrument: orangebox
+    dipole_length_ex: 16.0
+    dipole_length_ey: 18.0
+    latitude: -30.56047
+    longitude: 136.86375
+    elevation: 94.0
+    serial: hfm3
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -0.62
+    clock_offset_s: 2.2
+    start: '2009-06-17T01:27:00Z'
+    end: '2009-06-19T22:14:29Z'
+    notes: 'Stuart Shelf3; box HFM3, Bartington 1576, 10 Hz, declination 6.80; deployed 17/06/2009 10:57:00 local = 2009-06-17 01:27 UTC, recovered 20/06/2009 07:45:00 local = 2009-06-19 22:15 UTC; ~100m from road, quarry nearby, silty sand, trees in the distance, shrubs || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -0.62 s = -r x T_dep from stage 0b''s linear fit (H+E, r +0.218 +- 0.074 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +2.2 s = minus the fit''s delay at the first header (-2.21 +- 0.20 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.8
+    declination_model: unknown
+    declination_epoch: 2009.46
+    rot_h: -0.62
+  ST72:
+    instrument: orangebox
+    dipole_length_ex: 14.0
+    dipole_length_ey: 12.0
+    azimuth_ey: -90.0
+    latitude: -30.19765
+    longitude: 137.09055
+    elevation: 110.0
+    serial: hfm1
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -8.76
+    clock_offset_s: 3.3
+    start: '2009-06-19T05:29:00Z'
+    end: '2009-06-21T22:46:01Z'
+    notes: 'Stuart Shelf3; box HFM1, Bartington 1578, 10 Hz, declination 6.83; deployed 19/06/2009 14:59:00 local = 2009-06-19 05:29 UTC, recovered 22/06/2009 08:17:00 local = 2009-06-21 22:47 UTC; the sheet''s typed start UTC 18/06/2009 05:29:00 disagrees with its local time; ~15m from track, stony on the surface very fine silt beneath, small bushes, E electrode deployed west || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -8.76 s = -r x T_dep from stage 0b''s linear fit (H+E, r +3.219 +- 0.156 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +3.3 s = minus the fit''s delay at the first header (-3.28 +- 0.35 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.83
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: 0.26
+  ST73:
+    instrument: orangebox
+    dipole_length_ex: 17.0
+    dipole_length_ey: 16.0
+    latitude: -30.2092
+    longitude: 137.15848
+    elevation: 40.0
+    serial: hfm2
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -3.29
+    clock_offset_s: 2.0
+    start: '2009-06-19T06:53:00Z'
+    end: '2009-06-22T00:00:37Z'
+    notes: 'Stuart Shelf3; box HFM2, Bartington 1572, 10 Hz, declination 6.85; deployed 19/06/2009 16:23:00 local = 2009-06-19 06:53 UTC, recovered 22/06/2009 09:31:00 local = 2009-06-22 00:01 UTC; ~25m from track, clay, sparse bushes, N electrode in clay, E electrode in sandy clay || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -3.29 s = -r x T_dep from a linear refit of stage 0b''s points (stage 0b fitted a quadratic, which time_base cannot express) (H+E, r +1.213 +- 0.198 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +2.0 s = minus the fit''s delay at the first header (-1.97 +- 0.33 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.85
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: -1.11
+  ST74:
+    instrument: orangebox
+    dipole_length_ex: 19.0
+    dipole_length_ey: 18.0
+    latitude: -30.25633
+    longitude: 137.06323
+    elevation: 60.0
+    serial: hfm4
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -9.21
+    clock_offset_s: 1.4
+    start: '2009-06-19T07:39:00Z'
+    end: '2009-06-22T00:41:03Z'
+    notes: 'Stuart Shelf3; box HFM4, Bartington 921, 10 Hz, declination 6.83; deployed 19/06/2009 17:09:00 local = 2009-06-19 07:39 UTC, recovered 22/06/2009 10:12:00 local = 2009-06-22 00:42 UTC; ~20m from track, clay pan with small pebbles, small bushes surrounding || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -9.21 s = -r x T_dep from stage 0b''s linear fit (H+E, r +3.400 +- 0.076 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +1.4 s = minus the fit''s delay at the first header (-1.42 +- 0.17 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.83
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: 0.45
+  ST75:
+    instrument: orangebox
+    dipole_length_ex: 18.0
+    dipole_length_ey: 17.0
+    latitude: -30.3746
+    longitude: 137.18422
+    elevation: 70.0
+    serial: hfm3
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 100000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -2.9
+    clock_offset_s: 2.8
+    start: '2009-06-20T01:10:00Z'
+    end: '2009-06-22T22:47:41Z'
+    notes: 'Stuart Shelf3; box HFM3, Bartington 1378, 10 Hz, declination 6.88; deployed 20/06/2009 10:40:00 local = 2009-06-20 01:10 UTC, recovered 23/06/2009 08:19:00 local = 2009-06-22 22:49 UTC; silty soil, ~10m from track, lake bed, scattered bushes || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -2.90 s = -r x T_dep from a linear refit of stage 0b''s points (stage 0b fitted a quadratic, which time_base cannot express) (H only, r +0.998 +- 0.294 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +2.8 s = minus the fit''s delay at the first header (-2.76 +- 0.43 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: 1.32
+  ST77:
+    instrument: orangebox
+    dipole_length_ex: 18.0
+    dipole_length_ey: 20.0
+    latitude: -30.135
+    longitude: 137.166
+    elevation: 49.0
+    serial: hfm5
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -0.01
+    clock_offset_s: 2.6
+    start: '2009-06-20T05:57:00Z'
+    end: '2009-06-23T01:08:25Z'
+    notes: 'Stuart Shelf3; box HFM5, Bartington 1576, 10 Hz, declination 6.85; deployed 20/06/2009 15:27:00 local = 2009-06-20 05:57 UTC, recovered 23/06/2009 10:39:00 local = 2009-06-23 01:09 UTC; ~10m from track, lake bed, clay/sandy fine soil with rounded pebbles || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -0.01 s = -r x T_dep from stage 0b''s linear fit (H+E, r +0.004 +- 0.028 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +2.6 s = minus the fit''s delay at the first header (-2.63 +- 0.21 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.85
+    declination_model: unknown
+    declination_epoch: 2009.47
+    rot_h: -0.48
+  ST82:
+    instrument: orangebox
+    dipole_length_ex: 16.0
+    dipole_length_ey: 17.0
+    latitude: -30.11328
+    longitude: 136.8018
+    elevation: 130.0
+    serial: hfm2
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: 0.33
+    clock_offset_s: 1.2
+    start: '2009-06-22T04:16:00Z'
+    end: '2009-06-24T23:36:25Z'
+    notes: 'Stuart Shelf3; box HFM2, Bartington 1572, 10 Hz, declination 6.72; deployed 22/06/2009 13:46:00 local = 2009-06-22 04:16 UTC, recovered 25/06/2009 09:07:00 local = 2009-06-24 23:37 UTC; ~80m from track, silty soil, small trees || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s +0.33 s = -r x T_dep from stage 0b''s linear fit (H only, r -0.116 +- 0.426 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +1.2 s = minus the fit''s delay at the first header (-1.15 +- 0.67 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.72
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: -0.04
+  ST83:
+    instrument: orangebox
+    dipole_length_ex: 18.0
+    dipole_length_ey: 14.0
+    latitude: -30.09277
+    longitude: 136.88905
+    elevation: 93.0
+    serial: hfm4
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -9.56
+    clock_offset_s: 2.7
+    start: '2009-06-22T05:22:00Z'
+    end: '2009-06-25T00:33:54Z'
+    notes: 'Stuart Shelf3; box HFM4, Bartington 921, 10 Hz, declination 6.75; deployed 22/06/2009 14:52:00 local = 2009-06-22 05:22 UTC, recovered 25/06/2009 10:05:00 local = 2009-06-25 00:35 UTC; ~30m from track, sandy soil with pebbles, close to sand hills with bushes, east electrode fluctuating between 18-24mV => east electrode shifted from 17 to 14m || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -9.56 s = -r x T_dep from stage 0b''s linear fit (H+E, r +3.416 +- 0.225 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +2.7 s = minus the fit''s delay at the first header (-2.75 +- 0.33 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.75
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: -0.64
+  ST84:
+    instrument: orangebox
+    dipole_length_ex: 17.0
+    dipole_length_ey: 13.0
+    latitude: -30.16087
+    longitude: 136.8595
+    elevation: 74.0
+    serial: hfm1
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -9.54
+    clock_offset_s: 3.0
+    start: '2009-06-22T06:07:00Z'
+    end: '2009-06-25T01:18:22Z'
+    notes: 'Stuart Shelf3; box HFM1, Bartington 1578, 10 Hz, declination 6.75; deployed 22/06/2009 15:37:00 local = 2009-06-22 06:07 UTC, recovered 25/06/2009 10:49:00 local = 2009-06-25 01:19 UTC; ~20m from track, sandy soil will small scattered trees || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -10.15 s = -r x T_dep from stage 0b''s linear fit (H+E, r +3.624 +- 0.090 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +3.3 s = minus the fit''s delay at the first header (-3.32 +- 0.16 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected) || stage 1 step 6 fix round 1 (agent C, 5 Dec 2026): the archive re-check FAILED on drift (residual -0.216 +- 0.084 s/day, offset -0.021 s); keys revised by the residual line (stage1/scripts/c6b_fix_ST84.py): clock_drift_s -10.15 -> -9.54, clock_offset_s 3.3 -> 3.0'
+    declination: 6.75
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: -0.47
+  ST85:
+    instrument: orangebox
+    dipole_length_ex: 20.0
+    dipole_length_ey: 18.0
+    latitude: -30.0356
+    longitude: 136.99842
+    elevation: 112.0
+    serial: hfm5
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: 0.16
+    clock_offset_s: 2.4
+    start: '2009-06-23T03:32:00Z'
+    end: '2009-06-26T00:10:32Z'
+    notes: 'Stuart Shelf3; box HFM5, Bartington 1576, 10 Hz, declination 6.78; deployed 23/06/2009 13:02:00 local = 2009-06-23 03:32 UTC, recovered 26/06/2009 09:41:00 local = 2009-06-26 00:11 UTC; ~50m from track, clay soil with pebbles on top, scattered small bushes surrounding || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s +0.16 s = -r x T_dep from stage 0b''s linear fit (H+E, r -0.056 +- 0.076 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +2.4 s = minus the fit''s delay at the first header (-2.36 +- 0.21 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: -0.07
+  ST91:
+    instrument: orangebox
+    dipole_length_ex: 16.0
+    dipole_length_ey: 16.0
+    latitude: -29.96738
+    longitude: 137.03885
+    elevation: 96.0
+    serial: hfm2
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 70000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -2.92
+    clock_offset_s: 3.7
+    start: '2009-06-25T03:21:00Z'
+    end: '2009-06-28T00:10:27Z'
+    notes: 'Stuart Shelf3; box HFM2, Bartington 921, 10 Hz, declination 6.78; deployed 25/06/2009 12:51:00 local = 2009-06-25 03:21 UTC, recovered 28/06/2009 09:41:00 local = 2009-06-28 00:11 UTC; ~100m from track, clay like soil, with surface pebbles || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -2.92 s = -r x T_dep from stage 0b''s linear fit (H+E, r +1.018 +- 0.183 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +3.7 s = minus the fit''s delay at the first header (-3.70 +- 0.28 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: 0.75
+  ST92:
+    instrument: orangebox
+    dipole_length_ex: 17.0
+    dipole_length_ey: 17.0
+    latitude: -29.90033
+    longitude: 137.0832
+    serial: hfm3
+    clock_timezone: UTC
+    magnetic_full_scale_nt: 100000.0
+    electric_full_scale_uv: 50000.0
+    clock_drift_s: -1.07
+    clock_offset_s: 3.0
+    start: '2009-06-25T04:14:00Z'
+    end: '2009-06-27T23:43:30Z'
+    notes: 'Stuart Shelf3; box HFM3, Bartington 1378, 10 Hz, declination 6.78; deployed 25/06/2009 13:44:00 local = 2009-06-25 04:14 UTC, recovered 28/06/2009 09:14:00 local = 2009-06-27 23:44 UTC; ~30m from track, stony clay soil with small bushes || stage 1 (agent C, 5 Dec 2026) keys and sources: position, elevation, dipoles, azimuths from site_table.csv; serial = param.mt box; clock_timezone UTC (stage 0 read the stamps as UTC; first header +0.0 min from the sheet''s deployment in UTC); magnetic_full_scale_nt 70000 and electric_full_scale_uv 100000 as stage 0 (s0_common.orange_site), UNVERIFIED for 2009; clock_drift_s -1.07 s = -r x T_dep from a linear refit of stage 0b''s points (stage 0b fitted a quadratic, which time_base cannot express) (H+E, r +0.379 +- 0.489 s/day; stage0b/tables/orange_local_time.csv, stage1/tables/c1_orange_clock_keys.csv); clock_offset_s +3.0 s = minus the fit''s delay at the first header (-2.99 +- 0.65 s, box behind > 0), rounded to 0.1 s; start/end the header and trailer stamps (UTC, uncorrected)'
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.48
+    rot_h: 0.03
+  ST01L:
+    derived_from: ST01
+    sample_rate: 1.0
+    dipole_length_ex: 46.0
+    dipole_length_ey: 49.0
+    latitude: -32.43842
+    longitude: 137.71826
+    elevation: 3.9
+    start: '2009-02-12T05:38:55Z'
+    end: '2009-02-14T16:07:50Z'
+    notes: ST01 decimated to 1 Hz from ST01.h5 by scripts/decimate_site.py, 2026-12-05T14:14:16Z
+    declination: 7.4
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST02L:
+    derived_from: ST02
+    sample_rate: 1.0
+    dipole_length_ex: 30.0
+    dipole_length_ey: 46.0
+    latitude: -32.38277
+    longitude: 137.63637
+    elevation: 4.2
+    start: '2009-02-12T06:59:20Z'
+    end: '2009-02-14T17:47:50Z'
+    notes: ST02 decimated to 1 Hz from ST02.h5 by scripts/decimate_site.py, 2026-12-05T14:24:28Z
+    declination: 7.35
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST03L:
+    derived_from: ST03
+    sample_rate: 1.0
+    dipole_length_ex: 46.5
+    dipole_length_ey: 48.0
+    latitude: -32.29862
+    longitude: 137.57892
+    elevation: 7.1
+    start: '2009-02-12T08:55:22Z'
+    end: '2009-02-14T19:22:50Z'
+    notes: ST03 decimated to 1 Hz from ST03.h5 by scripts/decimate_site.py, 2026-12-05T14:14:27Z
+    declination: 7.32
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST04L:
+    derived_from: ST04
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 46.0
+    latitude: -32.22663
+    longitude: 137.52887
+    elevation: 6.0
+    start: '2009-02-12T22:05:54Z'
+    end: '2009-02-15T20:26:50Z'
+    notes: ST04 decimated to 1 Hz from ST04.h5 by scripts/decimate_site.py, 2026-12-05T14:14:32Z
+    declination: 7.28
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST05L:
+    derived_from: ST05
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 47.0
+    latitude: -32.16458
+    longitude: 137.46615
+    elevation: 62.0
+    start: '2009-02-12T23:18:54Z'
+    end: '2009-02-15T09:53:50Z'
+    notes: ST05 decimated to 1 Hz from ST05.h5 by scripts/decimate_site.py, 2026-12-05T14:14:38Z
+    declination: 7.25
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST06L:
+    derived_from: ST06
+    sample_rate: 1.0
+    dipole_length_ex: 47.0
+    dipole_length_ey: 37.0
+    latitude: -32.08142
+    longitude: 137.44502
+    elevation: 77.0
+    start: '2009-02-13T00:35:12Z'
+    end: '2009-02-15T11:08:50Z'
+    notes: ST06 decimated to 1 Hz from ST06.h5 by scripts/decimate_site.py, 2026-12-05T14:14:44Z
+    declination: 7.23
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST07L:
+    derived_from: ST07
+    sample_rate: 1.0
+    dipole_length_ex: 37.5
+    dipole_length_ey: 45.0
+    latitude: -32.00225
+    longitude: 137.42577
+    elevation: 103.9
+    start: '2009-02-13T23:00:10Z'
+    end: '2009-02-16T21:15:50Z'
+    notes: ST07 decimated to 1 Hz from ST07.h5 by scripts/decimate_site.py, 2026-12-05T14:14:49Z
+    declination: 7.22
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST08L:
+    derived_from: ST08
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 46.0
+    latitude: -31.93408
+    longitude: 137.38075
+    elevation: 98.6
+    start: '2009-02-14T00:00:10Z'
+    end: '2009-02-16T22:09:50Z'
+    notes: ST08 decimated to 1 Hz from ST08.h5 by scripts/decimate_site.py, 2026-12-05T14:14:54Z
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST09L:
+    derived_from: ST09
+    sample_rate: 1.0
+    dipole_length_ex: 47.0
+    dipole_length_ey: 44.0
+    latitude: -31.85538
+    longitude: 137.33873
+    elevation: 81.9
+    start: '2009-02-14T02:00:10Z'
+    end: '2009-02-16T11:59:50Z'
+    notes: ST09 decimated to 1 Hz from ST09.h5 by scripts/decimate_site.py, 2026-12-05T14:14:59Z
+    declination: 7.17
+    declination_model: unknown
+    declination_epoch: 2009.12
+  ST10L:
+    derived_from: ST10
+    sample_rate: 1.0
+    dipole_length_ex: 49.5
+    dipole_length_ey: 47.0
+    latitude: -31.78135
+    longitude: 137.29785
+    elevation: 99.0
+    start: '2009-02-15T00:02:10Z'
+    end: '2009-02-17T10:28:50Z'
+    notes: ST10 decimated to 1 Hz from ST10.h5 by scripts/decimate_site.py, 2026-12-05T14:15:04Z
+    declination: 7.13
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST11L:
+    derived_from: ST11
+    sample_rate: 1.0
+    dipole_length_ey: 47.0
+    latitude: -31.72618
+    longitude: 137.23942
+    elevation: 74.0
+    start: '2009-02-15T01:00:10Z'
+    end: '2009-02-17T11:43:50Z'
+    notes: ST11 decimated to 1 Hz from ST11.h5 by scripts/decimate_site.py, 2026-12-05T14:15:09Z
+    declination: 7.1
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST12L:
+    derived_from: ST12
+    sample_rate: 1.0
+    dipole_length_ey: 47.0
+    latitude: -31.66813
+    longitude: 137.1641
+    elevation: 93.0
+    start: '2009-02-15T03:00:10Z'
+    end: '2009-02-17T12:38:50Z'
+    notes: ST12 decimated to 1 Hz from ST12.h5 by scripts/decimate_site.py, 2026-12-05T14:15:14Z
+    declination: 7.07
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST13L:
+    derived_from: ST13
+    sample_rate: 1.0
+    dipole_length_ex: 47.0
+    dipole_length_ey: 45.0
+    latitude: -31.5918
+    longitude: 137.14212
+    elevation: 156.0
+    start: '2009-02-16T00:00:10Z'
+    end: '2009-02-18T10:01:50Z'
+    notes: ST13 decimated to 1 Hz from ST13.h5 by scripts/decimate_site.py, 2026-12-05T14:15:19Z
+    declination: 7.05
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST14L:
+    derived_from: ST14
+    sample_rate: 1.0
+    latitude: -31.52503
+    longitude: 137.1188
+    elevation: 174.0
+    start: '2009-02-16T01:00:10Z'
+    end: '2009-02-18T10:34:50Z'
+    notes: ST14 decimated to 1 Hz from ST14.h5 by scripts/decimate_site.py, 2026-12-05T14:15:24Z
+    declination: 7.03
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST15L:
+    derived_from: ST15
+    sample_rate: 1.0
+    dipole_length_ex: 48.0
+    dipole_length_ey: 44.0
+    latitude: -31.47372
+    longitude: 137.05875
+    elevation: 106.0
+    start: '2009-02-16T02:00:10Z'
+    end: '2009-02-18T12:06:50Z'
+    notes: ST15 decimated to 1 Hz from ST15.h5 by scripts/decimate_site.py, 2026-12-05T14:15:29Z
+    declination: 7.0
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST16L:
+    derived_from: ST16
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 44.0
+    latitude: -31.42463
+    longitude: 136.9969
+    elevation: 74.0
+    start: '2009-02-17T00:31:09Z'
+    end: '2009-02-19T22:34:50Z'
+    notes: ST16 decimated to 1 Hz from ST16.h5 by scripts/decimate_site.py, 2026-12-05T14:15:34Z
+    declination: 6.97
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST17L:
+    derived_from: ST17
+    sample_rate: 1.0
+    dipole_length_ex: 35.0
+    dipole_length_ey: 48.0
+    latitude: -31.38858
+    longitude: 136.93965
+    elevation: 122.0
+    start: '2009-02-17T02:00:10Z'
+    end: '2009-02-19T22:00:50Z'
+    notes: ST17 decimated to 1 Hz from ST17.h5 by scripts/decimate_site.py, 2026-12-05T14:15:39Z
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST18L:
+    derived_from: ST18
+    sample_rate: 1.0
+    dipole_length_ex: 48.0
+    dipole_length_ey: 48.0
+    latitude: -31.3339
+    longitude: 136.86613
+    elevation: 189.0
+    start: '2009-02-17T03:00:10Z'
+    end: '2009-02-19T21:21:50Z'
+    notes: ST18 decimated to 1 Hz from ST18.h5 by scripts/decimate_site.py, 2026-12-05T15:42:03Z
+    declination: 6.92
+    declination_model: unknown
+    declination_epoch: 2009.13
+  ST19L:
+    derived_from: ST19
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 40.0
+    latitude: -32.16865
+    longitude: 137.88228
+    elevation: 53.0
+    start: '2009-03-20T08:00:10Z'
+    end: '2009-03-23T23:04:50Z'
+    notes: ST19 decimated to 1 Hz from ST19.h5 by scripts/decimate_site.py, 2026-12-05T14:15:50Z
+    declination: 7.42
+    declination_model: unknown
+    declination_epoch: 2009.22
+  ST20L:
+    derived_from: ST20
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 41.0
+    latitude: -32.26843
+    longitude: 137.78167
+    elevation: 25.2
+    start: '2009-03-21T00:00:10Z'
+    end: '2009-03-24T21:58:50Z'
+    notes: ST20 decimated to 1 Hz from ST20.h5 by scripts/decimate_site.py, 2026-12-05T14:15:55Z
+    declination: 7.38
+    declination_model: unknown
+    declination_epoch: 2009.22
+  ST21L:
+    derived_from: ST21
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 45.0
+    latitude: -32.25018
+    longitude: 137.86917
+    elevation: 123.0
+    start: '2009-03-21T04:00:10Z'
+    end: '2009-03-23T22:34:50Z'
+    notes: ST21 decimated to 1 Hz from ST21.h5 by scripts/decimate_site.py, 2026-12-05T14:16:00Z
+    declination: 7.42
+    declination_model: unknown
+    declination_epoch: 2009.22
+  ST22L:
+    derived_from: ST22
+    sample_rate: 1.0
+    dipole_length_ex: 43.0
+    dipole_length_ey: 35.0
+    latitude: -32.32922
+    longitude: 137.86072
+    start: '2009-03-21T04:31:10Z'
+    end: '2009-03-23T21:56:50Z'
+    notes: ST22 decimated to 1 Hz from ST22.h5 by scripts/decimate_site.py, 2026-12-05T14:16:06Z
+    declination: 7.43
+    declination_model: unknown
+    declination_epoch: 2009.22
+  ST23L:
+    derived_from: ST23
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 40.0
+    latitude: -32.34622
+    longitude: 137.75072
+    elevation: 20.5
+    start: '2009-03-22T01:00:10Z'
+    end: '2009-03-24T23:35:50Z'
+    notes: ST23 decimated to 1 Hz from ST23.h5 by scripts/decimate_site.py, 2026-12-05T14:16:12Z
+    declination: 7.38
+    declination_model: unknown
+    declination_epoch: 2009.22
+  ST24L:
+    derived_from: ST24
+    sample_rate: 1.0
+    dipole_length_ex: 47.0
+    dipole_length_ey: 44.0
+    latitude: -32.39548
+    longitude: 137.65422
+    elevation: 40.4
+    start: '2009-03-22T02:15:10Z'
+    end: '2009-03-25T22:07:50Z'
+    notes: ST24 decimated to 1 Hz from ST24.h5 by scripts/decimate_site.py, 2026-12-05T14:16:18Z
+    declination: 7.37
+    declination_model: unknown
+    declination_epoch: 2009.22
+  ST25L:
+    derived_from: ST25
+    sample_rate: 1.0
+    dipole_length_ex: 38.0
+    dipole_length_ey: 45.0
+    latitude: -32.24968
+    longitude: 137.65535
+    elevation: 28.0
+    start: '2009-03-22T04:00:10Z'
+    end: '2009-03-25T22:49:50Z'
+    notes: ST25 decimated to 1 Hz from ST25.h5 by scripts/decimate_site.py, 2026-12-05T14:16:23Z
+    declination: 7.33
+    declination_model: unknown
+    declination_epoch: 2009.22
+  ST26L:
+    derived_from: ST26
+    sample_rate: 1.0
+    dipole_length_ex: 43.0
+    dipole_length_ey: 41.0
+    latitude: -32.4286
+    longitude: 137.84982
+    elevation: 39.0
+    start: '2009-03-23T22:00:10Z'
+    end: '2009-03-25T21:08:50Z'
+    notes: ST26 decimated to 1 Hz from ST26.h5 by scripts/decimate_site.py, 2026-12-05T14:16:29Z
+    declination: 7.45
+    declination_model: unknown
+    declination_epoch: 2009.23
+  ST27L:
+    derived_from: ST27
+    sample_rate: 1.0
+    dipole_length_ex: 47.0
+    dipole_length_ey: 47.0
+    latitude: -32.0678
+    longitude: 137.73463
+    elevation: 45.2
+    start: '2009-03-24T00:55:22Z'
+    end: '2009-03-24T01:07:50Z'
+    notes: ST27 decimated to 1 Hz from ST27.h5 by scripts/decimate_site.py, 2026-12-05T14:16:34Z
+    declination: 7.33
+    declination_model: unknown
+    declination_epoch: 2009.22
+  ST28L:
+    derived_from: ST28
+    sample_rate: 1.0
+    dipole_length_ex: 41.0
+    dipole_length_ey: 44.0
+    latitude: -32.09353
+    longitude: 137.67917
+    elevation: 78.1
+    start: '2009-03-24T04:00:10Z'
+    end: '2009-03-26T22:30:50Z'
+    notes: ST28 decimated to 1 Hz from ST28.h5 by scripts/decimate_site.py, 2026-12-05T14:16:39Z
+    declination: 7.32
+    declination_model: unknown
+    declination_epoch: 2009.23
+  ST29L:
+    derived_from: ST29
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 43.0
+    latitude: -32.07162
+    longitude: 137.53638
+    elevation: 64.2
+    start: '2009-03-24T08:00:10Z'
+    end: '2009-03-26T00:30:50Z'
+    notes: ST29 decimated to 1 Hz from ST29.h5 by scripts/decimate_site.py, 2026-12-05T14:16:45Z
+    declination: 7.27
+    declination_model: unknown
+    declination_epoch: 2009.23
+  ST30L:
+    derived_from: ST30
+    sample_rate: 1.0
+    dipole_length_ex: 40.0
+    dipole_length_ey: 35.0
+    latitude: -32.12258
+    longitude: 137.57048
+    elevation: 46.4
+    start: '2009-03-24T09:00:10Z'
+    end: '2009-03-26T23:48:50Z'
+    notes: ST30 decimated to 1 Hz from ST30.h5 by scripts/decimate_site.py, 2026-12-05T14:16:51Z
+    declination: 7.28
+    declination_model: unknown
+    declination_epoch: 2009.23
+  ST31L:
+    derived_from: ST31
+    sample_rate: 1.0
+    dipole_length_ex: 41.0
+    dipole_length_ey: 42.0
+    latitude: -31.89918
+    longitude: 137.53595
+    elevation: 54.2
+    start: '2009-03-25T02:54:23Z'
+    end: '2009-03-27T22:42:50Z'
+    notes: ST31 decimated to 1 Hz from ST31.h5 by scripts/decimate_site.py, 2026-12-05T14:16:56Z
+    declination: 7.25
+    declination_model: unknown
+    declination_epoch: 2009.23
+  ST32L:
+    derived_from: ST32
+    sample_rate: 1.0
+    dipole_length_ex: 40.0
+    dipole_length_ey: 40.0
+    latitude: -31.90162
+    longitude: 137.45802
+    elevation: 32.8
+    start: '2009-03-25T03:44:42Z'
+    end: '2009-03-27T23:12:50Z'
+    notes: ST32 decimated to 1 Hz from ST32.h5 by scripts/decimate_site.py, 2026-12-05T14:17:02Z
+    declination: 7.22
+    declination_model: unknown
+    declination_epoch: 2009.23
+  ST33L:
+    derived_from: ST33
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 45.0
+    latitude: -32.00148
+    longitude: 137.42305
+    elevation: 111.1
+    start: '2009-03-26T02:40:10Z'
+    end: '2009-03-27T21:39:50Z'
+    notes: ST33 decimated to 1 Hz from ST33.h5 by scripts/decimate_site.py, 2026-12-05T14:17:07Z
+    declination: 7.22
+    declination_model: unknown
+    declination_epoch: 2009.23
+  ST35L:
+    derived_from: ST35
+    sample_rate: 1.0
+    dipole_length_ex: 48.0
+    dipole_length_ey: 37.0
+    latitude: -31.50402
+    longitude: 137.48282
+    elevation: 120.7
+    start: '2009-03-26T06:00:10Z'
+    end: '2009-03-28T23:31:50Z'
+    notes: ST35 decimated to 1 Hz from ST35.h5 by scripts/decimate_site.py, 2026-12-05T14:17:13Z
+    declination: 7.17
+    declination_model: unknown
+    declination_epoch: 2009.23
+  ST36AL:
+    derived_from: ST36A
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 42.0
+    latitude: -31.58487
+    longitude: 137.50583
+    elevation: 96.7
+    start: '2009-03-29T23:27:43Z'
+    end: '2009-03-31T23:24:50Z'
+    notes: ST36A decimated to 1 Hz from ST36A.h5 by scripts/decimate_site.py, 2026-12-05T14:17:18Z
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.24
+  ST37L:
+    derived_from: ST37
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 37.0
+    latitude: -31.66425
+    longitude: 137.48317
+    elevation: 91.9
+    start: '2009-03-27T03:00:10Z'
+    end: '2009-03-29T22:35:50Z'
+    notes: ST37 decimated to 1 Hz from ST37.h5 by scripts/decimate_site.py, 2026-12-05T14:17:25Z
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.24
+  ST38L:
+    derived_from: ST38
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 45.0
+    latitude: -31.73347
+    longitude: 137.43185
+    elevation: 46.9
+    start: '2009-03-27T05:00:10Z'
+    end: '2009-03-30T00:19:50Z'
+    notes: ST38 decimated to 1 Hz from ST38.h5 by scripts/decimate_site.py, 2026-12-05T14:17:32Z
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.24
+  ST39L:
+    derived_from: ST39
+    sample_rate: 1.0
+    dipole_length_ex: 40.0
+    dipole_length_ey: 44.0
+    latitude: -31.8116
+    longitude: 137.41673
+    elevation: 77.7
+    start: '2009-03-27T05:00:10Z'
+    end: '2009-03-30T01:02:50Z'
+    notes: ST39 decimated to 1 Hz from ST39.h5 by scripts/decimate_site.py, 2026-12-05T14:17:38Z
+    declination: 7.18
+    declination_model: unknown
+    declination_epoch: 2009.24
+  ST40L:
+    derived_from: ST40
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 37.0
+    latitude: -31.4974
+    longitude: 137.33233
+    elevation: 70.5
+    start: '2009-03-28T03:00:10Z'
+    end: '2009-03-30T23:17:50Z'
+    notes: ST40 decimated to 1 Hz from ST40.h5 by scripts/decimate_site.py, 2026-12-05T14:17:43Z
+    declination: 7.1
+    declination_model: unknown
+    declination_epoch: 2009.24
+  ST41L:
+    derived_from: ST41
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 42.0
+    latitude: -31.58232
+    longitude: 137.31652
+    elevation: 75.1
+    start: '2009-03-28T04:00:10Z'
+    end: '2009-03-31T00:23:50Z'
+    notes: ST41 decimated to 1 Hz from ST41.h5 by scripts/decimate_site.py, 2026-12-05T14:17:49Z
+    declination: 7.12
+    declination_model: unknown
+    declination_epoch: 2009.24
+  ST42L:
+    derived_from: ST42
+    sample_rate: 1.0
+    dipole_length_ex: 35.0
+    dipole_length_ey: 39.0
+    latitude: -31.67097
+    longitude: 137.30842
+    elevation: 77.2
+    start: '2009-03-28T05:00:10Z'
+    end: '2009-03-30T20:59:50Z'
+    notes: ST42 decimated to 1 Hz from ST42.h5 by scripts/decimate_site.py, 2026-12-05T14:17:54Z
+    declination: 7.12
+    declination_model: unknown
+    declination_epoch: 2009.24
+  ST43L:
+    derived_from: ST43
+    sample_rate: 1.0
+    dipole_length_ex: 41.0
+    dipole_length_ey: 44.0
+    latitude: -32.0012
+    longitude: 137.42445
+    elevation: 115.5
+    start: '2009-03-29T02:00:10Z'
+    end: '2009-03-31T14:59:50Z'
+    notes: ST43 decimated to 1 Hz from ST43.h5 by scripts/decimate_site.py, 2026-12-05T14:18:00Z
+    declination: 7.22
+    declination_model: unknown
+    declination_epoch: 2009.24
+  ST44L:
+    derived_from: ST44
+    sample_rate: 1.0
+    dipole_length_ex: 43.0
+    dipole_length_ey: 41.0
+    latitude: -31.34063
+    longitude: 136.98087
+    elevation: 196.8
+    start: '2009-03-30T04:00:10Z'
+    end: '2009-04-01T20:59:50Z'
+    notes: ST44 decimated to 1 Hz from ST44.h5 by scripts/decimate_site.py, 2026-12-05T14:18:05Z
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST45L:
+    derived_from: ST45
+    sample_rate: 1.0
+    dipole_length_ex: 43.0
+    dipole_length_ey: 44.0
+    latitude: -31.168
+    longitude: 137.00582
+    elevation: 150.6
+    start: '2009-03-30T06:00:10Z'
+    end: '2009-04-02T00:10:50Z'
+    notes: ST45 decimated to 1 Hz from ST45.h5 by scripts/decimate_site.py, 2026-12-05T14:18:11Z
+    declination: 6.93
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST46L:
+    derived_from: ST46
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 41.0
+    latitude: -31.24217
+    longitude: 136.94175
+    elevation: 148.8
+    start: '2009-03-30T07:00:10Z'
+    end: '2009-04-01T20:59:50Z'
+    notes: ST46 decimated to 1 Hz from ST46.h5 by scripts/decimate_site.py, 2026-12-05T14:18:16Z
+    declination: 6.93
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST47L:
+    derived_from: ST47
+    sample_rate: 1.0
+    dipole_length_ex: 41.0
+    dipole_length_ey: 40.0
+    latitude: -30.97305
+    longitude: 137.22823
+    elevation: 131.7
+    start: '2009-03-31T05:00:10Z'
+    end: '2009-04-02T19:52:50Z'
+    notes: ST47 decimated to 1 Hz from ST47.h5 by scripts/decimate_site.py, 2026-12-05T14:18:22Z
+    declination: 7.0
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST48L:
+    derived_from: ST48
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 42.0
+    latitude: -31.01182
+    longitude: 137.14143
+    elevation: 140.7
+    start: '2009-03-31T06:00:10Z'
+    end: '2009-04-02T19:59:50Z'
+    notes: ST48 decimated to 1 Hz from ST48.h5 by scripts/decimate_site.py, 2026-12-05T14:18:27Z
+    declination: 6.97
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST49L:
+    derived_from: ST49
+    sample_rate: 1.0
+    dipole_length_ex: 41.0
+    dipole_length_ey: 43.0
+    latitude: -30.94173
+    longitude: 137.5058
+    elevation: 63.6
+    start: '2009-04-01T04:00:10Z'
+    end: '2009-04-03T20:43:50Z'
+    notes: ST49 decimated to 1 Hz from ST49.h5 by scripts/decimate_site.py, 2026-12-05T14:18:32Z
+    declination: 7.08
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST50L:
+    derived_from: ST50
+    sample_rate: 1.0
+    dipole_length_ex: 41.0
+    dipole_length_ey: 44.0
+    latitude: -30.94893
+    longitude: 137.41488
+    elevation: 84.9
+    start: '2009-04-01T05:00:10Z'
+    end: '2009-04-03T17:59:50Z'
+    notes: ST50 decimated to 1 Hz from ST50.h5 by scripts/decimate_site.py, 2026-12-05T14:18:38Z
+    declination: 7.05
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST51L:
+    derived_from: ST51
+    sample_rate: 1.0
+    dipole_length_ex: 41.0
+    dipole_length_ey: 41.0
+    latitude: -30.94488
+    longitude: 137.31803
+    elevation: 152.6
+    start: '2009-04-01T05:23:10Z'
+    end: '2009-04-03T17:59:50Z'
+    notes: ST51 decimated to 1 Hz from ST51.h5 by scripts/decimate_site.py, 2026-12-05T14:18:43Z
+    declination: 7.02
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST52L:
+    derived_from: ST52
+    sample_rate: 1.0
+    dipole_length_ex: 46.0
+    dipole_length_ey: 45.0
+    latitude: -30.97975
+    longitude: 137.0547
+    elevation: 122.3
+    start: '2009-04-02T04:00:10Z'
+    end: '2009-04-05T01:37:50Z'
+    notes: ST52 decimated to 1 Hz from ST52.h5 by scripts/decimate_site.py, 2026-12-05T14:18:49Z
+    declination: 6.93
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST53L:
+    derived_from: ST53
+    sample_rate: 1.0
+    dipole_length_ex: 40.0
+    dipole_length_ey: 38.0
+    latitude: -31.04812
+    longitude: 136.99837
+    elevation: 138.9
+    start: '2009-04-02T05:00:10Z'
+    end: '2009-04-05T00:49:50Z'
+    notes: ST53 decimated to 1 Hz from ST53.h5 by scripts/decimate_site.py, 2026-12-05T14:18:55Z
+    declination: 6.92
+    declination_model: unknown
+    declination_epoch: 2009.25
+  ST54L:
+    derived_from: ST54
+    sample_rate: 1.0
+    dipole_length_ex: 43.0
+    dipole_length_ey: 44.0
+    latitude: -30.81793
+    longitude: 137.28408
+    elevation: 132.0
+    start: '2009-04-03T03:00:10Z'
+    end: '2009-04-05T23:53:50Z'
+    notes: ST54 decimated to 1 Hz from ST54.h5 by scripts/decimate_site.py, 2026-12-05T14:19:02Z
+    declination: 6.98
+    declination_model: unknown
+    declination_epoch: 2009.26
+  ST55L:
+    derived_from: ST55
+    sample_rate: 1.0
+    dipole_length_ex: 40.0
+    dipole_length_ey: 43.0
+    latitude: -30.82273
+    longitude: 137.18627
+    elevation: 123.4
+    start: '2009-04-03T04:00:10Z'
+    end: '2009-04-05T17:59:50Z'
+    notes: ST55 decimated to 1 Hz from ST55.h5 by scripts/decimate_site.py, 2026-12-05T14:19:07Z
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.26
+  ST56L:
+    derived_from: ST56
+    sample_rate: 1.0
+    dipole_length_ex: 38.0
+    dipole_length_ey: 41.0
+    latitude: -30.91703
+    longitude: 137.06638
+    elevation: 113.7
+    start: '2009-04-04T02:00:10Z'
+    end: '2009-04-06T16:59:50Z'
+    notes: ST56 decimated to 1 Hz from ST56.h5 by scripts/decimate_site.py, 2026-12-05T14:19:12Z
+    declination: 6.93
+    declination_model: unknown
+    declination_epoch: 2009.26
+  ST57L:
+    derived_from: ST57
+    sample_rate: 1.0
+    dipole_length_ex: 35.0
+    dipole_length_ey: 36.0
+    latitude: -30.8756
+    longitude: 137.14115
+    elevation: 103.5
+    start: '2009-04-04T03:00:10Z'
+    end: '2009-04-06T15:59:50Z'
+    notes: ST57 decimated to 1 Hz from ST57.h5 by scripts/decimate_site.py, 2026-12-05T14:19:18Z
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.26
+  ST58L:
+    derived_from: ST58
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 39.0
+    latitude: -30.76935
+    longitude: 137.02788
+    elevation: 100.0
+    start: '2009-04-04T05:00:10Z'
+    end: '2009-04-06T19:59:50Z'
+    notes: ST58 decimated to 1 Hz from ST58.h5 by scripts/decimate_site.py, 2026-12-05T14:19:23Z
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.26
+  ST59L:
+    derived_from: ST59
+    sample_rate: 1.0
+    dipole_length_ex: 36.0
+    dipole_length_ey: 48.0
+    latitude: -30.73655
+    longitude: 137.1845
+    elevation: 65.3
+    start: '2009-04-05T04:30:15Z'
+    end: '2009-04-07T18:59:50Z'
+    notes: ST59 decimated to 1 Hz from ST59.h5 by scripts/decimate_site.py, 2026-12-05T14:19:28Z
+    declination: 6.95
+    declination_model: unknown
+    declination_epoch: 2009.26
+  ST60L:
+    derived_from: ST60
+    sample_rate: 1.0
+    dipole_length_ex: 40.0
+    dipole_length_ey: 45.0
+    latitude: -30.76258
+    longitude: 137.09987
+    elevation: 98.7
+    start: '2009-04-05T06:00:10Z'
+    end: '2009-04-07T19:59:50Z'
+    notes: ST60 decimated to 1 Hz from ST60.h5 by scripts/decimate_site.py, 2026-12-05T14:31:25Z
+    declination: 6.92
+    declination_model: unknown
+    declination_epoch: 2009.26
+  ST65L:
+    derived_from: ST65
+    sample_rate: 1.0
+    dipole_length_ex: 46.0
+    dipole_length_ey: 41.0
+    latitude: -30.46912
+    longitude: 137.14532
+    elevation: 126.0
+    start: '2009-06-17T00:00:10Z'
+    end: '2009-06-19T22:59:50Z'
+    notes: ST65 decimated to 1 Hz from ST65.h5 by scripts/decimate_site.py, 2026-12-05T14:19:38Z
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST66L:
+    derived_from: ST66
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 44.0
+    latitude: -30.48518
+    longitude: 137.03063
+    elevation: 114.0
+    start: '2009-06-17T01:00:10Z'
+    end: '2009-06-19T21:59:50Z'
+    notes: ST66 decimated to 1 Hz from ST66.h5 by scripts/decimate_site.py, 2026-12-05T14:19:43Z
+    declination: 6.8
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST68L:
+    derived_from: ST68
+    sample_rate: 1.0
+    dipole_length_ex: 46.0
+    dipole_length_ey: 44.0
+    latitude: -30.45505
+    longitude: 136.95215
+    elevation: 114.0
+    start: '2009-06-18T00:00:10Z'
+    end: '2009-06-20T22:59:50Z'
+    notes: ST68 decimated to 1 Hz from ST68.h5 by scripts/decimate_site.py, 2026-12-05T14:19:48Z
+    declination: 6.82
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST69L:
+    derived_from: ST69
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 41.0
+    latitude: -30.37798
+    longitude: 136.98173
+    elevation: 106.0
+    start: '2009-06-18T03:00:10Z'
+    end: '2009-06-20T23:59:50Z'
+    notes: ST69 decimated to 1 Hz from ST69.h5 by scripts/decimate_site.py, 2026-12-05T14:19:54Z
+    declination: 6.82
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST70L:
+    derived_from: ST70
+    sample_rate: 1.0
+    dipole_length_ex: 38.0
+    dipole_length_ey: 45.0
+    latitude: -30.38593
+    longitude: 137.05627
+    elevation: 78.0
+    start: '2009-06-18T04:00:10Z'
+    end: '2009-06-21T00:59:50Z'
+    notes: ST70 decimated to 1 Hz from ST70.h5 by scripts/decimate_site.py, 2026-12-05T14:19:59Z
+    declination: 6.85
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST71_redoneL:
+    derived_from: ST71_redone
+    sample_rate: 1.0
+    dipole_length_ex: 40.0
+    dipole_length_ey: 41.0
+    latitude: -30.33615
+    longitude: 137.11418
+    elevation: 68.0
+    start: '2009-06-21T03:00:10Z'
+    end: '2009-06-22T17:59:50Z'
+    notes: ST71_redone decimated to 1 Hz from ST71_redone.h5 by scripts/decimate_site.py, 2026-12-05T14:20:04Z
+    declination: 6.87
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST76L:
+    derived_from: ST76
+    sample_rate: 1.0
+    dipole_length_ex: 45.0
+    dipole_length_ey: 36.0
+    latitude: -30.34708
+    longitude: 137.2649
+    elevation: 61.0
+    start: '2009-06-20T03:00:10Z'
+    end: '2009-06-22T20:59:50Z'
+    notes: ST76 decimated to 1 Hz from ST76.h5 by scripts/decimate_site.py, 2026-12-05T14:20:09Z
+    declination: 6.92
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST78L:
+    derived_from: ST78
+    sample_rate: 1.0
+    dipole_length_ex: 48.0
+    dipole_length_ey: 45.0
+    latitude: -30.26993
+    longitude: 137.1231
+    elevation: 49.0
+    start: '2009-06-20T07:00:10Z'
+    end: '2009-06-22T21:59:50Z'
+    notes: ST78 decimated to 1 Hz from ST78.h5 by scripts/decimate_site.py, 2026-12-05T14:20:15Z
+    declination: 6.85
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST79L:
+    derived_from: ST79
+    sample_rate: 1.0
+    dipole_length_ex: 43.0
+    dipole_length_ey: 43.0
+    latitude: -30.01947
+    longitude: 136.75957
+    elevation: 128.0
+    start: '2009-06-21T07:00:10Z'
+    end: '2009-06-23T22:59:50Z'
+    notes: ST79 decimated to 1 Hz from ST79.h5 by scripts/decimate_site.py, 2026-12-05T14:20:20Z
+    declination: 6.7
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST80L:
+    derived_from: ST80
+    sample_rate: 1.0
+    dipole_length_ex: 43.0
+    dipole_length_ey: 42.0
+    latitude: -30.00472
+    longitude: 136.84852
+    elevation: 123.0
+    start: '2009-06-21T07:00:10Z'
+    end: '2009-06-23T19:59:50Z'
+    notes: ST80 decimated to 1 Hz from ST80.h5 by scripts/decimate_site.py, 2026-12-05T14:20:25Z
+    declination: 6.72
+    declination_model: unknown
+    declination_epoch: 2009.47
+    azimuth_ex: 180.0
+    azimuth_ey: 270.0
+  ST81L:
+    derived_from: ST81
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 43.0
+    latitude: -30.04033
+    longitude: 136.92087
+    elevation: 114.0
+    start: '2009-06-21T08:00:10Z'
+    end: '2009-06-23T22:59:50Z'
+    notes: ST81 decimated to 1 Hz from ST81.h5 by scripts/decimate_site.py, 2026-12-05T14:20:30Z
+    declination: 6.75
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST86L:
+    derived_from: ST86
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 45.0
+    latitude: -30.11667
+    longitude: 136.99538
+    elevation: 113.0
+    start: '2009-06-23T05:00:10Z'
+    end: '2009-06-25T15:41:50Z'
+    notes: ST86 decimated to 1 Hz from ST86.h5 by scripts/decimate_site.py, 2026-12-05T14:20:35Z
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST86_redoneL:
+    derived_from: ST86_redone
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 45.0
+    latitude: -30.11667
+    longitude: 136.99538
+    elevation: 113.0
+    start: '2009-06-26T02:00:10Z'
+    end: '2009-06-28T00:51:50Z'
+    notes: ST86_redone decimated to 1 Hz from ST86_redone.h5 by scripts/decimate_site.py, 2026-12-05T14:20:40Z
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.49
+  ST87L:
+    derived_from: ST87
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 41.0
+    latitude: -30.17923
+    longitude: 136.92973
+    elevation: 78.0
+    start: '2009-06-23T06:00:10Z'
+    end: '2009-06-25T19:45:50Z'
+    notes: ST87 decimated to 1 Hz from ST87.h5 by scripts/decimate_site.py, 2026-12-05T14:20:45Z
+    declination: 6.77
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST88L:
+    derived_from: ST88
+    sample_rate: 1.0
+    dipole_length_ex: 40.0
+    dipole_length_ey: 38.0
+    latitude: -30.2501
+    longitude: 136.89963
+    elevation: 76.0
+    start: '2009-06-23T07:00:10Z'
+    end: '2009-06-25T19:59:50Z'
+    notes: ST88 decimated to 1 Hz from ST88.h5 by scripts/decimate_site.py, 2026-12-05T14:20:51Z
+    declination: 6.77
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST89L:
+    derived_from: ST89
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 43.0
+    latitude: -30.08477
+    longitude: 137.23095
+    elevation: 89.0
+    start: '2009-06-24T04:00:10Z'
+    end: '2009-06-26T20:59:50Z'
+    notes: ST89 decimated to 1 Hz from ST89.h5 by scripts/decimate_site.py, 2026-12-05T14:20:56Z
+    declination: 6.87
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST90L:
+    derived_from: ST90
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 42.0
+    latitude: -30.06555
+    longitude: 137.14255
+    elevation: 92.0
+    start: '2009-06-24T05:00:10Z'
+    end: '2009-06-26T17:59:50Z'
+    notes: ST90 decimated to 1 Hz from ST90.h5 by scripts/decimate_site.py, 2026-12-05T14:21:01Z
+    declination: 6.83
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST93L:
+    derived_from: ST93
+    sample_rate: 1.0
+    dipole_length_ex: 44.0
+    dipole_length_ey: 45.0
+    latitude: -30.32552
+    longitude: 136.75952
+    elevation: 101.0
+    start: '2009-06-26T05:00:10Z'
+    end: '2009-06-28T19:59:50Z'
+    notes: ST93 decimated to 1 Hz from ST93.h5 by scripts/decimate_site.py, 2026-12-05T14:21:06Z
+    declination: 6.73
+    declination_model: unknown
+    declination_epoch: 2009.49
+  ST94L:
+    derived_from: ST94
+    sample_rate: 1.0
+    dipole_length_ex: 42.0
+    dipole_length_ey: 43.0
+    latitude: -30.32538
+    longitude: 136.84927
+    elevation: 118.0
+    start: '2009-06-26T06:00:10Z'
+    end: '2009-06-28T21:59:50Z'
+    notes: ST94 decimated to 1 Hz from ST94.h5 by scripts/decimate_site.py, 2026-12-05T14:31:32Z
+    declination: 6.77
+    declination_model: unknown
+    declination_epoch: 2009.49
+  ST61L:
+    derived_from: ST61
+    sample_rate: 1.0
+    dipole_length_ex: 20.0
+    dipole_length_ey: 15.0
+    azimuth_ey: -90.0
+    latitude: -30.67502
+    longitude: 137.07263
+    elevation: 101.9
+    start: '2009-06-16T02:01:15Z'
+    end: '2009-06-18T23:36:21Z'
+    notes: ST61 decimated to 1 Hz from ST61_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:39:24Z
+    declination: 6.9
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST62L:
+    derived_from: ST62
+    sample_rate: 1.0
+    dipole_length_ex: 20.0
+    dipole_length_ey: 20.0
+    latitude: -30.64763
+    longitude: 136.99212
+    elevation: 105.0
+    start: '2009-06-16T03:28:17Z'
+    end: '2009-06-19T00:41:06Z'
+    notes: ST62 decimated to 1 Hz from ST62_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:39:29Z
+    declination: 6.87
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST63L:
+    derived_from: ST63
+    sample_rate: 1.0
+    dipole_length_ex: 15.0
+    dipole_length_ey: 20.0
+    latitude: -30.59833
+    longitude: 137.08257
+    elevation: 120.0
+    start: '2009-06-16T04:57:16Z'
+    end: '2009-06-19T01:46:51Z'
+    notes: ST63 decimated to 1 Hz from ST63_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:39:34Z
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST64L:
+    derived_from: ST64
+    sample_rate: 1.0
+    dipole_length_ex: 17.0
+    dipole_length_ey: 15.0
+    latitude: -30.52277
+    longitude: 137.10115
+    elevation: 118.0
+    start: '2009-06-16T05:52:12Z'
+    end: '2009-06-19T02:34:10Z'
+    notes: ST64 decimated to 1 Hz from ST64_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:39:40Z
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST67L:
+    derived_from: ST67
+    sample_rate: 1.0
+    dipole_length_ex: 16.0
+    dipole_length_ey: 18.0
+    latitude: -30.56047
+    longitude: 136.86375
+    elevation: 94.0
+    start: '2009-06-17T01:27:13Z'
+    end: '2009-06-19T22:14:21Z'
+    notes: ST67 decimated to 1 Hz from ST67_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:39:45Z
+    declination: 6.8
+    declination_model: unknown
+    declination_epoch: 2009.46
+  ST72L:
+    derived_from: ST72
+    sample_rate: 1.0
+    dipole_length_ex: 14.0
+    dipole_length_ey: 12.0
+    azimuth_ey: -90.0
+    latitude: -30.19765
+    longitude: 137.09055
+    elevation: 110.0
+    start: '2009-06-19T05:29:14Z'
+    end: '2009-06-21T22:45:55Z'
+    notes: ST72 decimated to 1 Hz from ST72_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:39:50Z
+    declination: 6.83
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST73L:
+    derived_from: ST73
+    sample_rate: 1.0
+    dipole_length_ex: 17.0
+    dipole_length_ey: 16.0
+    latitude: -30.2092
+    longitude: 137.15848
+    elevation: 40.0
+    start: '2009-06-19T06:53:12Z'
+    end: '2009-06-22T00:00:29Z'
+    notes: ST73 decimated to 1 Hz from ST73_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:39:55Z
+    declination: 6.85
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST74L:
+    derived_from: ST74
+    sample_rate: 1.0
+    dipole_length_ex: 19.0
+    dipole_length_ey: 18.0
+    latitude: -30.25633
+    longitude: 137.06323
+    elevation: 60.0
+    start: '2009-06-19T07:39:12Z'
+    end: '2009-06-22T00:40:56Z'
+    notes: ST74 decimated to 1 Hz from ST74_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:01Z
+    declination: 6.83
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST75L:
+    derived_from: ST75
+    sample_rate: 1.0
+    dipole_length_ex: 18.0
+    dipole_length_ey: 17.0
+    latitude: -30.3746
+    longitude: 137.18422
+    elevation: 70.0
+    start: '2009-06-20T01:10:13Z'
+    end: '2009-06-22T22:47:32Z'
+    notes: ST75 decimated to 1 Hz from ST75_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:06Z
+    declination: 6.88
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST77L:
+    derived_from: ST77
+    sample_rate: 1.0
+    dipole_length_ex: 18.0
+    dipole_length_ey: 20.0
+    latitude: -30.135
+    longitude: 137.166
+    elevation: 49.0
+    start: '2009-06-20T05:57:13Z'
+    end: '2009-06-23T01:08:18Z'
+    notes: ST77 decimated to 1 Hz from ST77_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:11Z
+    declination: 6.85
+    declination_model: unknown
+    declination_epoch: 2009.47
+  ST82L:
+    derived_from: ST82
+    sample_rate: 1.0
+    dipole_length_ex: 16.0
+    dipole_length_ey: 17.0
+    latitude: -30.11328
+    longitude: 136.8018
+    elevation: 130.0
+    start: '2009-06-22T04:16:12Z'
+    end: '2009-06-24T23:36:19Z'
+    notes: ST82 decimated to 1 Hz from ST82_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:16Z
+    declination: 6.72
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST83L:
+    derived_from: ST83
+    sample_rate: 1.0
+    dipole_length_ex: 18.0
+    dipole_length_ey: 14.0
+    latitude: -30.09277
+    longitude: 136.88905
+    elevation: 93.0
+    start: '2009-06-22T05:22:13Z'
+    end: '2009-06-25T00:33:46Z'
+    notes: ST83 decimated to 1 Hz from ST83_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:22Z
+    declination: 6.75
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST84L:
+    derived_from: ST84
+    sample_rate: 1.0
+    dipole_length_ex: 17.0
+    dipole_length_ey: 13.0
+    latitude: -30.16087
+    longitude: 136.8595
+    elevation: 74.0
+    start: '2009-06-22T06:07:13Z'
+    end: '2009-06-25T01:18:14Z'
+    notes: ST84 decimated to 1 Hz from ST84_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:27Z
+    declination: 6.75
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST85L:
+    derived_from: ST85
+    sample_rate: 1.0
+    dipole_length_ex: 20.0
+    dipole_length_ey: 18.0
+    latitude: -30.0356
+    longitude: 136.99842
+    elevation: 112.0
+    start: '2009-06-23T03:32:13Z'
+    end: '2009-06-26T00:10:24Z'
+    notes: ST85 decimated to 1 Hz from ST85_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:32Z
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST91L:
+    derived_from: ST91
+    sample_rate: 1.0
+    dipole_length_ex: 16.0
+    dipole_length_ey: 16.0
+    latitude: -29.96738
+    longitude: 137.03885
+    elevation: 96.0
+    start: '2009-06-25T03:21:14Z'
+    end: '2009-06-28T00:10:19Z'
+    notes: ST91 decimated to 1 Hz from ST91_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:38Z
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ST92L:
+    derived_from: ST92
+    sample_rate: 1.0
+    dipole_length_ex: 17.0
+    dipole_length_ey: 17.0
+    latitude: -29.90033
+    longitude: 137.0832
+    start: '2009-06-25T04:14:13Z'
+    end: '2009-06-27T23:43:22Z'
+    notes: ST92 decimated to 1 Hz from ST92_f6de87167.h5 by scripts/decimate_site.py, 2026-12-05T14:40:43Z
+    declination: 6.78
+    declination_model: unknown
+    declination_epoch: 2009.48
+  ASP:
+    instrument: intermagnet
+    channels: [hx, hy, hz]
+    latitude: -23.762
+    longitude: 133.883
+    elevation: 0.0
+    start: '2009-02-11T00:00:00Z'
+    end: '2009-07-03T00:00:00Z'
+    notes: INTERMAGNET observatory, 1 s, fetched 2026-12-04T22:08:58Z
+    declination: 5.03
+    declination_model: IGRF-14
+    declination_epoch: 2009.31

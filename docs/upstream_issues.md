@@ -4841,3 +4841,992 @@ uns\s2_*.log`): TAS100L rr TAS107L, band masks [3000, 1e6] s over the 40 % of da
 - **Effect:** metadata only. A key that carries a name (a station, a stack member) loses its case on a round trip through an EDI, so a merge or a rewrite that reads its sources from EDIs cannot rebuild the name exactly; Z, errors and tipper are untouched.
 - **Workaround (mt-workbench):** the keys carry no names: a stacked remote's members are numbered in the key and named in the value (`mt_workbench.instrument_pid_remote_m1_logger=<doi> (Kal014)`, `mt_workbench.products.pid_info_lines`), and every key is written with underscores (115).
 - **Ask:** keep the key's case and its full dotted path on read (or document that `processing_parameters` keys are normalised).
+
+## 571. Clock search and H health blind to hour-scale offsets and spiky sensors (batch 7 skeptic, murchison_conv, 13 Nov 2026)
+- **Where:** camp2026 clock measurement (E-LAG +-240 s), camp2026.health (whole-day Welch H health), the band rule per arm on a site's own H.
+- **Seen:** MBL16R's H correlates with MBK16R, MBM14R and MBJ14 at r 0.99 at a lag of +28,759 s (an RTC on UTC+8 less ~41 s, +0.05 s/day, no GPS fix); the +-240 s search reads it "uncorrelated", H health calls Hx Hy Hz DEAD and the site was held single_only. MBM08's Hy is coherent with MBL07 in 84.5 % of hours but DEAD by the day (spikes to 2,285 nT); its arms' live/dead calls flip against a remote H (E4 0.10 -> 0.91 at 200-2,000 s; E3 0.60 -> 0.14).
+- **Ask:** before a site's H is called local or dead, a long-lag search (+-1 day or more, rotation-invariant) and an hourly coherence reading; the band rule per arm read against a remote H where the site's own H is flagged.
+
+## 572. wamt_align.bandpass returns NaN at 200-2,000 s on a 1 Hz day (batch 7 pre-pass addendum 6, MBL16R's clock, 13 Nov 2026)
+- **Where:** camp2026 / wamt_align.bandpass, the (b, a) Butterworth form.
+- **Seen:** the registered criterion C2 of MBL16R's clock recovery (the shifted H against MBK16R at lag 0 within 1 s, |r| >= 0.99 at 200-2,000 s) could not be computed: the band pass returned NaN for every day at 200-2,000 s on 86,400-sample days; a second-order-sections band pass (scipy sosfiltfilt) on the same data gave 32 days with median |r| 0.9994 (POST HOC, labelled). The criterion was recorded failed on its instrument and the SOS reading accepted beside it [measured: WAMT_Campaign_2026-10\logs\murchison_conv_addendum6\c2_daily.csv, c2_daily_posthoc.csv].
+- **Ask:** the band-pass helper built from second-order sections (or the (b, a) form guarded against the numerical blow-up of a narrow low-frequency band at 1 Hz), with a test at 200-2,000 s on a day-long series.
+
+## 573. The H-tail scan misses a spike hour at MBM08 (batch 7 pre-pass addendum 6, 13 Nov 2026)
+- **Where:** camp2026 tails (the H-tail scan with fleet normalisation, PROCESSING_METHODS 5), the registry's tails table.
+- **Seen:** at MBM08 (Murchison January 2025) the scan's events cover 24 of the 25 hours whose first differences spike (to 2,285 nT on Hy, 4,001 nT on Hz); the missed hour is 2025-01-30 23 UTC with first differences of 540 and 805 nT. The 70 further hours whose coherence with MBL07's H is under 0.5 without a spike are not events of the scan; the registry has no per-site tails table to add rows to [measured: WAMT_Campaign_2026-10\logs\murchison_conv_addendum6\MBM08_HTAIL_VS_HOURLY.csv, MBM08_TAILS_ADDITION_CANDIDATE.csv].
+- **Ask:** the scan's spike rule reported per site with the hours it flags and the first-difference threshold it used, so that a missed spike hour is visible; a per-site tails addition in the registry for registered rows.
+
+## 574. The GNG clock screen reads an observatory time-base drift as four loggers drifting (batch 9 pre-pass, South West July 2024, 13 Nov 2026)
+- **Where:** camp2026's GNG clock screen (the per-site drift of a site's H against the GNG parquet; the rule removing a GNG-DRIFTING site from the reference set and the pool); the 2024-07..09 GNG parquet.
+- **Seen:** MBY14, MBY15 and MBY16 (GPS on every row) read +0.020 to +0.029 s/day against GNG (1.0 to 1.6 s over the window) and MBW14 +0.017 s/day, all four one common trend, while their clocks against one another are constant; the planted-drift control passed. By the registered rule three of the four left the pool, leaving one reference and failing the clock rows' B3 (a). The owner ruled the trend the observatory's (four disciplined clocks do not drift together) and amended the rule: a drift shared by every GPS site of a window, their spread under 0.005 s/day, is attributed to the observatory, the sites stay, and the window's GNG kinds carry a flag [measured: WAMT_Campaign_2026-10\logs\batch9\ gng_clock_b9 outputs, POOL_BINDING_B2.txt; gates\rulings_batch9_addendum1.md].
+- **Ask:** the screen to test the common trend of a window's GPS sites against GNG before flagging any one of them, and to report an observatory time-base drift as such; the 2024-07..09 parquet's time base checked at the source (a +0.02 s/day trend over two months is 1.6 s, visible against any GPS site).
+
+## 575. Erratum to 574: the South West July 2024 trend against GNG is the fleet's, not GNG's time base (batch 9 pre-pass skeptic, 13 Nov 2026)
+- **Where:** entry 574; camp2026's GNG clock screen; the 2024 INTERMAGNET 1 s parquets (GNG, LRM, ASP, KDU).
+- **Seen:** the South West fleet's 20-200 s lag trends +0.024 to +0.027 s/day against GNG over 2024-07-17..09-15, but GNG is flat against LRM (+0.0008 [-0.0130, +0.0155] s/day, 62 d, r 0.84), ASP (-0.0065) and KDU (-0.0034) over the same window, and the South West sites trend +0.008 to +0.024 s/day against LRM and ASP too [measured: WAMT_Campaign_2026-10\logs\skeptic_batch9\sk9_clock.log]. The trend lies between the fleet and every observatory: entry 574's "GNG time base drifts" is withdrawn; the campaign's flag on the window's GNG kinds is reworded to "the fleet's lag against GNG trends +0.025 s/day over this window; the four GPS sites constant against each other; GNG flat against LRM, ASP and KDU; the cause unresolved" (gates\rulings_batch9_addendum4.md). Candidate causes: the four loggers' common time base (one logger batch, a winter window; against it, the other rounds' GPS sites show no trend), or a source or propagation lag that changes over the season (band dependence untested beyond 20-200 s).
+- **Ask:** the screen's common-trend test as entry 574 asked, reported as "the fleet's common trend against the observatory" without attributing it; a reading of the loggers' stamp source (RTC against the GPS fix) on a known-good site over a two-month window.
+
+## 576. A store rebuilt in place keeps its first build's hash list (batch 9 pre-pass skeptic, 13 Nov 2026)
+- **Where:** camp2026's store builder, the store's own list camp2026_production_sha256.txt.
+- **Seen:** work\wamt\remotes_southwest_jul2024\camp2026_production_sha256.txt (16:53:58) is the first build's list; after the 17:01-17:09 rebuild in place (a regime split at MBZ15), 35 of its 55 entries no longer match the live files; the current list sits beside as logs\batch9\production_sha256_southwest_v3.txt. A check that reads the store's own list reports the rebuild as a change [measured: logs\skeptic_batch9\sk9_store.log].
+- **Ask:** the builder rewrites the list with every rebuild, or writes a dated list beside the first and names the current one.
+
+## 577. A recovered clock's cache applies the per-day residual model while the record says "a constant" (batch 9 pre-pass skeptic, MBZ15, 13 Nov 2026)
+- **Where:** camp2026's recovered-clock path (caches.RECOVERED with fine_has_k; the clock.json per-day model); the record's words (README, CLOCK_TABLE "whole shift + constant", the Batch note).
+- **Seen:** at MBZ15 the cache equals the skeptic's own resample bit for bit under the clock.json per-day model (offset 1.826 s at the start, 0.532 s at the end, 0.14-1.83 s day to day), not under the recorded constant +0.886 s (Hz median difference 0.145 nT). The per-day residuals are 20-200 s lags that carry source and induction phase as well as clock: at 5-20 s MBZ15 sits +0.05 s from MBY15 with a window spread of 0.94 s (GPS pairs 0.19-0.27 s). Harmless to a remote-reference product (the target's E and H share the model) [measured: logs\skeptic_batch9\sk9_clock.log, sk9_raw.log].
+- **Ask:** the recovered-clock path's README and clock table state the model the cache applies (the whole shift plus the per-day residuals, their range) rather than a constant; a per-day residual built from a band that carries no induction phase, or a smoothed drift line, as the recipe's documented choice.
+
+## 578. The 200-2,000 s lag estimator is no clock measure (batch 9 pre-pass skeptic, 13 Nov 2026)
+- **Where:** camp2026 / wamt_align's clock criteria at 200-2,000 s (the C2 (ii) clause of the lost-clock recipe, the SOS band-pass reading C2').
+- **Seen:** a planted +2.0 s is recovered exactly (+1.999 s; "+" = site late), but GPS-timed pairs read 200-2,000 s lags 0.5-2.5 s away from their 20-200 s lags (MBW14 behind MBY14 +0.74 s against -0.99 s); at MBZ15 the record's -3.203 s and the skeptic's -5.9 s disagree. The band carries the induction phase between sites, so the estimator measures something other than the clock [measured: logs\skeptic_batch9\sk9_clock.log]. It failed C2' at MBZ15 (+2.0 s) and MBY09 (+6.5 s) today for the same reason.
+- **Ask:** the clock criteria drop the 200-2,000 s band as a clock test (or test it against a GPS pair first and report what it reads there); the clock verified at 20-200 s and 5-20 s, where the GPS pairs read within 0.3 s.
+
+## 579. A subset store run reuses fleet tables written before a new target's cache existed (batch 8 pre-pass skeptic, 13 Nov 2026)
+- **Where:** camp2026.stores subset runs (fleet_pairs.json, fleet_weights.json).
+- **Seen:** in the batch 8 continuation's store rows MBX09 is "excluded: no fleet coherence (fewer than 3 days with any other site)" from the MBZ09 and MBY09 stacks, while its own partner coherence with MBY08 is 0.947 (the skeptic's 0.960 / 0.906 at 20-200 s): the subset run reused fleet tables written before MBX09's cache existed [measured: WAMT_Campaign_2026-10\logs\skeptic_batch8\sk8_store.log].
+- **Ask:** a subset run refreshes the fleet pair table for the sites it adds, or records in the json that the pool is the earlier pool.
+
+## 580. A ruled cross layout's cache metadata still says "no .inf and no sheet row" (batch 8 pre-pass skeptic, MBX09 and MBZ09, 13 Nov 2026)
+- **Where:** camp2026.caches.build_cache with layouts.RULED_CROSS (change 7 of batch 8); the layout.json written after the ruling.
+- **Seen:** MBX09's and MBZ09's layout.json say arms null and arm_source "no .inf and no sheet row" although the decision row carries the sheets' lengths (50 m; MBZ09 40 m). A wording defect (the logger's mV/km arms do not use the lengths), but the cache's metadata contradicts the ruling's record [measured: logs\skeptic_batch8\sk8_a.log].
+- **Ask:** a ruled layout's decision row (its source and lengths) carried into the cache's metadata.
+
+## 581. A rail check by modal value fails on a resampled recovered-clock cache (batch 8 pre-pass skeptic, MBY09, 13 Nov 2026)
+- **Where:** the rail check (the modal-value rule) applied to a cache built with a recovered clock (sinc resampling).
+- **Seen:** MBY09 E3 is railed on 0.1919 of the raw samples, but only 177 cache samples sit exactly at the rail value (0.1918 within 1 mV/km): the resampling spreads the rail [measured: logs\skeptic_batch8\sk8_fg.log].
+- **Ask:** rails of RECOVERED sites read on the as-recorded copy, or within a tolerance.
+
+## 582. The partner json of a RECOVERED target says target_clock_corrected False (batch 8 pre-pass skeptic, MBY09, 13 Nov 2026)
+- **Where:** camp2026.stores' partner json (the target_clock_corrected flag).
+- **Seen:** partner_MBY09.json says target_clock_corrected False although the cache carries the recovered clock; the flag reads only the clock-json kind, not caches.RECOVERED [measured: logs\skeptic_batch8\sk8_store.log].
+- **Ask:** the flag read from caches.RECOVERED as well.
+
+## 583. The lost-clock coarse number is not the shift the cache applies (batch 8 pre-pass skeptic, MBY09, 13 Nov 2026)
+- **Where:** the lost-clock recipe's coarse search and its 1 Hz refinement; the words that quote L0.
+- **Seen:** MBY09's recorded L0 -477,403,121 s ("MBX08 and MBX15 agree within 0.4 s": -...120.353 / -...120.743) sits about 3 s from the record's effective alignment: the skeptic's long-lag search gives -477,403,117.65 s against MBX08, and the shifted cache (L0 plus the fine offsets -4.49 to -1.13 s) aligns with MBX08 to -0.29 s. The fine fit absorbed the bias [measured: logs\skeptic_batch8\sk8_clock.log].
+- **Ask:** the recipe quotes the effective alignment of the shifted cache (L0 plus the fine model) as the shift of record, not the coarse number; entry 577 asks the same for the per-day model's words.
+
+## 584. camp2026.tests test_passes T-P1 loses a same-second append to its shared event file under load (batch 9 passes, 13 Nov 2026)
+- **Where:** camp2026\tests\test_passes.py, clause T-P1 (the start order read from the fake children's shared event file).
+- **Seen:** with ten pass processes of another batch running, T-P1 failed twice: the event file's order lacked MBV19, while the launcher's own log shows MBV19 and MBS20 starting in the same second (18:35:36); one of two same-second appends was lost. The same test passed minutes earlier on a quieter machine, and the change under test (wamt_batch.py note strings only) cannot reach it [measured: Murchison_Dec2024_B9\logs\passes\unit_b9_after_6e*.log].
+- **Ask:** the fake children append under a lock or write one file each (the test reads the set), so that T-P1 tests the launcher's order and not the file system's.
+
+## 585. The store table's pandas round-trip rewrites cell formats it did not touch (batch 9 passes, 13 Nov 2026)
+- **Where:** camp2026.stores' table rewrite path (the flag column edit through pandas).
+- **Seen:** rewording the GNG flag on six rows of remotes_southwest_jul2024\camp2026_store_table.csv through the store's pandas round-trip also rewrote the five partner rows' branch value "1" as "1.0"; a second run that rewrote the table from the kept before-copy byte by byte changed no cell outside the flag column (the first run's table kept beside under the B9 logs) [measured: Murchison_Dec2024_B9\logs\passes\, the two tables' diffs].
+- **Ask:** a table edit that touches one column leaves every other byte as it was (a text-level rewrite, or dtype-preserving read and write with the original quoting), with a byte diff of the untouched cells as its own check.
+
+## 586. A Batch note holding "|" breaks the EDI write through mt_metadata's comment syntax (batch 9 passes, murchison_camp_b9, 13 Nov 2026)
+- **Where:** wamt_run.py line 1009 (BATCH.note_for(site) written into station_metadata.comments); mt_metadata 1.0.10 Station comments (the "time_stamp | author | text" syntax); the registry's Batch notes.
+- **Seen:** every key of murchison_camp_b9 nomask (10 of 10, MBI23 and MBK26) ran to the transfer function and failed at the EDI write with "ValidationError: 1 validation error for Station / comments.time_stamp.time_stamp / Value error, Could not parse string ..."; the notes hold "|F|" (the field magnitude). Measured on mt_metadata Station objects: a comment with "|" fails, "a |F| b" fails, "GSWA sheet: median" passes. The notes came in with the registration (change 6); the registration's unit tests do not round-trip the notes through the writer [measured: Murchison_Dec2024_B9\logs\passes_nomask_MBI23.log line 321, passes_nomask_MBK26.log line 525].
+- **Ask:** wamt_run escapes or splits a note before writing it as a comment (or writes it in a field without that syntax); a registration test that round-trips every Batch note through Station.comments; the campaign's rule from now (lesson 71): a note is data written into a product header and is round-tripped at registration.
+
+## 587. At 10-30 s the campaign's apparent resistivity sits above GSWA's release at 16 of 22 site-components (site reviews, 13 Nov 2026)
+- **Where:** the short-period end of the campaign's products (kaiser20_75, six levels, the 48-band file; the LEMI-424 and fluxgate response as camp2026 applies it) against GSWA's release processing (MAnTiS, Contract II pp. 8-9; Geotools re-files at some sites).
+- **Seen:** over eleven Murchison stations, in the 10-30 s band our rho (the product of record or the pass keys' median) lies above GSWA's at 16 of 22 site-components, 15 by more than 0.05 in log10 and up to +0.70; the phases agree within a few degrees where both lines are live; the single-station kind falls with the original below 10 s [measured: WAMT_Campaign_2026-10 Processing_2026\Site_Reviews_20261113\BAND_COMPARISON.csv, POSTHOC_SHORTEND_2_10s.csv]. Hypotheses, none decided: the level and window scheme at the shortest periods; the instrument response applied once by each chain; GSWA's eigenvalue windowing suppressing the short-period estimate.
+- **Ask:** one site processed by both chains on the same hours and the same response files, the two short-period estimates compared band by band; the campaign's F7 skeptic of batch 7 reads it first.
+
+## 588. A one-site E-burst rescan moves the other sites' E events (camp2026.tails etails --sites X --redo; murchison_conv B9, 13 Nov 2026)
+- **Where:** wamt_run.e_events / qld_transients.site_events: a site's E events are its excess over the fleet median of the folder's E-tail files; camp2026.tails etails with --sites rewrites one site's file and its e_tails.csv row and leaves the others.
+- **Seen:** MBL16R's entry redone on its true-time cache after wave 2 (ordered): the fleet median moved, so MBL21R's E events went 12 -> 11 (one interval 2025-01-29 lost) for passes that had already run on the old folder; camp2026.windows (v1.1) then recounts MBL21R's five mask keys with one run fewer (C1 5 unequal, C2 1) and writes NO TABLE for murchison2_camp.
+- **Ask:** a per-site rescan either recomputes and records every site's events with a version stamp, or the pass logs the E-event set it used so the window count reads that set, not the folder as it is later.
+
+## 589. A unit test that hard-codes the number of registered campaign batches fails at every registration (camp2026.tests.test_datalayer; murchison_conv B9, 13 Nov 2026)
+- **Where:** camp2026\tests\test_datalayer.py, test_import_check_on_the_live_module: assertEqual(DL.IMPORT_CHECK['batches'], <n>).
+- **Seen:** each registration (batch 6: 12 -> 13; batch 7: 13 -> 15; batch 9 again) fails it by construction until the literal is edited outside the registration's own files.
+- **Ask:** the test reads len(CAMPAIGN_BATCHES) and checks the registry against wamt_batch.BATCHES instead of a literal.
+
+## 590. A Batch note holding "|" that mt_metadata does not reject is silently truncated (batch 9 passes, the lesson-71 round-trip check, 13 Nov 2026)
+- **Where:** mt_metadata Station.comments (the "time_stamp | author | text" syntax); wamt_run's note_for(site) into station_metadata.comments; the registered notes of murchison2 and murchison2_camp at MBL06 ("|F|").
+- **Seen:** the round-trip check of 115 registered notes over 27 batches (Murchison_Dec2024_B9\code\scratchpad\passes\note_roundtrip_b9.py) finds MBL06's two notes pass Station.comments without an error but read back truncated, the note lost in every product of those keys' MTH5/XML path (the EDI writer drops comments anyway); murchison_camp_b9's notes (the case of entry 586) raise the error instead. A note that fails loudly stops the run; one that fails silently loses the words [measured: Murchison_Dec2024_B9\logs\passes\note_roundtrip*.log].
+- **Ask:** the comment writer escapes or refuses "|" in a free-text note; the registration test of entry 586 compares the read-back text with the note, not only the absence of an error.
+
+## 591. A gate's planted control is defeated by a quoted copy of its target text or by a relaunched key's double log block (batch 9 passes, 13 Nov 2026)
+- **Where:** the campaign's gate B9 control (the planted removal of a launch line read by the names clause; the per-key child logs read by the engine clause).
+- **Seen:** at murchison_camp_b9 the registered control came back VOID for two reasons: the POLL lines copy the driver's last STARTED line into the same RUN_LOG the names clause reads, so the planted removal leaves a copy; and the relaunched key's child log holds two process blocks (the failed attempt's first), so the plant lands in the first and the gate reads the last [measured: Murchison_Dec2024_B9\gate_b9_murchison_camp_b9_w1.log].
+- **Ask:** a control that plants where no copy can mask it (a line quoted nowhere else, or the plant verified absent from the whole log before the gate runs); the engine clause reads every process block of a key's log, not the last.
+
+## 592. The set-up rule's one-hour horizon can cut a set-up disturbance longer than an hour (batch 9, MBX16, 13 Nov 2026)
+- **Where:** camp2026's set-up screen and the start-drop rule read on the cache's first hour (batch 7's form).
+- **Seen:** at MBX16 (esperance_jun2025) the data read out of rule to the last second of the first hour (3,599 s); the regimes v3 drop of 3,800 s is the rule's limit, not a measured end of the disturbance; the finish reads the first six hours by its own estimator and names the drop from the data [measured: Murchison_Dec2024_B9\logs\passes\, the skeptic's sk9_extra.log].
+- **Ask:** the set-up rule's horizon extended, or the rule reporting "out of rule at the horizon" as a distinct state so a longer disturbance is read further rather than cut at the hour.
+
+## 593. mth5 0.6.9 (`processing.kernel_dataset.KernelDataset.restrict_run_intervals_to_simultaneous`): the overlapping run intervals are found by a double `iterrows` loop, one Python step per pair of a local and a remote run: 2,003 s of a 2,720 s kernel dataset on a burst pair (2026-11-13)
+- **Found:** by the bottleneck survey, Kalkaroo G7H rr RR_201105H over the whole record [`notes/2026-11-13_bottlenecks/F6_many_runs_products.md`, F6-2]; the proposed form checked in [`notes/2026-11-13_bottlenecks/V4_v4_libs.md`, K14].
+- **Where:** `processing/kernel_dataset.py` line 1067, the loop at 1081. The same loop is on the fork branches and on upstream `patches` at b34ac58b (public file read on 13 Nov 2026).
+- **Effect:** 0.35 s per local run against 8,779 remote runs, all of it before any estimate starts. On a continuous pair the cost is small (0.054 s for 139 rows).
+- **Workaround:** none in mt-workbench for a whole record (a short window is cut first by `_drop_runs_outside`).
+- **Ask:** find the overlapping pairs with numpy (sorted starts and `searchsorted`, or a blocked broadcast) and keep the rows and their order: 0.15 s on the same data. A scratch form gave the same rows on 8 real calls and bit-equal products on two pairs. It returned start and end as datetime64[ns] where the loop keeps the input unit, so the times need a cast back with `dt.as_unit`. NaT starts and intervals that end before they start need a stated rule: the loop raises or gives other bounds there (none exist in 837,743 stored channel rows). Entry 98 is the crash of the same function.
+
+## 594. mth5 0.6.9 (`groups.run.RunGroup.metadata`, `recache_channel_metadata`): reading the time period of a run builds and validates the metadata of every channel of the run, 20 to 40 ms per run (2026-11-13)
+- **Found:** by the bottleneck survey [`notes/2026-11-13_bottlenecks/F1_window_open.md`, B2; `notes/2026-11-13_bottlenecks/F6_many_runs_products.md`, F6-1]; the attribute read checked in [`notes/2026-11-13_bottlenecks/V1_v1_runs.md`, K1 and K2].
+- **Where:** `groups/station.py` `StationGroup.get_run`, then `groups/run.py` `RunGroup.metadata` (line 399), `recache_channel_metadata` (378) and `_read_channel_metadata_from_hdf5` for each channel. The same code is on the fork branches and on upstream `patches` at b34ac58b.
+- **Effect:** 289 s for 14,837 Kalkaroo runs and 63.7 s for 3,263 South Australia runs, against 1.3 s and 0.32 s from the HDF5 attributes of the run groups. In mt-workbench a filter check on a 16,414-run archive takes 650 s and a Time Series tree expansion of a 1,935-burst site 58.9 s.
+- **Workaround:** proposed for mt-workbench (`timefreq._real_runs`, `ingest._all_real_run_comments`): read `time_period.start`, `time_period.end` and `comments` from the run group attributes. The run lists are equal on 2,070 archives (237,567 runs). The getter widens the period of a run to its channels when they differ and reads a time without a zone as UTC, so an attribute reader has to do the same (no such run exists in those archives).
+- **Ask:** a run time period, or a run list, read from the attributes of the run group alone; or channel metadata built on first use. Related: 401, 46, 85.
+
+## 595. mth5 0.6.9 (`groups.base.BaseGroup.read_metadata` for a station) with mt_metadata 1.0.10 (`timeseries.station.Station.validate_runs_and_channels_recorded`): every name of the stored `run_list` becomes a placeholder run, so `get_station` takes 41 s at 16,414 runs and a name without a run group stays as a phantom run (2026-11-13)
+- **Found:** by the bottleneck survey [`notes/2026-11-13_bottlenecks/F6_many_runs_products.md`, F6-3]; the content half by the check of the proposed read and a census of the stations on the machine [`notes/2026-11-13_bottlenecks/V4_v4_libs.md`, K16].
+- **Where:** `groups/base.py` `read_metadata` passes the stored attributes, `run_list` included, to `from_dict`; `timeseries/station.py` lines 269 to 284 build `Run(id=run_id)` for each name and test membership against a list. The same code is on the fork branches, on mth5 `patches` b34ac58b and on mt-metadata `patches` 4058c106.
+- **Effect:** time: `MTH5.get_station` 41.3 s at 16,414 runs and 3.6 s at 1,935. Content: 1,159 of 1,898 stations in the workspaces of this machine store a `run_list` name that has no run group (mostly "a"; on derived and variant archives also the run names of the parent). `StationGroup.metadata` returns each as a run with the 1980 time period and five empty channels. A run filled over a placeholder loses `hdf5_reference` and `mth5_type` (`Run.update` does not carry them).
+- **Workaround:** mt-workbench `process.slim_station_metadata` sets the run list from the run groups for processing, so products are not affected.
+- **Ask:** mth5: build the runs of a station from its run groups, not from the stored `run_list`. mt_metadata: no placeholder runs on read, and a set for the membership test. This changes what the getter returns (the phantom runs go, the two references stay), so it needs its own test on an archive whose `run_list` names a run without a group. A scratch read without `run_list` took 0.007 s and gave bit-equal products. Where the stale "a" is written was not traced (a writer of mt-workbench or a library default).
+
+## 596. mth5 0.6.9 (`processing.kernel_dataset.KernelDataset.initialize_dataframe_for_processing`): the run of the remote station is read with every channel for every local run, so its ex, ey and hz are read and dropped (2026-11-13)
+- **Found:** by the bottleneck survey, Tas-W300 rr Tas-W344 [`notes/2026-11-13_bottlenecks/F5_processing.md`, B3]; checked on two 10 Hz pairs [`notes/2026-11-13_bottlenecks/V4_v4_libs.md`, K18].
+- **Where:** `run_obj.to_runts(start=row.start, end=row.end)` without `channels=`. The same call is on the fork branches and on upstream `patches` b34ac58b. `to_runts(channels=)` exists on the fork (`testing` 9a90fa6e, `ingest-read-fixes` 77f31b0f) and no caller passes it.
+- **Effect:** 2.65 of 10.66 GB at level 0 of a 45.9 h pair at 1000 Hz (25 %), 40 to 180 s from a hard disk. On a 10 Hz pair of 138 local runs the whole remote run is read 138 times: level-0 read and decimation 200.6 s, against 148.8 s with the reference channels only.
+- **Workaround:** none in mt-workbench.
+- **Ask:** pass the remote reference channels of the kernel dataset (from the processing configuration, not a fixed hx and hy) to `to_runts`. Products were bit-equal on two pairs. Extends entry 40, which is the `to_runts` half.
+
+## 597. mth5 0.6.9 (`tables.channel_table.ChannelSummaryTable.to_run_summary`): the run summary is built in a Python loop over the run groups, 7.6 s at 16,414 runs (2026-11-13)
+- **Found:** by the bottleneck survey [`notes/2026-11-13_bottlenecks/F6_many_runs_products.md`, F6-9]; checked on 21 archives [`notes/2026-11-13_bottlenecks/V4_v4_libs.md`, K15].
+- **Where:** `tables/channel_table.py` `to_run_summary`, a loop per run group with `.iloc[0]` per field. The same loop is on upstream `patches` b34ac58b; the fork branch `ingest-read-fixes` (d67eb184) edits the lines above it.
+- **Effect:** about 4 s of each kernel dataset of a Kalkaroo pair; 0.2 to 0.3 s on archives of a few hundred runs.
+- **Workaround:** none.
+- **Ask:** one groupby aggregation: 5.27 s to 0.32 s, with every cell, every dtype and the row order equal on 21 archives. Take the first row with `nth(0)`, since `first` skips missing values. Upstream mth5 issue 86 (open since 2022) asks for a run summary built by a groupby.
+
+## 598. mt-io 0.0.5 (`uoa.pr624._miniseed_samples`, `read_edl_miniseed`): EDL miniSEED files are read through the generic `obspy.read`, and about two thirds of the ingest of a 10 Hz site goes to its format dispatch (2026-11-13)
+- **Found:** by the bottleneck survey, VIC073 [`notes/2026-11-13_bottlenecks/F3_ingest_readers.md`, F3-2]; checked on five more sites and 74,471 files [`notes/2026-11-13_bottlenecks/V5_v5_ingest.md`, K21]; the split between mt-io and obspy in [`notes/2026-11-13_bottlenecks/V6_v6_upstream.md`, section 3].
+- **Where:** `obspy_read(path, headonly=True)` without a format in `_miniseed_samples` and `obspy_read(path, format="MSEED")` in `read_edl_miniseed`. obspy probes tar and zip first and reads the distribution name of the plug-in on every call (the next entry). The same calls are on the fork branches and on mt-io `develop` 1c0b4bf0.
+- **Effect:** about 45 of 63 s of a 56-day site. Warm ingest of a site 12.3 to 31.6 s, against 4.4 to 17.1 s with the plug-in called directly (five Victoria sites, archives equal).
+- **Workaround:** none in place.
+- **Ask:** pass `format="MSEED", check_compression=False` in both calls: public, and it removes 34 % of the header-only cost and 20 % of the cost with data. The rest needs `obspy.io.mseed.core._read_mseed` (a private name) or the obspy change of the next entry. A direct call has to raise when the plug-in returns no trace: a file cut inside its first record gives an empty stream there, where `obspy.read` raises. Entry 525 is the two-trace defect in the same functions.
+
+## 599. obspy 1.5.1 (`core.util.base._read_from_plugin`): the distribution name of the entry point is read from the METADATA file on every `read`, 1.09 ms per call (2026-11-13)
+- **Found:** by the check of the miniSEED finding, 400 files of VIC057 read four ways [`notes/2026-11-13_bottlenecks/V6_v6_upstream.md`, section 3; `scripts/v6_upstream/obspy_forms.py`].
+- **Where:** `format_ep.dist.name` is passed to `buffered_load_entry_point`, and `importlib.metadata.Distribution.name` parses METADATA on each access. Present on obspy `master` b1398d90. It came in with obspy pull request 3333 (merged 2025-12-23), which moved the entry points to `importlib.metadata`.
+- **Effect:** 400 header-only reads with a format and `check_compression=False` take 0.68 s, against 0.12 s for the plug-in function.
+- **Workaround:** the mt-io forms of the entry above.
+- **Ask:** (obspy) cache the distribution name per entry point, or key the cache of loaded entry points by the entry point itself. No open obspy issue or pull request names it (searched by words only).
+
+## 600. mt-io 0.0.5 (`phoenix.readers.contiguous.decimated_continuous_reader.DecimatedContinuousReader.__init__`): the channel metadata is built and validated from the recmeta for every file, about 9 ms each (2026-11-13)
+- **Found:** by the bottleneck survey, RR_201108 [`notes/2026-11-13_bottlenecks/F3_ingest_readers.md`, F3-3]; checked on an MTU-5C and two MTU-8A archives [`notes/2026-11-13_bottlenecks/V5_v5_ingest.md`, K22].
+- **Where:** line 73 of `decimated_continuous_reader.py`. The same line is on mt-io `develop` 1c0b4bf0, and no fork branch touches the file.
+- **Effect:** 17 of 24.5 s of a Phoenix ingest of 1,814 files.
+- **Workaround:** none.
+- **Ask:** build the channel metadata on first use and keep it per recmeta. Warm ingest 33.9 to 8.5 s and 21.3 to 6.25 s (MTU-8A), 6.24 to 2.55 s (MTU-5C), with equal archives; 3,118 files equal in three access orders. Not tried on an MTU-5A or on the td_30 and td_2400 rates. Related: 41.
+
+## 601. mt-io 0.0.5 (`lemi.lemi424.read_lemi424`): the day files of a run are parsed one after another (2026-11-13)
+- **Found:** by the bottleneck survey, VIC004R [`notes/2026-11-13_bottlenecks/F3_ingest_readers.md`, F3-5]; checked on four more sites and nine built cases [`notes/2026-11-13_bottlenecks/V5_v5_ingest.md`, K23].
+- **Where:** `lemi/lemi424.py` `read_lemi424` (line 926), `for txt_file in fn[1:]`. The same loop is on mt-io `develop` 1c0b4bf0.
+- **Effect:** 7 s of parsing for 478 MB, half of the ingest of the site, on a machine of 20 cores.
+- **Workaround:** none.
+- **Ask:** read the files on a small thread pool and concatenate them in file order: 13.1 to 6.8 s, 19.3 to 7.6 s, 14.3 to 7.1 s and 12.9 to 6.1 s, with equal archives. Nine built cases (an overlap, a repeated stamp, a missing stamp) agree with the sequential read. Entries 164 and 165 are the correctness defects of the same reader.
+
+## 602. mt-io 0.0.5 (`uoa.pr624.UoADataReader.read`): EDL ASCII files are parsed with `np.loadtxt`, 67 % of a warm ingest at 1000 Hz (2026-11-13)
+- **Found:** by the bottleneck survey, Tas-W319: 43.3 of 64.7 s profiled [`notes/2026-11-13_bottlenecks/F3_ingest_readers.md`, F3-6]; checked on 9,581 real files and 32 built ones [`notes/2026-11-13_bottlenecks/V5_v5_ingest.md`, K25].
+- **Where:** `np.loadtxt(file_path, dtype=float, comments=None)` at line 985. The same call is on mt-io `develop` 1c0b4bf0; the fork branch `lemi-edl-fixes` adds a line next to it.
+- **Effect:** 110 to 129 MB/s, and `np.loadtxt` does not gain from threads.
+- **Workaround:** none.
+- **Ask:** an integer parse of the bytes, checked against the line count and run over the files of a channel on threads: 5.6 to 3.7 s on 300 files outside the ingest; the single-thread form alone gains 9 %. The 9,581 real files of 7 surveys parse to equal bytes. Two built forms differ and need a rule: a `-0` sample loses its sign, and a file where a line of two values is balanced by a blank line is read where `np.loadtxt` refuses it.
+
+## 603. mt_metadata 1.0.10 (`base.metadata`, `model_config` with `use_attribute_docstrings=True`): every import pays for the attribute-docstring extraction of pydantic, and no field takes its description from one (2026-11-13)
+- **Found:** by the bottleneck survey [`notes/2026-11-13_bottlenecks/F4_variants.md`, F4-8]; checked on every model [`notes/2026-11-13_bottlenecks/V4_v4_libs.md`, K20].
+- **Where:** `mt_metadata/base/metadata.py` line 328. The same setting is on the fork branches and on mt-metadata `patches` 4058c106.
+- **Effect:** importing `mt_metadata.timeseries` and `mt_metadata.transfer_functions` takes 5.07, 4.30 and 4.03 s with it and 3.84, 3.81 and 3.48 s without (three alternated pairs), at the start of every script and of the window.
+- **Workaround:** none.
+- **Ask:** set it to False. All 983 field descriptions in 146 models, all 146 JSON schemas and a written EDI and EMTF XML are equal without it.
+
+## 604. mt_metadata 1.0.10 (`timeseries.filters.fir_filter`, imported by `timeseries/__init__.py`): `import mt_metadata.timeseries` loads scipy.signal and matplotlib.pyplot (2026-11-13)
+- **Found:** by the bottleneck survey [`notes/2026-11-13_bottlenecks/F5_processing.md`, B5; `notes/2026-11-13_bottlenecks/F6_many_runs_products.md`, F6-8]; the import chain measured in fresh processes [`notes/2026-11-13_bottlenecks/V6_v6_upstream.md`, U9].
+- **Where:** `timeseries/filters/fir_filter.py` imports `scipy.signal` and `matplotlib.pyplot` at module level, and `timeseries/__init__.py` imports the filters. The same imports are on mt-metadata `patches` 4058c106. xarray is loaded by `mt_metadata.transfer_functions` (`core.py` line 17), not by `timeseries`.
+- **Effect:** `import mt_metadata.timeseries` takes 3.11 s in a fresh process.
+- **Workaround:** none.
+- **Ask:** import scipy.signal and pyplot inside the functions that use them.
+
+## 605. mt-io 0.0.5 (`mt_io/__init__.py`, `reader.py`): importing one reader loads every reader and obspy, 3.5 s per fresh process (2026-11-13)
+- **Found:** by the bottleneck survey [`notes/2026-11-13_bottlenecks/F5_processing.md`, B5]; the import chain measured in fresh processes [`notes/2026-11-13_bottlenecks/V6_v6_upstream.md`, U14].
+- **Where:** `src/mt_io/__init__.py` does `from .reader import read_file`, and `reader.py` imports lemi, metronix, miniseed, nims, phoenix, uoa, usgs_ascii and zen at module level. The same imports are on mt-io `develop` 1c0b4bf0 (whose registry gained a `td_2400` line).
+- **Effect:** `import mt_io.lemi.lemi423` takes 3.49 s, paid by every processing job and every ingest.
+- **Workaround:** none.
+- **Ask:** import the reader registry, and the readers in it, on first use of a file type. A change to `reader.py` alone does not help while `__init__.py` imports it.
+
+## 606. mtpy 2.1.4 (`mtpy/__init__.py`, `mtpy.imaging`, `bokeh_plots`, `panel_simpeg1d_app`): `from mtpy import MT` loads bokeh, panel and the simpeg recipes, 6 to 8 s (2026-11-13)
+- **Found:** by the bottleneck survey, import times of the window [`notes/2026-11-13_bottlenecks/F1_window_open.md`]; measured again in fresh processes [`notes/2026-11-13_bottlenecks/V6_v6_upstream.md`, U17].
+- **Where:** `mtpy/__init__.py` imports `mtpy.imaging`; `imaging/__init__.py` imports `bokeh_plots`; `bokeh_plots/__init__.py` imports `panel_simpeg1d_app`, which imports `mtpy.modeling.simpeg.recipes`. The same chain is on mtpy-v2 `main` 24496fa9.
+- **Effect:** 6.1 s at the start of the window (7.76 s on a busy machine; 3,361 modules).
+- **Workaround:** none yet. mt-workbench could import mtpy on first use in `gui/tf_plot.py`.
+- **Ask:** import the bokeh and simpeg apps on use, not at `import mtpy`.
+
+## 607. mt-timeseries (`run_ts.RunTS.__getattr__`, as installed in bbmt-2026): the run and station metadata are copied before `ChannelTS`, whose validators copy them again (2026-11-13)
+- **Found:** by the bottleneck survey, profiles of VIC004R and Kal02 [`notes/2026-11-13_bottlenecks/F3_ingest_readers.md`, F3-8]; checked for shared objects [`notes/2026-11-13_bottlenecks/V4_v4_libs.md`, K19].
+- **Where:** `run_ts.py` `__getattr__` (line 806): `run_metadata=self.run_metadata.copy()` and `station_metadata=self.station_metadata.copy()`; the validators of `channel_ts.py` return a deep copy. The same code is on mt-timeseries `main` f25956e1.
+- **Effect:** 29 copies per channel access where 15 are needed; 0.2 to 0.4 s per site.
+- **Workaround:** none.
+- **Ask:** pass the objects. Nothing is shared afterwards (a change made through the channel does not reach the RunTS), and the archives of six sites are equal. Related: 41, 396.
+
+## 608. mt_metadata 1.0.10 (`timeseries.station.Station.has_run`): membership is tested on `run_list`, not on `runs`, so after `add_run(update=False)` a run is not found until the list is rebuilt (2026-11-13)
+- **Found:** by the check of a bulk remove with `update=False` on built transfer-function metadata [`notes/2026-11-13_bottlenecks/V1_v1_runs.md`, K4].
+- **Where:** `timeseries/station.py` `has_run` (line 361), used by `add_run` (463) and `remove_run` (503).
+- **Effect:** a bulk `remove_run(update=False)` on a station whose `run_list` is out of step keeps the runs it was told to remove, without an error.
+- **Workaround:** `update_run_list()` before a bulk remove.
+- **Ask:** test membership on the keys of `runs`, or keep `run_list` in step in `add_run` and `remove_run` whatever `update` says.
+
+## 609. mth5 0.6.9 (`ChannelDataset.to_channel_ts`, `RunGroup.to_runts`) with aurora 0.6.2: a float32 archive is processed in float32, and a channel that drifts loses precision even with its run median removed (2026-11-13)
+- **Found:** by the check of a proposed float32 filtered variant: YP109 rr YP110, LEMI-423 at 1000 Hz, a 6 h window, the full band [`notes/2026-11-13_bottlenecks/V3_v3_notch.md`, K12].
+- **Where:** mth5 returns float32 for a float32 dataset. The stage that then computes in float32 was not located (`RunTS.decimate` of mt-timeseries returns float64).
+- **Effect:** a float32 notch variant with the run median removed moves Z by up to 2.0 of its error at 0.72 s and the errors of the x row by 21 %. The same rounded values stored as float64 move Z by 0.013 of the error, and float64 with the median removed gives a bit-equal product, so the cause is the dtype the archive is processed in, not the rounding. In the window 92 % of the ex samples lie more than 2**24 counts from the run median.
+- **Workaround:** keep archives float64, as mt-workbench writes its variants.
+- **Ask:** cast channel data to float64 where the processing reads it, or state the dtype rule. Extends entry 112.
+
+## 610. mth5 0.6.9 (`tables.channel_table.ChannelSummaryTable.to_run_summary`): an empty channel summary raises KeyError('station') (2026-11-13)
+- **Found:** by a built case of the run summary check [`notes/2026-11-13_bottlenecks/V4_v4_libs.md`, K15].
+- **Where:** `tables/channel_table.py` `to_run_summary`.
+- **Effect:** an error where an empty run summary is the answer.
+- **Workaround:** none needed in mt-workbench.
+- **Ask:** return an empty frame with the run summary columns.
+
+## 611. mt-io 0.0.5 (`uoa.pr624._miniseed_samples`): a file of one trace id with overlapping pieces is counted with the overlap, while `read_edl_miniseed` returns the merged trace (2026-11-13)
+- **Found:** by a built case of the miniSEED check, `one_id_overlap` [`notes/2026-11-13_bottlenecks/V5_v5_ingest.md`, K21].
+- **Where:** `_miniseed_samples` sums `npts` over every piece of the id; `read_edl_miniseed` calls `merge(method=0)`, which masks the overlapping samples.
+- **Effect:** a count of 12,000 against 9,000 samples read; the run check of mt-workbench then refuses the run. Not met in 74,471 real Victoria files.
+- **Workaround:** none needed now.
+- **Ask:** count what the reader returns, and refuse an overlap inside one id as for two ids (entry 525).
+
+## 612. camp2026.finish_mconv and finish_b9: a window row's product cell, EDI, range and grade belong to the first named set while window_winner names the rule's winner (batch 9 finish, 14 Nov 2026)
+- **Where:** camp2026.finish_mconv (batch 7) and finish_b9 (batch 9), PRODUCTS_OF_RECORD.csv after the compare step.
+- **Seen:** at MBK26 yx the product cell reads "partner/nomask [window w_MBK26_E4]" with that set's EDI, 5.42-500 s and A 1.45 deg while window_winner reads "partner/nomask [v2_MBK26_E4mE2]"; at MBV17R yx "synthetic/nomask [window w_MBV17R_E3]" against "gng/nomask [w_MBV17R_L34]"; figure 06's title follows the winner; the finish hand-back attributed the first set's range and grade to the winner at both [measured: Murchison_Dec2024_B9\finish_tables\PRODUCTS_OF_RECORD.csv, Esperance_SouthWest_June_2025\finish_tables\PRODUCTS_OF_RECORD.csv].
+- **Ask:** one set per row (product, winner, EDI, range and grade of the same set), the runner-up in its own column; registered as batch 9's change 6g and batch 7's change (4c) before any delivery.
+
+## 613. fig07_mconv.py (and fig07_b9 run 1): the legend and title print a pandas Series instead of the product name (batch 9 finish, 14 Nov 2026)
+- **Where:** Murchison_Dec2024_Main\code\scratchpad\finish\fig07_mconv.py, adapted as fig07_b9.py.
+- **Seen:** the row r is a pandas Series, so r.product is the bound method Series.product, not the column; every figure 07 legend and title printed the whole Series repr; batch 7's figures 07 carry it; fixed by name in fig07_b9 run 3 with r["product"], run 1's PNGs kept beside as 07_before_after_run1.png [measured: South_West_July_2024\finish_tables\MBY15\07_before_after_run1.png].
+- **Ask:** column access by key in the figure scripts; batch 7's figures 07 redrawn beside run 1.
+
+## 614. camp2026.finish_mconv.control_f2 raises on a key where no candidate keeps one sign of phase difference at every period (batch 9 finish, 14 Nov 2026)
+- **Where:** camp2026.finish_mconv.control_f2 (and finish_b9).
+- **Seen:** the control unpacks None where no candidate's phase difference to the release keeps one sign at every period: F2's control VOID at murchison_camp_b9 and esperance_jun2025, PASS at southwest_jul2024 [measured: Murchison_Dec2024_B9\finish\control_f2\, gate_f23.log].
+- **Ask:** the control reports "no case for the plant" as a distinct state and plants elsewhere, so a key is never left without a control.
+
+## 615. The copy test's floor-day rule reads SHORT at live South West and Esperance sites; its geology control fails (batch 9 finish, 14 Nov 2026)
+- **Where:** the finish's copytest_* scripts (Ex-Ey coherence at 5-20 s >= 0.5 above both lines' field coherence as the floor-day rule).
+- **Seen:** SHORT at MBY16 (43 floor days), MBY15 (53) and MBX16 (3), live sites where H is above the fluxgate floor and the lines are coherent through the geology; the registered geology control FAILS at MBY16; the SHORT flags written into PRODUCTS_OF_RECORD (copy_test) at those sites are not a short-detector's [measured: Murchison_Dec2024_B9\finish\COPY_TEST_DAYS.csv, South_West_July_2024\finish_tables\COPY_TEST_timedomain.csv].
+- **Ask:** the copy flag of record from the raw-day R2 rule (R11) only; the floor-day rule a reading, never a flag, until its geology control passes.
+
+## 616. gate_f23 clause (z) fails by construction for an arm-variant cache in the arm form (batch 9 finish, 14 Nov 2026)
+- **Where:** camp2026 gate_f23's clause (z): "a window cache differs from the campaign cache in any finite sample".
+- **Seen:** an arm-variant cache's named line IS the arm expression (Ey := E4 - E2, E3 alone), so it differs from the campaign cache by design and (z) fails at every variant set [measured: Murchison_Dec2024_B9\finish\gate_f23.log].
+- **Ask:** the clause reads "every channel but the set's named line" (registered as batch 9's change 6i for later rounds).
+
+## 617. The wiring test's fitted-azimuth swap rule does not see the crew-planted E/W swap at MBM13 (batch 7 and batch 9 finishes, 14 Nov 2026)
+- **Where:** wiring_mconv.py / wiring_b9.py, the swap rule on fitted azimuths.
+- **Seen:** MBM13 reads unswapped in both runs (batch 7's and batch 9's) while both MBK9 controls (the synthetic E/W swap) are caught; the fitted azimuths at live South West sites sit far off axis (MBY15 E3 / E4 at 143 / 179 deg, MBY16 at 152 / 161 deg) where the products match the release [measured: Murchison_Dec2024_B9\finish\WIRING_TEST.csv, WIRING_SITES.csv].
+- **Ask:** a fitted azimuth is a hypothesis, never a verdict, until a rule catches the crew's plant; the swap read from the pair coherences and phases (the antiphase of E4 with E1 / E2 at MBY15) rather than from azimuths fitted through a 2-D earth.
+
+## 618. The pre-pass's READINGS.csv in the key folder collides with the name the finish modules give the product table (batch 9, 14 Nov 2026)
+- **Where:** camp2026's readings, segments, fig06 and deliver_full, which read <key folder>\READINGS.csv as the finish's table.
+- **Seen:** batch 9's pre-pass wrote its arm readings as <key folder>\READINGS.csv; the finish's tables therefore live in <key folder>\finish_tables\ (junctions to _runs_*, bands, logs, finish) and part 2's deliver_full must be pointed at that folder (FB.BATCHES as finish_b9 registers it) [measured: South_West_July_2024\READINGS.csv 335,130 bytes (the pre-pass's); South_West_July_2024\finish_tables\READINGS.csv (the finish's)].
+- **Ask:** the finish's tables under a fixed sub-folder name in every round, the pre-pass's readings under their own.
+
+## 619. No TABLE_OF_RECORD.csv was written for batch 9's three keys; gate_f23 (s) fails on its absence (batch 9, 14 Nov 2026)
+- **Where:** the regimes-of-record step of batch 9 (murchison_camp_b9, southwest_jul2024, esperance_jun2025).
+- **Seen:** gate_f23 (s) fails at two keys on the file's absence; the regimes of record exist (murchison faffb21f, southwest 3118027e, esperance ed3d5027) but no table names them per key [measured: Murchison_Dec2024_B9\finish\gate_f23.log].
+- **Ask:** the regimes step writes TABLE_OF_RECORD.csv per key as a product of the step (registered as batch 9's change 6h before any delivery).
+
+## 620. aurora 0.6.2+mtproc: window selection by signal is not reachable through the config; a sample mask serves every decimation level at once (the recovery pilot, 14 Nov 2026)
+- **Where:** aurora's feature weights ("coherence", "multiple_coherence" logged as "not supported as a data weighting feature"; calculate_weights a placeholder; process_mth5 swallows a feature failure and processes without weights); the campaign's camp2026.cmask via WAMT_KEEP_DIR as the workaround.
+- **Seen:** a selection of hours is applied as one sample mask to all six decimation levels, so it cannot feed the levels whose windows exceed the selected runs (level 3 at 4,096 s, level 4 at 16,384 s); at MBK23 yx the 300-3,000 s band needs runs of 2-5 contiguous selected hours [measured: WAMT_Campaign_2026-10\logs\recovery_pilot_20261113\METHOD.md, Recovery_Pilot_20261113\PILOT_METRICS.csv].
+- **Ask:** a per-level (per-band) window selection in the engine, the feature MAnTiS's per-band eigenvalue windows provide; until then the mask-per-level workaround.
+
+## 621. aurora 0.6.2+mtproc: the phase bars at 30-300 s are smaller than the difference between a 30 % hour subset and the whole record of the same line (the recovery pilot, 14 Nov 2026)
+- **Where:** the transfer-function error bars aurora writes (RME / RME_RR) at a clean site (MBK9 yx, gng kind).
+- **Seen:** bars of 0.03-0.05 deg at 30-300 s and 0.18-0.20 deg at 300-3,000 s, while a product from the 30 % of hours holding the planted field differs from the whole-record product by 0.09-0.15 deg at 30-300 s; the pilot's controls K1 / K4 failed their "70 % of periods within 2 combined sigma" clause on it with medians within 0.15 deg and 0.006 log rho [measured: Recovery_Pilot_20261113\CONTROLS_METRICS.csv].
+- **Ask:** a bar check against a subset-versus-whole or jackknife-over-days spread; the campaign's lesson 76: a tolerance written in the formal bars tests the bars, not the method.
+
+## 622. A coherence selection cannot tell which field an arm measures: an automatic lead rule needs a component guard (the recovery pilot, 14 Nov 2026)
+- **Where:** camp2026.cmask's selection statistic (the multiple coherence of a candidate E on the remote H) used as the lead rule for the candidate of a component.
+- **Seen:** at MBK24 yx the candidate E2 - E4 is coherent in 743 of 865 hours and carries the x field (yx phase 128-154 deg off GSWA's); at MBN13 xy "E3 as x" is selected in 837 of 843 hours and is the yx response at another level [measured: Recovery_Pilot_20261113\VERDICTS.csv, fig_MBK24_yx.png, fig_MBN13_xy.png].
+- **Ask:** a guard on the candidate's pair coherence and phase against arms of known direction (the campaign's recovery round pre-registers one), never the coherence count alone.
+
+## 623. camp2026.windows writes its table into a folder that does not exist, creating it, and reports "table written" without the absolute path (batch 9 F7 skeptic, 14 Nov 2026)
+- **Where:** camp2026.windows (49474f5b) as run by the batch 9 finish's r26_b9.py, R26 run 1 at the three keys (00:17-00:18 WAST).
+- **Seen:** the run-1 logs name the folder "D:\MT_DATA\MT_GSWA_WA-MT_BK\Processing_2026$2" (a shell substitution left by an awk edit of the launcher); the tool created that folder and wrote each key's table to Processing_2026$2\finish\WINDOW_COUNTS.csv, each overwriting the last (esperance's 51 rows remain), printing "table written" each time; the key folders' tables at murchison and esperance stayed B9's, and the finish agent reported R26 PASS from the exit code [measured: WAMT_Campaign_2026-10\logs\skeptic_batch9_finish\sk9f_edis.log; Murchison_Dec2024_B9\logs\finish\windows_R26_<key>.out].
+- **Ask:** camp2026.windows refuses a batch folder that does not exist (never creates one) and prints the absolute path of the table it wrote in its VERDICT line; a gate reading R26 checks that the table of record's sha256 moved (the campaign's lesson 77).
+
+## 624. finish_b9 / finish_mconv: a seam level qualifies on the phase leg alone against the reference's error bar only, not the window's own (batch 9 F7 skeptic, 14 Nov 2026)
+- **Where:** camp2026.finish_b9 (63dd2e18), the margin rule of finish_b.compare_b / finish_mconv (SEGMENTS levels).
+- **Seen:** a level QUALIFIES on the phase leg alone when the release-phase gain exceeds the REFERENCE's error bar; lesson 45's test against the WINDOW's own bar is not applied: MBW14 xy L2 (gain 0.088 deg against the window's own bar 0.138) and MBV17R xy L1 (0.023 against 0.074) were seam levels of record [measured: WAMT_Campaign_2026-10\logs\skeptic_batch9_finish\sk9f_levels_v2.log].
+- **Ask:** the level rule applies both bars (the reference's and the window's) before QUALIFIES on the phase leg alone (registered as batch 9's change 6j).
+
+## 625. finish_b9 compare: the window candidate under R40 is ranked by release grade before its stop, so a non-passing candidate is ranked first (batch 9 F7 skeptic, 14 Nov 2026)
+- **Where:** camp2026.finish_b9 compare, the window candidate under R40.
+- **Seen:** at MBK26 xy (w_MBK26_E2) every candidate's worst decade is 0.000; the record took gng/nomask (the best release grade, no stop) over synthetic/nomask, the only candidate with a finite stop (11.96-100 s) [measured: WAMT_Campaign_2026-10\logs\skeptic_batch9_finish\sk9f_scores.log].
+- **Ask:** R40 orders the PASSING candidates (a finite stop) first, as its text says.
+
+## 626. finish_b9 PRODUCTS_OF_RECORD.csv: a third case of the product / winner split, with the seam columns of another set beside a window's range (batch 9 F7 skeptic, 14 Nov 2026)
+- **Where:** camp2026.finish_b9 PRODUCTS_OF_RECORD.csv, the window rows (the class of entry 612).
+- **Seen:** MBT25R xy's product cell (partner/nomask) and delivered_from / to (5.42-50 s) are the dead-line base's while window_winner, seam_rows and seam_delivered_* are w_MBT25R_E2 synthetic/mask's (11.96-30,000 s); figure 06 draws the base's range under the window's title; MBK26 yx's seam_rows carry v2_MBK26_E4mE2's L4-L6 beside w_MBK26_E4's 500 s stop [measured: WAMT_Campaign_2026-10\logs\skeptic_batch9_finish\sk9f_scores.log].
+- **Ask:** change 6g writes product, range, seam_rows and seam_delivered_* of ONE set per row, and fig06 / fig07 read the same set.
+
+## 627. wiring_b9 WIRING_PAIRS.csv: the column named residual_coh_20_200 holds the plain coherence, not the partial coherence given H (batch 9 F7 skeptic, 14 Nov 2026)
+- **Where:** the batch 9 finish's wiring_b9.py (from batch 7's wiring_mconv.py), WIRING_PAIRS.csv.
+- **Seen:** at MBY15 E1-E4 the column reads 0.970 against the skeptic's plain coherence 0.971 and its partial coherence given (Hx, Hy) 0.954; the pair readings of the finish are plain coherences under a residual's name [measured: WAMT_Campaign_2026-10\logs\skeptic_batch9_finish\sk9f_series_v2.log].
+- **Ask:** the column renamed, or computed as the partial coherence given (Hx, Hy).
+
+## 628. camp2026.finish_b.compare_b with several named sets on one component applies them in table order; the choice among qualifying sets is by order, not by a ranking (batch 7 finish, 14 Nov 2026)
+- **Where:** camp2026.finish_b.compare_b as finish_mconv (and finish_b9) call it, PRODUCTS_OF_RECORD.csv after the compare step.
+- **Seen:** each qualifying set overwrites window_winner while the product / edi / range / grade cells keep an earlier set's or the whole record's (eight rows at batch 7: MBJ12 yx, MBK6 yx, MBK25 xy, MBL13 yx, MBL23 yx, MBL25 xy, MBM09 xy, MBN13 xy); where several sets of one component qualify the last in table order wins, with no ranking across the sets (at MBK6 yx a four-stretch window of a dead arm over the whole record of the sound arm) [measured: Murchison_Dec2024_Main\finish\PRODUCTS_BY_SET.csv, ARM_VARIANTS.csv].
+- **Ask:** one set per row (the class of entry 612) and a pre-registered ranking among qualifying sets (the campaign's rulings_batch7_addendum7 section 2: the sound arm's whole record, then the arm-read window, then range, corroboration and grade).
+
+## 629. camp2026.windows v1.1 and the engine disagree in C2 for a window that ends inside a day; the window table refuses the whole key (batch 7 finish, 14 Nov 2026)
+- **Where:** camp2026.windows v1.1 (the R26 window table) against aurora 0.6.2+mtproc's level counts.
+- **Seen:** at murchison_camp the set nw_MBM13_yno9 (synthetic, mask; the window ending at 38.886 d) counts [51532, 12842, 3170, 754, 152, 19] in the tool against the engine's [51048, 12724, 3143, 750, 152, 19], under 1 % at every level; C2 differs and the tool writes NO TABLE for the key, so murchison_camp keeps its B9 table d7c735fb [measured: Murchison_Dec2024_Main\finish\WINDOW_COUNTS.log].
+- **Ask:** the tool's window arithmetic for a record or window that does not end on a day boundary matched to the engine's, or a C2 difference under a stated tolerance tabled from the engine's counts with a flag instead of refusing the key.
+
+## 630. The copy test's SHORT rule (three floor days or more) fires at 52 of 90 site-directions on 26-50-day Murchison records, including lines with an Ex-Ey coherence of 0.001 (batch 7 finish, 14 Nov 2026)
+- **Where:** the finish's copytest_* scripts (the floor-day rule of copytest_esp26 adapted), M9 of the batch 7 finish.
+- **Seen:** 52 of 90 site-directions read SHORT under the rule as registered, every named candidate among them, including lines whose median Ex-Ey coherence at 5-20 s is 0.001-0.010; the rule's controls pass while its geology control failed at batch 9 (entry 615) [measured: Murchison_Dec2024_Main\COPY_TEST_timedomain.csv, Murchison_Jan2025_Main\COPY_TEST_timedomain.csv].
+- **Ask:** the day count as a fraction of the record or on a record-length scale, with the Ex-Ey coherence floor as a second condition; the copy flag of record from the raw-day R2 rule (R11) only.
+
+## 631. The pre-pass wrote MBM09's rail rows to RAIL_CHECK_MBM09.csv beside RAIL_CHECK.csv, so a reproduction reading the table of record misses them (batch 7 finish, 14 Nov 2026)
+- **Where:** the batch 7 pre-pass's rail check (RAIL_CHECK.csv of record) and the finish's R33 reproduction clause (v).
+- **Seen:** MBM09's rows live in RAIL_CHECK_MBM09.csv beside the table; the finish's reproduction of the rail check read the table of record and failed (v) at MBM09 on the missing rows, with no arm railed in either reading [measured: Murchison_Dec2024_Main\RAIL_CHECK.csv, RAIL_CHECK_MBM09.csv, finish\gate_f23 logs].
+- **Ask:** one table of record per key for the rail check, a site added later appended to it under its lock, never a side file.
+
+## 632. deliver_full v7m: the first-delivery check expects every E line's dipole_length from the batch master (100 m) and fails a one-arm product's own length (batch 9 part 2, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7m (99ab3b9e), first_expected (the module's own T5 check, exp["INFO:*.ex.dipole_length"] = float(rec["lx"]) and ey from rec["ly"]) against first_metadata (the INFO line written from the row's own length, getattr(b, "dipole_length_m", 100.0)).
+- **Seen:** at the batch 9 dry run the one-arm products of the arm form (MBI23 ey E3 alone, MBK26 ey E4, MBT25R ex E2, MBV17R ey E3, 50 m) are written with 50.0 and checked against 100.0: 6 DRYRUN_CHECK FAIL rows at murchison_camp_b9 and 6 at esperance_jun2025 ("INFO:*.ey.dipole_length is '50.0', expected 100.0"); MBW14's E1 at 39 m and MBX16's south arm at 49 m would fail the same way [measured: Murchison_Dec2024_B9\finish\dryrun_v7m.log lines 45 and 50; WAMT_Campaign_2026-10\logs\fulldelivery\dryrun_v7\b9p2\m\DRYRUN_CHECK.csv].
+- **Ask:** the expected length read from the same source the INFO line is written from (the row's own length per component); the campaign's builder round 12 (v7n) does this.
+
+## 633. deliver_full copies a regimes table's "source" words into every EDI's processing comment; the regimes v3 tables of two batches hold a review word (batch 9 part 2, 14 Nov 2026)
+- **Where:** the regimes-of-record tables of southwest_jul2024 (3118027e) and esperance_jun2025 (ed3d5027), their "source" column; camp2026.deliver_full's processing comment.
+- **Seen:** the source words "...B9's and the skeptic's readings..." reach 7 EDIs' comments in the dry run (MBW14, MBY14, MBY15, MBY16, MBZ15, MBV17R, MBX16), where the delivery's STOP rule greps for review words [measured: Murchison_Dec2024_B9\finish\HANDBACK_part2.md; the dry run's EDIs under WAMT_Campaign_2026-10\logs\fulldelivery\dryrun_v7\b9p2\s and e].
+- **Ask:** a regimes table's source words name data files and dates, never a reviewer or a review; the campaign writes regimes v4 (text-only, numerically identical, proven by a test) beside v3; the builder keeps copying the words unfiltered, as it should.
+
+## 634. finish_b.compare_b writes its tables before the finish module's post-steps, so a fault after it leaves half-written tables (batch 9 part 2, 14 Nov 2026)
+- **Where:** camp2026.finish_b.compare_b as finish_b9 (and finish_mconv) call it.
+- **Seen:** esperance_jun2025's first part-2 compare crashed on a dtype error after writing its tables; the rerun overwrote the half-written tables (the agent's breach of the redo-beside rule) [measured: Esperance_SouthWest_June_2025\RUN_LOG.md "[finish-2]" lines].
+- **Ask:** the compare writes to a temporary name and renames at the end, so a fault leaves the previous table of record in place.
+
+## 635. camp2026.passes: the full-resources rule fixes --max-procs at a phase's start, so a phase started under other batches' load runs one site at a time long after they have finished (batch 8 B9, 14 Nov 2026)
+- **Where:** camp2026.passes as the B9 driver launches a phase (the memory watch and the other rounds' pass processes read once, at the phase's start).
+- **Seen:** southwest_mar2025's phase 5 started while other batches held 6 processes and was given --max-procs 1; its 11 sites ran one after another from 22:08 to about 02:00 WAST, four hours after the other batches had finished [measured: SouthWest_Mar2025\RUN_LOG.md POLL lines; logs\sw_wb_2025\].
+- **Ask:** the rule re-read before each child start within a phase (the campaign's ruling of 14 Nov for every later launch), or the phase split so a cap fixed at its start cannot outlive the load it was read under.
+
+## 636. Gate B9's clause (g) reads 64-hex sha256 values from gate addenda while the parallel rounds name their after-hashes by 8-hex prefix, so every registered parallel change fails the clause (batch 8 B9, 14 Nov 2026)
+- **Where:** gate B9's (g) (the tree unchanged but for named changes) as the batch 8 passes agent ran it against the addenda of batches 9 and the recovery pilot.
+- **Seen:** wamt_batch.py b6fc4a83 then 89051904 (batch 9's 6f), passes.py b4157df3 and cmask.py 3544b7f8 (the pilot), finish_b9.py and finish_mconv.py were all registered by their own rounds' addenda by 8-hex prefix; (g) FAILED at both keys with nothing unnamed [measured: SouthWest_Mar2025\gate_b9_southwest_mar2025_w1.log].
+- **Ask:** every gate addendum names full after-hashes, or the gate reads the change logs' full hashes and matches a prefix of at least 8 hex.
+
+## 637. Gate B9's clause (j) keeps one --max-procs cap per tag while two phases share a tag, so the earlier phase is judged against the later cap (batch 8 B9, 14 Nov 2026)
+- **Where:** gate B9's (j) memory clause as the batch 8 passes agent registered it.
+- **Seen:** two phases under one tag (a site with fewer kinds) were judged against the last cap and the watcher counted both keys; every phase line obeyed the rule, the clause FAILED on its own design [measured: SouthWest_Mar2025\gate_b9_southwest_mar2025_w1.log].
+- **Ask:** the clause judged per phase line.
+
+## 638. The late sites' caches hold both lines DEAD by the half decision while the band rule reads live arms, so the whole-record passes carry dead lines (batch 8 B9, 14 Nov 2026)
+- **Where:** the caches of MBX09, MBZ09 and MBY09 (built late under changes 7 and 7b) against the band rule's arm readings.
+- **Seen:** both lines DEAD by the half decision at the three sites while the band rule finds live arms (MBX09 E1 and E3, MBZ09 E3, MBY09 E1); their 174-key products ran on the dead lines as built; the finish's one-arm variants carry the recovery [measured: SouthWest_Mar2025\BANDRULE.csv, DEAD_LABEL_RECONCILIATION.csv].
+- **Ask:** a cache build that reads the band rule's live arms before the half decision labels a line dead, or the half decision written beside the arm readings so a pass can be launched on the live arm from the start.
+
+## 639. The builder rounds' dry-run runner records date's exit status as the driver's "rc" (rounds 11 and 12, 14 Nov 2026)
+- **Where:** the builder rounds' shell runner (round 11's run_dry_r11.sh and round 12's), the line "echo $(date) dryrun rc $?".
+- **Seen:** the command substitution runs date last, so "$?" is date's exit status and every "rc 0" line is vacuous; the rounds' verdicts rest on their VERDICT lines and the compared files, not on the rc lines [measured: WAMT_Campaign_2026-10\logs\fulldelivery\round12_v7n\HANDBACK_v7n.md; round11_v7m\].
+- **Ask:** the driver's exit status captured into a variable before any other command and echoed from it; the runner corrected in the next round's script, never in place (the campaign's rule).
+
+## 640. finish_b.compare_b: inside a set whose passing candidates all read worst decade 0.000 the winner is the 9.11.1 rank under the grade letter, not lesson 46's nearest release phase (batch 7 F7 skeptic, 14 Nov 2026)
+- **Where:** camp2026.finish_b.compare_b as finish_mconv's compare calls it, the winner within a set (R40).
+- **Seen:** at w_MBK20r_E1, v1_MBK16R_E4, w_MBL13_E4, w_MBM09_E1, v1_MBM7_E3 and w_MBN10_E2 the within-set winner is the 9.11.1 rank under the letter while R40 (the candidates with a finite stop first, then lesson 46, letter then degrees) names another kind: MBK20r xy becomes synthetic/mask 11.96-100 s A 0.69 deg against the record's partner/mask 5.42-50 s A 1.70 [measured: WAMT_Campaign_2026-10\logs\skeptic_batch7_finish\sk7f_scores_v2.log].
+- **Ask:** R40 applied per set as per component, its form registered (letter then degrees); the campaign's change (4c) carries it.
+
+## 641. finish_mconv's level judge reads the reference's phase error alone and not the window's own bar (batch 7 F7 skeptic, 14 Nov 2026)
+- **Where:** finish_mconv's level judge (SEGMENTS "levels"), the phase leg (R39 / lesson 45).
+- **Seen:** five levels of record qualified on the reference's bar alone: MBK18 yx L2 (gain 0.031 deg against the window's bar 0.259), MBN10 yx L2 (0.066 against 0.069), MBJ04 xy L1 and L3 (0.276 against 0.280; 0.202 against 0.386), MBL24 xy L2 (0.071 against 0.166) [measured: WAMT_Campaign_2026-10\logs\skeptic_batch7_finish\sk7f_levels_v2.csv].
+- **Ask:** both bars read before a level qualifies on the phase leg alone (batch 9's change 6j, carried into batch 7's part 2 as (4f)).
+
+## 642. A ranking key on the widest corroborated range lets a 0.04-decade edge put a grade-D set above a grade-A one (batch 7 F7 skeptic, 14 Nov 2026)
+- **Where:** the campaign's ranking among qualifying sets (rulings_batch7_addendum7 section 2 key (iii)) as the skeptic applied it.
+- **Seen:** at MBK20r xy a range edge of 0.04 decade put w_MBK20r_E2 (grade D, 22 deg) above a grade-A set under R40 [measured: WAMT_Campaign_2026-10\logs\skeptic_batch7_finish\sk7f_rank.log].
+- **Ask:** a tie band on the range key (0.1 decade) and on the worst-decade key (0.05), the release grade deciding ties (the campaign's addendum 8 section 1).
+
+## 643. finish_mconv's September comparison reads the table cell at a split row, not the product by set (batch 7 F7 skeptic, 14 Nov 2026)
+- **Where:** finish_mconv's SEPTEMBER_COMPARISON.csv at the window rows.
+- **Seen:** at MBK25 xy and MBK6 yx the comparison reads the dead-label whole-record cell, not the product of record by set; the four "more than a grade apart" dead-line comparisons hold at two of four, and the skeptic's numbers at the four differ from the record's (22.3 / 14.3 / 2.93 deg against 35.7 / 15.7 / 4.30) [measured: WAMT_Campaign_2026-10\logs\skeptic_batch7_finish\HANDBACK.md].
+- **Ask:** the comparison by set (the campaign's change (4c) covers it).
+
+## 644. camp2026.windows C2 at a window ending exactly on a UTC midnight: the tool's, the engine's and an independent reader's level counts all differ (batch 7 F7 skeptic, 14 Nov 2026; a follow-up to entry 629)
+- **Where:** camp2026.windows v1.1's C2 against aurora 0.6.2+mtproc at nw_MBM13_xno9 and _yno9 (murchison_camp).
+- **Seen:** the windows end exactly on a UTC midnight, not inside a day as entry 629 read it; the skeptic's own 256 / 64 count matches neither the tool's nor the engine's, so the cause is unresolved [measured: WAMT_Campaign_2026-10\logs\skeptic_batch7_finish\HANDBACK.md S9].
+- **Ask:** the three counts compared window by window at a midnight-ending record to find which boundary rule each applies; until then the engine's counts tabled with a flag.
+
+## 645. deliver_full v7n: final_window_counts names the table folder's path to WINDOW_COUNTS.csv, not the resolved key-folder file, so a redo of the tables beside changes every EDI of the key at that line (batch 9 part 2b, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n (6f390aba), window_table near line 3147 and the final_window_counts INFO line.
+- **Seen:** build 1's MBK26.edi reads "...\finish_tables_final_v3\finish\WINDOW_COUNTS.csv", the table folder's name through a junction, while the file is the key folder's finish\WINDOW_COUNTS.csv (sha256 0ce93df1); a v5 table beside v3 changes the line in every EDI of the key though the window table is the same file [measured: Murchison_Dec2024_B9\finish\HANDBACK_part2b.md].
+- **Ask:** the resolved path (Path.resolve()) and the file's sha256 written instead of the junction's folder name.
+
+## 646. deliver_full v7n: final_yx / final_xy's head carries the table's seam_rows words verbatim, so a words-only change of a table cell changes the EDI (batch 9 part 2b, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n, lines 4941-4943 (fullform(seam_rows) into the final_yx / final_xy head).
+- **Seen:** the completion of MBK26 yx's seam_rows words (the campaign's rulings_batch9_addendum9 section 2) reaches MBK26.edi's final_yx line in a rebuild; a ruling that the table's words change while "the EDI stays unchanged" cannot be met [measured: Murchison_Dec2024_B9\finish\PREFLIGHT_p2b_posthoc.csv].
+- **Ask:** none against the module (the words reaching the file is the form's intent); the campaign's rulings name the lines a table change reaches.
+
+## 647. deliver_full: every build writes its own FILEDATE into each EDI's HEAD, so a rebuild is never byte-identical to its first build (batch 9 part 2b, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n, OWNED_HEAD near line 350 (FILEDATE the write time).
+- **Seen:** build 1's ten EDIs differ from the dry run of record by whole-file sha256 at 10 of 10 on FILEDATE and the path words while every data block is equal; an identity criterion written as "byte-identical" (the campaign's rulings_batch9_addendum9 section 4) cannot be met [measured: Murchison_Dec2024_B9\finish\HANDBACK_part2b.md].
+- **Ask:** an identity criterion names FILEDATE and the path words as the excepted lines and compares the data blocks and flags (the campaign's addendum 10 section 2); optionally a build flag that writes a stated FILEDATE for a rebuild of record.
+
+## 648. deliver_full's dry run writes its own destination folder name into the scratch path words of final_xy, final_yx, final_tipper and final_sources (batch 9 part 2b, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n's scratch_copies path words in the four final_* INFO lines.
+- **Seen:** two dry runs of the same tables into different folders compare equal only with the folder name mapped out; a registered comparison that did not map it read DIFFERENCE at every key (the part-2b agent's own comparator defect, named) [measured: Murchison_Dec2024_B9\finish\PREFLIGHT_p2b_posthoc.csv].
+- **Ask:** the scratch path written relative to the destination, or omitted from the INFO lines, so dry runs compare by content.
+
+## 649. deliver_full v7n writes the copy_test flag from the copy test's table verdict at every period, whatever the final table's copy_test cell says (batch 9 part 2b, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n, the copy_test flag (its value the time-domain verdict read from COPY_TEST_timedomain.csv).
+- **Seen:** at batch 9's 20 components the final tables' copy_test cells are empty (the floor-day rule void as a short detector) while the delivered flags read SHORT at 14 components (MBK26, MBX16, MBY14, MBY15, MBY16, both lines), GEOLOGY 7, CLEAN 2, NO FIELD 1, COPY REMOVABLE 1; FB4g fails at all 20; present in the dry run of record, build 1 and build 2 alike [measured: <key folder>\finish\deliver_run1\fb_check_build2\FB_results.csv; the Run1 folders' <site>_flags.csv].
+- **Ask:** the flag's value from the final table's copy_test cell (the verdict of record) or from a copy table whose verdict column is the record's; the campaign's change 6k rewrites the copy table of record by R11.
+
+## 650. deliver_full v7n writes EMPTY at a window row's levels its seam does not name, although the window file holds an estimate there (batch 9 part 2b, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n, the window route ("no source covers this period: the table's row (product (window)) names none there").
+- **Seen:** at MBI23 yx the 7 L5 periods 3,302.7-12,117.6 s are EMPTY while the window file w_MBI23_E3 (letter B) holds a finite estimate at each (the seam names L1-L4); at MBK26 yx the same builder delivered L4 and L5 from the window file beyond the seam's L1-L3, so the two rows are treated differently [measured: murchison's fb_check_build2\FB_results.csv FB2_empty; MBI23.edi final_no_information, final_rows_yx].
+- **Ask:** one rule for the levels a window's seam does not name: the window file's estimate delivered flagged (the campaign's form: show all data, the user masks), never EMPTY where the source holds a value; the rule's text in the sidecar's reason.
+
+## 651. A window row's kind / policy cells name the base row while the product cell names the set (batch 9 part 2b, 14 Nov 2026)
+- **Where:** finish_b9's final table (finish_tables_final_v3 at esperance_jun2025), MBT25R xy.
+- **Seen:** kind partner, policy nomask (winner_by_rule partner/nomask) beside product "synthetic/mask [window w_MBT25R_E2]", which the EDI delivers; a reader of kind / policy names the wrong set (FB2_identity; the gallery run 1's cell titles); lesson 75's class, missed by change 6g [measured: esperance's fb_check_build2\FB_results.csv].
+- **Ask:** one set per row in every column (kind, policy, winner_by_rule included), as the campaign's esperance table v4 writes it.
+
+## 652. check_fb's letter reader opens each final_sources letter's file without a guard and crashes on a planted control (batch 9 part 2b, 14 Nov 2026)
+- **Where:** check_fb_esp26.py (batch 6's FB2 / FB4 checker, adapted for batch 9).
+- **Seen:** at esperance_jun2025 the checker crashed on the c4 plant (a missing source file) and 0 of 5 controls ran; the murchison and southwest controls c1-c4 were caught and c5 VOID as in batch 6 [measured: esperance's fb_check_build2\ logs].
+- **Ask:** a guard on opening source files so a plant is reported as caught, never as a crash; the campaign's part 2b adapts the checker by name.
+
+## 653. deliver_full v7n: a RECOVERED clock never reaches the delivered clock_correction line; the runner's "+0.000 s/day drift removed" default ships (batch 9 part 2c, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n (6f390aba) 4827-4846 (clock_correction replaced only when clock is truthy); deliver_m23.clock_sentence (506) and finish.clock_sentence (1444) returning None unless the cache's camp2026.json clock kind is "table".
+- **Seen:** MBZ15's cache record is kind "recovered" (caches.RECOVERED; the clock.json and the per-day table named), so its delivered file carries the pass file's own line "+0.000 s/day drift removed by band-limited resampling ... clock_corrections.csv" while the record holds a whole shift of +5,131,056 s with per-day residuals and +-2 s; the same class at the declared MBM24 (Murchison_Nov2024_Run1 and _Run2 MBM24.edi line 57) and at every RECOVERED site (MBN25, MBN9, MBL16R, MBY09) [measured: Murchison_Dec2024_B9\finish\HANDBACK_part2c_stop.md; WAMT_cache_1hz\MBZ15.camp2026.json].
+- **Ask:** clock_sentence and clock_record learn the kind "recovered" from the cache record and caches.RECOVERED (the campaign's builder round 13, v7o).
+
+## 654. deliver_full v7n: timing_system of a recovered clock passes the pass file's mt_metadata defaults through (GPS, uncertainty 0.0, drift 0.0) (batch 9 part 2c, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n 5617-5628 (timing_system rewritten only when clock_record is not None, i.e. a campaign-table cache).
+- **Seen:** MBZ15.edi lines 123-125 read type GPS, uncertainty 0.0, drift 0.0 at a logger with no GPS block and a recovered clock; MBM24's declared files 120-122 the same [measured: the Run1 folders' EDIs; Murchison_Dec2024_B9\finish\HANDBACK_part2c_stop.md].
+- **Ask:** timing_system for a recovered clock written as "recovered (no GPS block)" with the registered uncertainty and the table's rate (round 13, v7o).
+
+## 655. deliver_full v7n: PRODUCTS.csv's clock and position columns are builder literals ("none"; "master GPS (nan m ...)") and not the record (batch 9 part 2c, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n 5710-5713 (clock = "campaign table" if clock else "none"; position "fix-row median (...)" or "master GPS (%.1f m from the fix-row median)" from F.checked_position at 5575).
+- **Seen:** at MBZ15 (southwest_jul2024_master.csv: gps_lat / gps_lon empty, gps_fix 0.0, pos_source "released EDI (MBZ15.edi)", clock_status no_fix_unrecovered; deliver_full.nofix_release True) PRODUCTS.csv reads clock "none" and position "master GPS (nan m ...)" [measured: SouthWest_Jul2024_Run1_EDIs\PRODUCTS.csv].
+- **Ask:** the clock from the cache kind or the master's clock_status, the position with the master's pos_source where gps_fix is 0 (round 13, v7o).
+
+## 656. deliver_full v7n: final_release appends "(no released EDI for this site)" whenever the D: release folder holds none, while the grade is computed against the E: release the table names (batch 9 part 2c, 14 Nov 2026)
+- **Where:** camp2026.deliver_full v7n release_against 4419-4429; deliver_b.release_cols 650-659 (D:\MT_DATA\MT_GSWA_WA-MT_BK\EDIs only).
+- **Seen:** at the five E:-only releases of batch 9 (MBI23, MBZ15, MBT25R, MBV17R, MBX16) final_release carries the table's release_label ("MBZ15.edi (Moombarriga Geoscience, E:; released_edis_v2.csv)") followed by the literal suffix; a table cell can change the label, not the suffix (FB7's S7) [measured: logs\verify_fulldelivery\batch9_run1\HANDBACK_v3.md].
+- **Ask:** release_cols through inventory\released_edis_v2.csv's release_file per site, the suffix only where v2 names none (round 13, v7o).
+
+## 657. camp2026.windows v1.1: a run that writes no table because one row's C2 differs logs only the counts, not the product (batch 7 part 2, 14 Nov 2026)
+- **Where:** camp2026.windows v1.1 (the R26 window table), its log on a C2 mismatch.
+- **Seen:** the log reads "C2 113 equal / 1 unequal" and names no set, kind or policy; the row (nw_MBM13_yno9 synthetic/mask) had to be found by a separate build_rows read [measured: Murchison_Dec2024_Main\logs\finish\r26p2_c2_unequal.csv].
+- **Ask:** the C2 mismatch line names the row (site, set, kind, policy) and both counts per level.
+
+## 658. finish_mconv._count_levels counts "passing the margin on the phase leg alone" by matching the reason's words, so a level refused under the two-bar rule is no longer counted either way (batch 7 part 2, 14 Nov 2026)
+- **Where:** camp2026.finish_mconv._count_levels (the SUMMARY row), matching "(closer by more than the error)".
+- **Seen:** under change 4f a level refused by the window's own bar reads "(not past the window's own phase error ...: 4f, both bars)" and falls out of the count; the SUMMARY's level tally no longer adds up to the levels judged [measured: Murchison_Dec2024_Main\finish_tables_p2\ SUMMARY rows].
+- **Ask:** the count from a status column, never from the reason's words.
+
+## 659. gate_f1's header check reads a form the step-7 reruns' per-site log headers do not write (batch 7 part 2, 14 Nov 2026)
+- **Where:** camp2026's gate_f1 (the header engine words and the header regimes clause) against the per-site logs of MBL21R's five mask reruns.
+- **Seen:** the POST HOC F1 on the final ledger reads 229 of 234 at murchison2_camp: the reruns' per-site log headers are not the form gate_f1 reads, beside gate_b9 having judged the first runs; the registered F1 PASS stands on the first runs [measured: Murchison_Dec2024_Main\finish\gate_f1_POSTHOC_p2.csv].
+- **Ask:** one header form written by every launcher (the step-7 driver and the B9 driver) or a gate that reads both.
+
+## 660. aurora 0.6.2+mtproc: the formal phase bars are 2.4-4x smaller than jackknife-over-days bars on the same record (the recovery round, 14 Nov 2026; the measurement of entry 621)
+- **Where:** aurora's transfer-function error bars (RME / RME_RR) at MBK9 yx, gng kind.
+- **Seen:** the jackknife over five groups of days reads 0.11 / 0.20 deg at 30-300 / 300-3,000 s against aurora's formal 0.026 / 0.086 deg [measured: Processing_2026\Recovery_Round_20261114\CONTROLS_ROUND.json].
+- **Ask:** as entry 621: a bar check against a jackknife or subset spread; the campaign's lesson 76.
+
+## 661. A component guard by pooled pair coherence with a sound arm of the other direction cannot bar a candidate at a site whose other-direction arms are weak (the recovery round, 14 Nov 2026)
+- **Where:** the recovery round's guard (pooled 20-200 s coherence above 0.9 with a sound arm of the other direction).
+- **Seen:** MBK24's E2 - E4 (which carries the x field) pooled 0.0005 with E1, the per-segment median 0.83: not barred; MBN13's E3-as-x flagged at 1.000: the guard VOID on its own test [measured: Recovery_Round_20261114\GUARD_TESTS.json, logs\recovery_round_20261114\guard_posthoc.log].
+- **Ask:** a guard of another form, tested before use: the phase of the candidate's impedance against the other component's, or the pair readings against arms of known direction from the site's sheet.
+
+## 662. Thirteen recovery leads sit 180 deg from the release at every 30-3,000 s period: the raw arms' sign against releases whose sign was corrected or differs (the recovery round, 14 Nov 2026)
+- **Where:** the recovery round's leads at MBK24 yx, MBI21 yx, MBL20 xy, MBI23 yx, MBS23 yx, MBT19 yx, MBK23 xy, MBP26 xy, MBR19 yx, MBM21 xy and yx, MBN20 xy, MBL12 yx.
+- **Seen:** each lead is in quadrant once 180 deg is added; MBM21 and MBP26 were sign-corrected in their declared deliveries by the campaign's sign tests; the round has no sign rule and applies none [measured: Recovery_Round_20261114\ROUND_VERDICTS.csv].
+- **Ask:** none against a module; the campaign's reversed-arms ruling governs (an arm reading before any correction); a reading for Ben per site.
+
+## 663. camp2026.passes.ENGINE_BATCHES does not name batches 1-4, so a caller wanting the engine of record for them must pass engines= itself (the recovery round, 14 Nov 2026)
+- **Where:** camp2026.passes ENGINE_BATCHES (the batch -> engine folder map) and launch(engines=...).
+- **Seen:** the round's first launch gave the engine of record only to murchison_oct2024; 76 rows of batches 1-4 ran on stock aurora 0.6.2 (P0 FAIL; kept, never read) and were rerun on 0.6.2+mtproc beside [measured: Recovery_Round_20261114\P0_ROUND.csv; logs\recovery_round_20261114\driver logs].
+- **Ask:** ENGINE_BATCHES names every batch of the campaign with its engine of record, or launch refuses a batch it does not name when the caller asks for the engine of record.
+
+## 664. The modal-fraction rail detector cannot see a rail in a cache resampled onto a recovered clock (batch 8 finish, 14 Nov 2026)
+- **Where:** the campaign's rail check (rail_check_*, R33) on a cache built by the recovered-clock route (band-limited resampling onto the recovered time base).
+- **Seen:** MBY09 E3 reads RAILED at a modal fraction 0.1919 on the raw record (RAIL_CHECK_MBY09.csv; the pre-pass skeptic 0.1919) and not at all on the resampled cache, whose samples no longer repeat the rail value exactly; R33's reproduction clause fails as registered at MBY09 E1-E4 [measured: SouthWest_Mar2025\finish\ rail logs; SouthWest_Mar2025\RUN_LOG.md "[finish]"].
+- **Ask:** the rail read on the raw record (before resampling) and carried into the cache's sidecar as a channel flag, or a tolerance-band rail detector for resampled caches.
+
+## 665. camp2026.windows v1.1: a whole-record one-arm set fails C2 by 0.59 % at L1 and the tool writes no table for the key (batch 8 finish, 14 Nov 2026; a follow-up to entries 629 and 644)
+- **Where:** camp2026.windows v1.1's C2 against aurora 0.6.2+mtproc at v1_MBX18_E2 synthetic/mask (southwest_mar2025).
+- **Seen:** 42,545 windows in the tool against aurora's 42,295 at L1 (0.59 %) at a whole-record set, so neither a window ending inside a day nor one ending on a midnight: the tool refused the key; the campaign now tables any C2 difference under 1 % from the engine's counts with a flag [measured: SouthWest_Mar2025\finish\r26\ logs].
+- **Ask:** the tool's level-1 window count matched to the engine's on whole records (the boundary rule of the first and last window), or a stated tolerance.
+
+## 666. The full-delivery gallery draws a point hollow under ANY flag, so an informational copy_test verdict hollows every Z point (batch 9 part 2c, 14 Nov 2026)
+- **Where:** the campaign's full-delivery gallery form (gallery_b9_r4.py from batch 6's deliver_run1 gallery) reading <site>_flags.csv.
+- **Seen:** copy_test sits on every period of every Z row (an informational CLEAN verdict by R11), so every Z point is hollow (953 of 953 on builds 3 and 4) and the gallery carries no flag information for Z [measured: <key folder>\finish\deliver_run1\gallery_r4\GALLERY_FULL_run1_counts.csv].
+- **Ask:** hollow only the not-corroborated and dead flags (beyond_decade_stop, no_decade_corroborated, dead_label), or exclude copy_test values that read CLEAN.
+
+## 667. A rebuild's identity check by line position stops on a key the new builder adds; the comparison must be by key with the added keys listed (batch 9 part 2c, 14 Nov 2026)
+- **Where:** the campaign's identity check of a rebuild (identity_b9_r4.py) deriving the expected keys from the previous build's lines.
+- **Seen:** deliver_full v7o writes a new line at a recovered-clock site (MBZ15a.data_logger.timing_system.comments), so the positional comparison stopped on 123 lines; the POST HOC comparison by key found 7 keys changed and 0 outside the gate's classes [measured: SouthWest_Jul2024 finish\deliver_run1\IDENTITY_build4_posthoc.csv].
+- **Ask:** compare by key, and list the keys a builder change adds from the builder's DESIGN (the campaign's lesson 79 amended).
+
+## 668. deliver_full reads a window row's corroboration words from two places, the window piece and the table's own cells, so a table whose cells are the base's writes the base's words in some lines and the set's in others (batch 9 part 2c, 14 Nov 2026)
+- **Where:** camp2026.deliver_full: final_corroborated / final_caution's stop reason from READINGS_WINDOWS through the window piece (deliver_b.window_info), MANIFEST's corroborated_range (range_cell) and the beyond_decade_stop reason from PRODUCTS_OF_RECORD.csv's stop_reason / decades_corr cells.
+- **Seen:** at MBT25R xy (and the other window rows) the dead base's words in some lines and the set's in others until the tables v9 / v6 / v5 made every cell the set's [measured: Murchison_Dec2024_B9\finish\DESIGN_final_tables_v9.md; logs\verify_fulldelivery\batch9_run1\HANDBACK_v3.md M1, S2].
+- **Ask:** one source for a row's corroboration words (the set's READINGS_WINDOWS row at a window row), read once.
+
+## 669. The seam judge qualifies a level whose own points are uncorroborated when the decade fraction comes from a neighbouring level (batch 8 F7 skeptic, 14 Nov 2026)
+- **Where:** camp2026's seam judge (finish_sw25 / finish_b9 / finish_mconv), the per-level qualification "the reference delivers nothing here -> QUALIFIES" read against the set's decade fractions.
+- **Seen:** MBW17 yx L6 has 0 of 6 corroborated points while its decade 3,000-30,000 s reads 0.583 on L5's points, so L6 qualified; the campaign's rule 4e(b) now reads a piece's corroboration at its own points [measured: WAMT_Campaign_2026-10\logs\skeptic_batch8_finish\ sk8f logs].
+- **Ask:** the judge reads the piece's own points' corroboration per level, not the decade's.
+
+## 670. The seam continuity number is the mean of the two flanking directions, which hides a step that one direction shows (batch 8 F7 skeptic, 14 Nov 2026)
+- **Where:** SEAM_CONTINUITY's dlog10_rho column (the finish modules' rule 4e measurement).
+- **Seen:** at all 32 rows the number is the mean of |piece - whole| at the two flanking periods; read by direction MBY08 L5 / L6 0.1411 and 0.1506, MBZ09 L1 / L2 0.1418 and 0.1556 against the 0.15 band [measured: sk8f logs; SEAM_CONTINUITY tables].
+- **Ask:** the form named in the rule; the campaign keeps the registered mean for batch 8 and registers the larger-direction form for later rounds.
+
+## 671. The figure-07 summary grades a seam on its set's whole curve while figure 06 grades the delivered curve (batch 8 F7 skeptic, 14 Nov 2026)
+- **Where:** the finish's FIGURE07_SUMMARY composer against figure 06's release grade.
+- **Seen:** MBV15 xy 0.454 deg against 0.368 on the delivered curve; MBY08 xy 0.454 against 0.538 [measured: WAMT_Campaign_2026-10\logs\skeptic_batch8_finish\sk8f_edis_v2.log].
+- **Ask:** one composing function for both figures, grading the delivered curve.
+
+## 672. Two hourly coherence forms differ by 0.1-0.2 at low coherence and decide window days at the 0.3 bar (batch 8 F7 skeptic, 14 Nov 2026)
+- **Where:** the campaign's hourly bar: the G1h form (512-s segments, 30-min step, a band mean of per-bin multiple coherence) against a band-summed clock-hour form (1,024 s).
+- **Seen:** 10 IN days at three windows of record (w2_MBX09_E1, w2_MBX09_E3, w_MBZ09_E3) read under 0.3 by one form and 0.307-0.432 by the other [measured: SouthWest_Mar2025\finish\HOURLY_BAR_WINDOWS.csv; sk8f logs].
+- **Ask:** the form of record written into the rule with its formula (the campaign's lesson 81).
+
+## 673. gate_f23's clause (h) reads the readings log under the key's own finish folder while a two-key readings run logs into one key's folder (batch 8 F7 skeptic, 14 Nov 2026)
+- **Where:** gate_f23_sw25.py lines 446-470 (clause (h)).
+- **Seen:** at wheatbelt_feb2025 the clause fails on the path while the log SouthWest_Mar2025\logs\finish\readings_wheatbelt_feb2025.out holds the R12 block and the scales line [measured: the gate log].
+- **Ask:** the gate takes an absolute log path per key.
+
+## 674. The level judge's L1 phase leg reads the release at 30 s and longer only, two periods at L1 (batch 8 F7 skeptic, 14 Nov 2026)
+- **Where:** the finish modules' level judge, the phase leg at level 1.
+- **Seen:** two release periods enter the L1 gain at batch 8's sites [measured: WAMT_Campaign_2026-10\logs\skeptic_batch8_finish\sk8f_gain.csv].
+- **Ask:** the words say so, or the level's own period range is read.
+
+## 675. RUN 3'S arm_mc FLOOR (batch 8 finish part 2, 14 Nov 2026; U-F8-12)
+- **Where / seen / ask:** run 3's script filtered arms with arm_mc >= 0.5 when the whole record is a product, a coherence floor Ben closed on 13 Nov ("no coherence floor excludes an arm, test everything"); its one victim MBN15 yx (E4 arm_mc 0.292) was caught by D1 and the scan found no other row dropped. A script of the arm candidates must carry no coherence floor; a test should plant a sub-0.5 arm and require it in the candidates. [measured: gates\rulings_batch8_addendum11.md section 1]
+
+## 676. THE STALE POINTS TABLE SINCE v2 (batch 8 finish part 2, 14 Nov 2026; U-F8-13)
+- **Where / seen / ask:** the products' points table (PRODUCTS_OF_RECORD_POINTS.csv) carried window rows stale against the products table from v2 until the column check (change 8h's column_check_bad) caught it; e.g. the products table flagged the whole record's 27,748 s point out of quadrant (93.4 deg) where at L6 the file writes the piece's value (w2_MBX18_E4, -135.4 deg, inside). The tables writer should derive the points table from the products of record in the same pass and the column check should run at every table version. [measured: gates\rulings_batch8_addendum16.md lines 22-23, 37]
+
+## 677. THE REGIMES' CAUTION SENTENCE (batch 8 finish part 2, 14 Nov 2026; U-F8-14)
+- **Where / seen / ask:** the sentence "...the regimes', B9's and the skeptic's readings..." in the regimes JSON (southwest_mar2025.json 17ae6fec, wheatbelt_feb2025.json 81aa643b; batch 9's v3 regimes the same) reached final_caution of 13 EDIs; the v4 edition (words only, beside v3) closed it for batch 8. The regimes writer should take its words through the review-word check before a file is hashed. [measured: gates\rulings_batch8_addendum16.md lines 24-26, section 3]
+
+## 678. THE BUILDER'S COPY LOOKUP BY SITE AND LINE (batch 8 finish part 2, 14 Nov 2026; U-F8-15)
+- **Where / seen / ask:** deliver_full reads the copy verdict by (site, line), so a one-arm product (MBX09 xy, yx) would carry the line's verdict; batch 8 answered with COPY_TEST_timedomain_v3.csv keyed by product (the arm's verdict at the arm's product). The builder should key the copy verdict by product (site, component, set). [measured: gates\rulings_batch8_addendum11.md line 23; rulings_batch8_addendum19.md section 1]
+
+## 679. THE DROP SENTENCES' HARD-CODED REGIMES FILE NAME (batch 8 finish part 2, 14 Nov 2026; U-F8-16)
+- **Where / seen / ask:** the start-drop and end-drop sentences name "regimes\<key>.json" (the v3 file) by a hard-coded name, while the regimes of record are v4; the README words say so ("the drop sentences name the v3 file by the builder's fixed form", change 8n). The builder should name the regimes file of record from the registry. [measured: gates\rulings_batch8_addendum16.md line 55; README_WORDS_sw25_v4.md]
+
+## 680. THE BUILDER'S TABLE READER TAKES THE FOLDER COPY FILE BEFORE THE REGISTERED ONE (batch 8 finish part 2, 14 Nov 2026; U-F8-17)
+- **Where / seen / ask:** a COPY_TEST_timedomain.csv inside the table folder is read before DF.COPY_TEST_FILES[key]; the build scripts guard it ("the table folder holds a COPY_TEST_timedomain.csv: stop", p10\build_sw25_r1.py, p11\build_sw25_r2.py). The reader should take the registered file only, or refuse when both exist. [measured: SouthWest_Mar2025\code\scratchpad\finish_sw25\p11\build_sw25_r2.py]
+
+## 681. (the eleventh agent's reading) THE README WORDS' ARMS PARAGRAPH NAMES finish_tables_final_v2c (batch 8 finish part 2, 14 Nov 2026; U-F8-18)
+- **Where / seen / ask:** README_WORDS_sw25_v5.md line 3 at both keys reads "from finish_tables_final_v2c\PRODUCTS_OF_RECORD.csv" while the tables of record are finish_tables_final_v2f (the build's note names v2f). A words item in a delivered README; not edited (addendum 20 ruled "nothing else changed against v4"). [measured: SouthWest_Mar2025\finish\README_WORDS_sw25_v5.md line 3; Wheatbelt_Feb2025\finish\README_WORDS_sw25_v5.md line 3; SouthWest_Mar2025_Run1_EDIs\README.md]
+
+## 682. (the eleventh agent's reading) THE E3 / E4 FACTOR WORDS NOT IN THE DELIVERY (batch 8 finish part 2, 14 Nov 2026; U-F8-19)
+- **Where / seen / ask:** rulings_batch8_addendum6 S3 put the arms' readings (|a| 2.08 at MBN16, 0.60-0.72 at MBZ11, 1.94-2.02 at MBV15) "in the words and a GSWA item"; a grep of both build-2 folders (EDIs, sidecars, README) for "E3 / E4", "gain or length" and "length difference" finds none. The GSWA item is now in WAMT_GSWA_NOTES.md's batch 8 appendix; whether the delivered words should carry it is for the owner (and FB7). [measured: grep of SouthWest_Mar2025_Run1_EDIs and Wheatbelt_Feb2025_Run1_EDIs, 14 Nov 10:5x]
+
+## 683. (the eleventh agent's reading) THE IDENTITY CRITERION OF A REBUILD AND THE BUILD NOTE (batch 8 finish part 2, 14 Nov 2026; U-F8-20)
+- **Where / seen / ask:** addendum 20 named the README's copy paragraph as the one difference of build 2; the README's line 3 (the build's note: its time, finish_sw25's sha256, the build number, the build script, the addenda range) necessarily differs too, so the identity FAILED as written at both keys and was read POST HOC (identity_r2_line3_posthoc.out 8e49bdbb). A rebuild's identity criterion should name the build note's provenance cells as expected differences (lesson 79's form). [measured: SouthWest_Mar2025\logs\finish\identity_r2.out 89cfe50d]
+
+## 684. (the eleventh agent's reading) BATCH 9's FB2_empty CONTROL (batch 8 finish part 2, 14 Nov 2026; U-F8-21)
+- **Where / seen / ask:** controls_fb_b9_r5.py's c5 writes 1e32 at a period a letter names, which FB2_values sees, not FB2_empty (the clause it claims); batch 8's controls_fb_sw25.py plants FB2_empty's own case (a finite value at an EMPTY period, MBZ09 yx 13,210.8 s) and it is CAUGHT. Batch 9's c5 verdicts should be re-read for the clause that caught them. [measured: SouthWest_Mar2025\logs\finish\fb_controls_build2.out 1cb09994]
+
+## 685. camp2026.windows v1.1 (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 1)
+- **Where / seen / ask:** camp2026.windows v1.1: a run that writes NO TABLE because one row's C2 differs names only the counts ("C2 113 equal / 1 unequal") in its log, not the product; the row had to be found by build_rows in a separate read (Murchison_Dec2024_Main\logs\finish\r26p2_c2_unequal.csv: nw_MBM13_yno9 synthetic/mask, as part 1). A follow-up to 629 / 644.
+
+## 686. The windows files lists name a set two ways (part 1's windows_files_finish.csv "seg_<policy>_<set>", the v2 rows the bare set name) (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 2)
+- **Where / seen / ask:** The windows files lists name a set two ways (part 1's windows_files_finish.csv "seg_<policy>_<set>", the v2 rows the bare set name): an exclusion by set name missed the part-1 MBM13 rows (R26p2 run 1 at murchison_camp, the agent's slip, recorded; run 2 beside).
+
+## 687. camp2026.finish_mconv._count_levels (the SUMMARY row) counts "passing the margin on the phase leg al (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 3)
+- **Where / seen / ask:** camp2026.finish_mconv._count_levels (the SUMMARY row) counts "passing the margin on the phase leg alone" by the words "(closer by more than the error)"; under change 4f a level refused by the window's own bar reads "(not past the window's own phase error ...: 4f, both bars)" and is no longer counted there (15 such levels at the two keys: grep "4f, both bars)" in finish_tables_p2\SEGMENTS.csv). The SUMMARY's phase-alone counts read 0 for that reason, not because no level was judged on its phase leg.
+
+## 688. rulings_batch7_addendum8 M5's count (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 4)
+- **Where / seen / ask:** rulings_batch7_addendum8 M5's count: "the four on both readings" and "the thirteen on one reading" are 15 entries over 13 distinct sets (the one-reading list names 11); "seventeen" and "eighteen" do not follow from the list (gates\murchison_conv_finish_addendum1.txt THE COUNT; four sets added by the rule there).
+
+## 689. F1 POST HOC on the final ledger (gate_f1_POSTHOC_p2.csv) (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 5)
+- **Where / seen / ask:** F1 POST HOC on the final ledger (gate_f1_POSTHOC_p2.csv): the five MBL21R mask reruns read "header engine words / header regimes 229 of 234" at murchison2_camp: the reruns' per-site log headers are not the form gate_f1 reads, besides gate_b9 judging the first runs. The registered F1 PASS stands on the first runs.
+
+## 690. deliver_full.tables (v7q 6065322d, l.1013-1020) READS the table folder's COPY_TEST_timedomain.csv fi (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 6)
+- **Where / seen / ask:** deliver_full.tables (v7q 6065322d, l.1013-1020) READS the table folder's COPY_TEST_timedomain.csv first (rd(name, COPY_TEST_FILES[batch]) falls back to the registered file only when the folder has none) but NAMES COPY_TEST_FILES[batch] as T["copy_source"] whenever the batch is registered: both batch 7 deliveries read finish_tables_final_v4_7\COPY_TEST_timedomain.csv (b035124b / ccc94216) and their README and sidecars' source words name finish\COPY_TEST_timedomain_v2.csv [measured: <key folder>\finish\deliver_run1\build_mconv_r1.log "the builder's copy source"]. The words name a file the builder did not read; the values are the folder file's (the dry run's review [12], 0 of 1,917 / 2,242 flag rows differing).
+
+## 691. campaign_inventory.csv (scan_inventory.py l.733-750, 836) (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 7)
+- **Where / seen / ask:** campaign_inventory.csv (scan_inventory.py l.733-750, 836): MBM14R's d_edi_rows_km 18.765 is the haversine from the rows position (-29.189434 118.198617, the logger GPS median; 1.4 m from the master's) to the LAT/LONG of the EDI it matched by name in D:\MT_DATA\MT_GSWA_WA-MT_BK\EDIs (MBM14R.edi, FILEBY Ohmega Geoservices GmbH, FILEDATE 05/12/25, -29.310448 118.333433, sha256 f56be420), a file of the same name as GSWA's Phase 1 MBM14R.edi (FILEDATE 09/17/25, -29:11:10.563 +118:12:2.15, sha256 357f9fdd, 400 m from the GPS median); released_edis_v2.csv's in_E_release True records a file of that name on E:, not equal bytes [measured: Murchison_Jan2025_Main\finish\MBM14R_DISTANCE_TRACE.txt 96d7ee6d]. finish_mconv's NOT_PROVEN and K2 / K6 words ("its released EDI lies 18.8 km from its GPS rows") are carried into MBM14R.edi's INFO (final_release; K2; K6) and the README's per-site table; the README words v2 carry both distances with their files (change 4s). To correct at its source in a later round: the inventory's EDI match, the in_E_release meaning, the delivered words.
+
+## 692. The drop sentences' regimes file name is hard-coded (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 8)
+- **Where / seen / ask:** The drop sentences' regimes file name is hard-coded: deliver_full l.6158, 6166, 6208 write "WAMT_Campaign_2026-10\regimes\%s.json" % batch, not the regimes of record the finish module names (finish_mconv KEYS regimes_words). Equal for batch 7 (regimes\murchison_camp.json 9ca88198, murchison2_camp.json fd26498d); a batch whose table of record has another name (batch 8's _v4 words edition) would be named wrongly.
+
+## 693. The builder's copy lookup is by (site, line) (deliver_full l.2370-2376 (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 9)
+- **Where / seen / ask:** The builder's copy lookup is by (site, line) (deliver_full l.2370-2376: cp[site] then line == "Ex"/"Ey", else the direction's first word), not by product (site, component): with the folder file keyed by product it holds only while each (site, line) has one row; a key with two products on one line (an arm form) would take the first [measured: the dry run's [12] probe, 0 rows differing at batch 7].
+
+## 694. FB2's "EMPTY only where no estimate exists" clause (check_fb_b9_r5.py, adapted as check_fb_mconv.py  (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 10)
+- **Where / seen / ask:** FB2's "EMPTY only where no estimate exists" clause (check_fb_b9_r5.py, adapted as check_fb_mconv.py cfa66f0c) fails at every window row delivered short of its file's range: batch 7 build 1 68 / 49 findings, 113 of 117 above the row's rule_range_hi_s (the builder's "no source (uncovered)") and 4 not explained by the range (MBK20r xy 66.6 and 86.0 s; MBM08 yx 4.37 s at letters A and C, the builder's "Zyy no estimate in the source") [measured: <key folder>\finish\deliver_run1\FB2_EMPTY_POSTHOC.csv 90db34a7 / 0477a9e7]. The control c5 (a lettered period written EMPTY) is an FB2_values finding, not FB2_empty: VOID at batches 6, 9 and 7.
+
+## 695. MBM14R.edi's INFO final_release reads "xy phase release not proven (...) (nan deg), xnan" for a not-proven release (batch 7 finish part 2, 14 Nov 2026; murchison_conv entry 11)
+- **Where / seen / ask:** MBM14R.edi's INFO final_release reads "xy phase release not proven (...) (nan deg), xnan" for a not-proven release: the builder formats the missing grade numbers as nan [measured: Murchison_Jan2025_Main_Run1_EDIs\MBM14R.edi].
+
+## 696. mth5 0.6.9 (`helpers.from_numpy_type`, used by `read_attrs_to_dict`): any attribute text that is a valid JSON object or list is parsed before the metadata model sees it, whatever the field (2026-11-14)
+- **Found:** by the attribute read of run comments in mt-workbench, built cases of `tests/run_comments_unit.py` [`notes/2026-11-13_bottlenecks/run_reads/B_reads.md`, departures 4; `notes/2026-11-13_bottlenecks/run_reads/V_v_reads.md`, C2]; probed on the installed library (`from_numpy_type` gives a dict for `{"value": "x"}` and a list for `[1, 2]`, and leaves `[a, b]` a string).
+- **Where:** `mth5/helpers.py` `from_numpy_type`, the branch for strings that start with a brace or a bracket.
+- **Effect:** a run comment stored as `{"value": "x"}` is read back as "x", and a comment that is a JSON list fails the validation of the Comment, so the metadata of the whole run cannot be read. None of 237,567 stored run comments on this machine starts with a brace or a bracket.
+- **Workaround:** mt-workbench writes no comment that starts with a brace or a bracket; its attribute read (`ingest._comment_attr`) returns such a text as stored and says so in its docstring.
+- **Ask:** parse JSON only for fields whose type is a dict or a list. Related: 328 and 346 (a bar in a comment).
+
+## 697. mth5 0.6.9 (`groups.run.RunGroup.metadata`): a run whose stored period is the null time at both ends is widened to its channels only when its `channels_recorded_*` lists are empty or differ from its datasets (2026-11-14)
+- **Found:** by the mirror of the getter in mt-workbench (`timefreq._run_period`), probed on edited archives [`notes/2026-11-13_bottlenecks/run_reads/B_reads.md`, R1; `tests/real_runs_unit.py`, the three cases of a run period 1980 at both ends].
+- **Where:** `mth5/groups/run.py` `RunGroup.metadata` (line 399): the first block compares the run period with `channels[0]`, a placeholder built from the stored lists with the null period, so a null run equals it and is not read again; the second block reads the channels only when there are none or their number and names differ from the groups.
+- **Effect:** whether a run with real channels and a null stored period counts as a run depends on its channel lists: dropped when the lists match the datasets, kept with the times of the channels when the lists are empty. No run of 237,567 on this machine has a null period with real channels.
+- **Workaround:** mirrored in `timefreq._run_period`, so the attribute read and the getter agree.
+- **Ask:** one rule for both cases: read the periods of the channels whenever the run period is null.
+
+## 698. mt_metadata 1.0.10 (`common.mttime.MTime`): a time text with another zone than UTC keeps its zone, though `parse` says it enforces UTC; a run read through mth5 can come back with its start in UTC and its end in the stored zone (2026-11-14)
+- **Found:** by a built case of `tests/real_runs_unit.py` (a time written with +10:30) [`notes/2026-11-13_bottlenecks/run_reads/B_reads.md`, departures 2; `notes/2026-11-13_bottlenecks/run_reads/V_v_reads.md`, C2 and D3]; probed on the installed library: `str(MTime(time_stamp="2020-01-01T10:31:39+10:30"))` is the same text.
+- **Where:** `mt_metadata/common/mttime.py` `parse` and `_localize_utc`; met through `mth5/groups/run.py` `RunGroup.metadata` and `timeseries/run.py` `Run.update_time_period`.
+- **Effect:** the instants are right, the printed zone is mixed, and a test on the year of a start (mt-workbench keeps runs from 1990 on) reads the year in the stored zone. Every one of 2,154,172 stored time texts on this machine is written with +00:00.
+- **Workaround:** the attribute read of mt-workbench (`timefreq._utc`) converts every time to UTC.
+- **Ask:** convert an aware time to UTC in `parse`, as its comment says. Related: 97 (rounding below the microsecond).
+
+
+## 699. THE RELEASE CONVENTION NAMED (batch 8 finish part 2, mend 1 after FB7 pass 1, 14 Nov 2026; U-F8-22)
+- **Where / seen / ask:** THE RELEASE CONVENTION NAMED: the registered grader (p4\tables_sw25_final_v2.py's compose + release_cells) run over every product reproduces 34 of 36 v2f rows in every release cell only under one convention: the release periods inside 30-3,000 s and inside the product's delivered range, our curve interpolated through the first written point at or past the range's top, the top being delivered_to_s and at a seam row seam_delivered_to_s (the composite's own top). With the top delivered_to_s at every row (form Va) MBZ09 xy reads 1.06053 (n 16) against its seam file's 1.01291 (n 15). The delivered-points-only form (no point past the top) gives MBV15 yx 0.481815 and MBW17 xy 0.318572 (n 15), the verifier's gated reading A. Any later gate should name the convention in these words. [measured: SouthWest_Mar2025\code\scratchpad\finish_sw25\p13\release_delivered_plan2.out; release_delivered_write.out 711a88e4]
+
+## 700. deliver_full v7q WRITES "30-3,000 s" IN EVERY final_release WHATEVER THE GRADED BAND (batch 8 finish part 2, mend 1 after FB7 pass 1, 14 Nov 2026; U-F8-23)
+- **Where / seen / ask:** deliver_full v7q WRITES "30-3,000 s" IN EVERY final_release WHATEVER THE GRADED BAND: MBY09.edi's final_release now carries the delivered-range grades (xy A 1.49 deg x1.956 over 30-1,000 s; yx B 4.20 deg x0.130 over 30-100 s) under the builder's fixed words "..., 30-3,000 s, descriptive only". The table's flags clause and the README say the graded band; the EDI line cannot until the builder writes the band from the row (v7q is never edited here). For the owner and the module's next version. [measured: SouthWest_Mar2025_Run1_EDIs\MBY09.edi final_release; deliver_full.py line 5872]
+
+## 701. THE IDENTITY CRITERION'S FORMS (lesson 79's class again) (batch 8 finish part 2, mend 1 after FB7 pass 1, 14 Nov 2026; U-F8-24)
+- **Where / seen / ask:** THE IDENTITY CRITERION'S FORMS (lesson 79's class again): build 4's identity FAILED AS WRITTEN at both keys (identity_r4.out 7f45120f) for two criterion errors, not content: (i) the builder writes the flags cell inside a longer table_flags_<c> line, so the whole v2f cell is not a substring of it at MBV18, MBW15, MBW17, MBY08 and MBN17 (the only difference there is the ruled regimes insertion, identity_r4_probe_posthoc.out); (ii) the README's "The tables this folder was built from" line carries every table file's sha256, which moves whenever a table moves (a hash line under addendum 21 section 1). Read POST HOC under the corrected forms: PASS at both keys, 31 of 31 and 6 of 6 ruled keys reached (identity_r4b_posthoc.out 105a0643). A rebuild's criterion should name the cell's own substitutions and the table-hash line. [measured: SouthWest_Mar2025\logs\finish\identity_r4.out, identity_r4_probe_posthoc.out, identity_r4b_posthoc.out]
+
+## 702. MBZ09 yx's FLAGS CELL quotes "release phase D (17.78 deg at 30-3,000 s)" while the product's release (batch 8 finish part 2, mend 1 after FB7 pass 1, 14 Nov 2026; U-F8-25)
+- **Where / seen / ask:** MBZ09 yx's FLAGS CELL quotes "release phase D (17.78 deg at 30-3,000 s)" while the product's release cells read A 0.394686 (the window w_MBZ09_E3 on its delivered range; reproduced by the registered grader): the clause is the dead line's whole-record ranking reading carried into the window row's flags (its why cell ends "partner/mask grade D 17.783 deg"). It is not on addendum 22's list and was not changed; it reaches MBZ09.edi table_flags_yx. For the owner. [measured: finish_tables_final_v2g\PRODUCTS_OF_RECORD.csv MBZ09 yx flags and release cells; RELEASE_DELIVERED_final_v2g.csv]
+
+## 703. THE "0 of 4" AND "0 of 6" AT MBW17 yx L6 are one reading (batch 8 finish part 2, mend 1 after FB7 pass 1, 14 Nov 2026; U-F8-26)
+- **Where / seen / ask:** THE "0 of 4" AND "0 of 6" AT MBW17 yx L6 are one reading: v1_MBW17_E4 partner/mask holds 6 L6 points, 0 corroborated; 4 of them are delivered (to 27,748.3 s). Addendum 6 M2's "0 of 6" counts the level's points, addendum 9's "0 of 4" the delivered ones; the words now carry both. [measured: SouthWest_Mar2025\finish\POINTS_BY_SET_v3.csv via p13\measure_words_sw25.out]
+
+## 704. THE HOURLY BAR'S NAMED DAYS sit in HOURLY_BAR_WINDOWS.csv under the first cuts' set names (w_MBX09_E1, w_MBX09_E3), not the re-cuts' (w2_) (batch 8 finish part 2, mend 1 after FB7 pass 1, 14 Nov 2026; U-F8-27)
+- **Where / seen / ask:** THE HOURLY BAR'S NAMED DAYS sit in HOURLY_BAR_WINDOWS.csv under the first cuts' set names (w_MBX09_E1, w_MBX09_E3), not the re-cuts' (w2_): the registered form's hour_median at the ten named days reads 0.3075-0.4320 (addendum 6 M5's "0.307-0.432"); the hourly median form's under-0.3 readings are the independent reader's and are not in any file of the key. [measured: SouthWest_Mar2025\finish\HOURLY_BAR_WINDOWS.csv; p13\tables_v2g_write.out 409dd230]
+
+## 705. PRODUCTS_OF_RECORD_whole.csv keeps MBY09's whole-curve release cells (A 1.63764, C 6.07544) (batch 8 finish part 2, mend 1 after FB7 pass 1, 14 Nov 2026; U-F8-28)
+- **Where / seen / ask:** PRODUCTS_OF_RECORD_whole.csv keeps MBY09's whole-curve release cells (A 1.63764, C 6.07544): it is the whole-record ranking table, not read by deliver_full v7q, and DESIGN amend 9 left it out of G1. The column check's new rule reads PRODUCTS_OF_RECORD.csv only. [measured: finish_tables_final_v2g\PRODUCTS_OF_RECORD_whole.csv; deliver_full.py grep]
+
+## 706. MBK20r xy (M1) (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 12)
+- **Where / seen / ask:** MBK20r xy (M1): THE CAUSE IS THE TABLE'S. deliver_full v7q sources_of sends a stream-B "product (window)" row to window_piece_streamb, whose membership is deliver_b.window_info's levels = [int(x[1:]) for x in row["seam"].split()]; the row's seam cell said "L1" (seam_rows "L1 11.96-51.46 s window synthetic/mask") while delivered_to_s was 100, so 66.6215 and 86.0079 s (L2), held by the window file, were written EMPTY without a word or a raise [measured: Murchison_Jan2025_Main\finish\M1_TRACE_a15.txt 9bf924ee]. Mended in the tables v4_8 (seam "L1 L2"); the column check gains window_levels_bad (finish_mconv change 4t). For the builder: a window row whose levels stop below its delivered_to_s could raise, as the seam rules do. Of the 12 window rows of both keys only MBK20r xy failed the rule [measured: Murchison_Dec2024_Main\finish\WINDOW_LEVEL_RULE_v4_7.csv 57903bfb].
+
+## 707. A listed window level is written whole, past delivered_to_s (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 13)
+- **Where / seen / ask:** A listed window level is written whole, past delivered_to_s: build 2 writes MBK20r xy's L2 at 108.4, 137.8, 171.3 and 205.8 s too (flagged; quadrant at the last three). Graded over the delivered range 11.96-100 s the curve is the table's A 0.776481 n3; over every written period A 0.232281 n7 [measured: Murchison_Jan2025_Main\finish\deliver_run1\POST_B2_GRADES_a15.txt 2d085d14]. FB7 pass 2 should grade over delivered_from_s..delivered_to_s (the table's rule); the verifier's 1.118 n2 was build 1's curve (EMPTY at L2).
+
+## 708. The builder copies PRODUCTS_OF_RECORD.csv's flags and why cells (and SITE_TABLE line_notes at dead-l (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 14)
+- **Where / seen / ask:** The builder copies PRODUCTS_OF_RECORD.csv's flags and why cells (and SITE_TABLE line_notes at dead-line sites), never r40_words, t8_words or dead_label_words (deliver_full v7q holds no reader of them). 22 rows carry r40_words that reach no file (Dec 11: MBK18 xy, MBK18 yx, MBK24 xy, MBK24 yx, MBK25 xy, MBK25 yx, MBL13 xy, MBL15 yx, MBM13 xy, MBO20R xy, MBP21R yx; Jan 11: MBJ14 xy, MBJ14 yx, MBJ22rr yx, MBK16R yx, MBK17 yx, MBK19r yx, MBK20r xy, MBK20r yx, MBL24 yx, MBM08 yx, MBN06 xy) [measured: a15_r40_scan.py on finish_tables_final_v4_8]; S3 mended MBL06 yx only, as ruled. Addendum 8's MBK24 numbers sat in t8_words (never copied) since v4; S1 put them in flags.
+
+## 709. MBM14R (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 15)
+- **Where / seen / ask:** MBM14R: the release cells are graded (A 0.342753 n16 / A 0.246732 n16 against D:\...\EDIs\MBM14R.edi f56be420) but its flags cell still carries the module's words "K2: MBM14R: release not proven (its released EDI 18.8 km from its GPS rows; lesson 63)" and "K6: release not proven (18.8 km ...)" (camp2026.finish_mconv NOT_PROVEN and the K2 caveat text, l.161 and l.233), copied into MBM14R.edi table_flags_xy / yx; not ruled for change today. The inventory's by-name row (691) stays the ruling's upstream item; released_edis_v2.csv not edited.
+
+## 710. S5's words (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 16)
+- **Where / seen / ask:** S5's words: the ruling's "(696 selected)" would call 696 the selected hours; the selection files list 696 hours, n_valid 649, n_selected 397 / 440 [measured: Murchison_Jan2025_Main\finish\cmask_MBN06\selection_xy_E1.json, selection_yx_E3.json]. Written "397 / 440 of the 649 valid hours (696 hours in the selection file)".
+
+## 711. N5 (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 17)
+- **Where / seen / ask:** N5: WINDOW_COUNTS_cmask.csv itself names the cmask passes kind gng, policy "nomask" (set rr_MBN06_E1 / _E3, cache finish\cmask_MBN06\cache_*); the builder's words take the policy cell of the counts table it reads. Mended in finish\WINDOW_COUNTS_build_v3.csv 539562b4 (policy "cmask" at the six cmask-cache rows, counts equal), the table build 2 reads.
+
+## 712. S6 (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 18)
+- **Where / seen / ask:** S6: the layout offsets of the tables v4 to v4_7 were flat-earth (final_mconv_write_v4.m_between, 111,320 m per degree); MBM7 4,403.3 m against the WGS84 geodesic 4,384.3 m. All seven now geodesic (pyproj 3.7.2 Geod WGS84): MBM7 4384.3, MBJ04 896.6, MBM09 176.7, MBL21R 66.1, MBJ12 55.1, MBK12 55.0, MBM08 32.6 m [measured: <key folder>\finish\OFFSETS_GEODESIC_v4_8.csv 7e2d9285 / 1aa5a22f]. The SITE_TABLE line_notes words reach MBJ12.edi and MBM09.edi (final_caution and the sidecar's dead_label reasons).
+
+## 713. Words v3 named the tables v4_7 at two lines per key; finish_mconv change 4t's new test caught it on  (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 19)
+- **Where / seen / ask:** Words v3 named the tables v4_7 at two lines per key; finish_mconv change 4t's new test caught it on the placed module (test_p4t_NEW_module.log); words v3b and change 4u (7b5e9f77 / 2cc8b5c7) followed. A words file that names a table folder could be checked against FINAL_TABLES_OF_RECORD_MCONV by readme_text_mconv itself.
+
+## 714. THE STALE FLAGS RELEASE CLAUSES (R4) AT BATCH 7 (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 20)
+- **Where / seen / ask:** THE STALE FLAGS RELEASE CLAUSES (R4) AT BATCH 7: five rows, every one the whole-record product's grade carried into the window product's flags since finish_tables_final (the products writer builds rel_flag from the whole-record candidate's release grade while the row's release cells became the window product's): Dec MBK24 yx D 61.68 (cells A 0.654336 n1), MBK25 xy D 10.44, MBK6 yx C 9.69, MBL13 xy C 6.99; Jan MBK20r xy D 111.68 (cells A 0.776481 n3) [measured: Murchison_Dec2024_Main\code\scratchpad\finish\txt_a16\probe_relflags_a16.out]. Mended in the tables v4_9 (DESIGN amend11 b53025d7); the column check gains finish_mconv.release_words_bad_mconv (change 4v). Of the builder's eight, MBZ09 and MBN17 have no row in batch 7's tables (batch 8's sites) and MBL20 xy's D 172.90 (status none) is of record. For the products writer: the flags' release clause must be built from the row's own release cells.
+
+## 715. The review grep over EVERY file of a batch-7 table folder fails, and has failed since before v4_8, o (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 21)
+- **Where / seen / ask:** The review grep over EVERY file of a batch-7 table folder fails, and has failed since before v4_8, on internal files the builder does not deliver (READINGS.csv, SEGMENTS.csv, PRODUCTS_OF_RECORD_whole.csv, FIELD_NOTES_BATCH*.csv, figures_read.txt, ARM_READING_control_POSTHOC_E2.txt) [measured: <key>\finish\IDENTITY_v4_8_v4_9.txt 57756afd / 5d8e8845]. PRODUCTS_OF_RECORD.csv carries 0 hits, and the dry run on v7r and build 3 carry 0 in every delivered file. The gate "review grep on the table files (0 hits)" stays FAILED as written; the owner rules whether its scope is the delivered-source files.
+
+## 716. The dry-run review's header line prints "finish_mconv 6ca21e6e", but that is FM.V7R_SHA256, the buil (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 22)
+- **Where / seen / ask:** The dry-run review's header line prints "finish_mconv 6ca21e6e", but that is FM.V7R_SHA256, the builder's hash, not finish_mconv's (c0a8113f) [Murchison_*\finish\DRYRUN_REVIEW_v7r.txt]. This is a wording slip in the review record only.
+
+## 717. The review grep of the dry run on v7r ran without a planted control. Its items are measured, but its (batch 7 finish part 2 mends, 14 Nov 2026; murchison_conv entry 23)
+- **Where / seen / ask:** The review grep of the dry run on v7r ran without a planted control. Its items are measured, but its controls are VOID. The identity of build 3 carries planted controls (CAUGHT), and so do FB1-FB6.
+
+## 718. THE STALE PER-POINT CELLS (P2M1 / P2M2's class) AT BATCH 7 (batch 7 finish part 2 mend 3, 14 Nov 2026; murchison_conv entry 24)
+- **Where / seen / ask:** THE STALE PER-POINT CELLS (P2M1 / P2M2's class) AT BATCH 7: finish_mconv's products writer fills quad_or_jump_points and n_quad_or_jump_pts from the whole record's delivered points; the window / seam conversion never regenerated them. Of 17 + 13 window and seam rows, 8 cells quoted another product's points (25 items: Dec MBK25 xy 5, MBK6 yx 3, MBL13 yx 3, MBL15 yx 2, MBL23 yx 5, MBM09 xy 2; Jan MBN06 yx 3, MBN13 xy 2) and 4 lacked the delivered product's own flagged points (Dec MBJ12 yx, MBK24 yx, MBL13 xy, MBL25 xy). deliver_full v7r reads the cell only where the per-point table holds no row for the delivered piece, so build 3 carried exactly 4 such flags (MBL13 yx and MBN06 yx, jump at 6.68553 / 9.89199 s) [measured: txt_a17\probe_qj_<key>.out; txt_a17\points_b3_<d|j>.out]. Mended in the tables v4_10 (DESIGN amend12) and the column rule qj_words_bad_mconv (change 4w). The same class may sit in batch 8's and batch 9's tables (addendum 30 section 1 names the errata reader).
+
+## 719. Lesson 79 missed once in this round (batch 7 finish part 2 mend 3, 14 Nov 2026; murchison_conv entry 25)
+- **Where / seen / ask:** Lesson 79 missed once in this round: DESIGN amend12's build-4 list named final_flags_yx, final_yx's source words, the sidecar, PRODUCTS / MANIFEST counts, but not final_caution's per-point row count; the identity of build 4 against build 3 FAILED AS WRITTEN (IDENTITY_build4_vs_build3.txt d186eb8b) on that count at MBL13 (16 -> 14) and MBN06 (12 -> 10); the POST HOC identity beside passes (32d0b45e). The builder writes that count into final_caution wherever a per-point flag is written; a future expected-change list derived from the flags should name it.
+
+## 720. Change 4w placed a seam_rows reader without the range groups; change 4p's control test (every seam_r (batch 7 finish part 2 mend 3, 14 Nov 2026; murchison_conv entry 26)
+- **Where / seen / ask:** Change 4w placed a seam_rows reader without the range groups; change 4p's control test (every seam_rows reader returns the piece's range) ERRORED on the placed module 1c63d193 (backups\test_p4w_NEW_module.log); change 4w2 added the groups (3f08b512, 37 of 37 OK). The staged module's test run before placement used the OLD module only (the failing run), so a meta-test on the new module was first seen after placement: the stage step could run the new test on the staged module too.
+
+## 721. The ruling's "on the release band 30-3,000 s 2.385 over 2.433" (addendum 30 section 2) is, by the wr (batch 7 finish part 2 mend 3, 14 Nov 2026; murchison_conv entry 27)
+- **Where / seen / ask:** The ruling's "on the release band 30-3,000 s 2.385 over 2.433" (addendum 30 section 2) is, by the writer's grader, the delivered range's pair (50-30,000 s, 14 points: partner/nomask 2.385, gng/mask 2.432); on the release band 30-3,000 s (15 points) the pair is partner/nomask 3.066 behind gng/mask 2.994 [measured: txt_a17\insp_4g.out]. The words v5 and the flags cell state each pair with the convention it was measured on (lesson 78's class).
+
+## 722. The table identity IDENTITY_v4_9_v4_10.txt at Jan FAILED AS WRITTEN (8c74be66) (batch 7 finish part 2 mend 3, 14 Nov 2026; murchison_conv entry 28)
+- **Where / seen / ask:** The table identity IDENTITY_v4_9_v4_10.txt at Jan FAILED AS WRITTEN (8c74be66): its control planted the cell's last item, which at MBN06 yx lies at a whole-record level whose value is the delivered one, and was VOID; the r2 beside (308deb6b) plants at a window level (CAUGHT) and the rule gained a second-item check. The first run stands.
+
+## 723. mth5 0.6.9 (the transfer function writer and reader, `MTH5.add_transfer_function` and `MTH5.get_transfer_function`): a run group is written under the station of a product for every name of `runs_processed`, the runs of the remote as well, and the reader returns the union of the stored run list and those groups (2026-11-15)
+- **Found:** by the count guard work on stored products [`notes/2026-11-13_bottlenecks/run_reads/B_count_guard.md`, proof 1 and the library section; `notes/2026-11-13_bottlenecks/run_reads/V_count_guard.md`, G1]; probed on `MT_Tasmania_AusLAMP_2016_Workspace/tf/TAS147_rr-TAS148_20261102-1343_run5-p2-TAS147-r08.h5`: stored `run_list` sr10_0002 to sr10_0005, groups under the station sr10_0001, 0002, 0003, 0005 (the names of `runs_processed`, sr10_0001 being a run of TAS148), and `get_transfer_function` returns five runs.
+- **Where:** the product file writer of mth5 (run groups made from `runs_processed`) and the station read of `get_transfer_function`; the builder also met a run `0` added when no group matches.
+- **Effect:** a product read back holds a run the product did not list, and a remote run appears as a run of the local station. A count of the runs of a stored product through the reader is therefore not the count the product was written with.
+- **Workaround:** read the `run_list` attribute of the station group with h5py when the runs a product lists are wanted (the scans of the count guard work do).
+- **Ask:** write run groups for the runs of the station alone, and read the runs of a station from its stored list. Related: 595 (names of a stored run list become placeholder runs).
+
+## 724. mt_metadata 1.0.10 (`transfer_functions.core.TF`, `_add_channels`): the EDI of a site without a vertical coil lists an hz channel on the first run of its station metadata (2026-11-15)
+- **Found:** by the check of the count guard work [`notes/2026-11-13_bottlenecks/run_reads/V_count_guard.md`, G3 and defect 2]; seen in `MT_Tasmania_Broadband_2016_Workspace/tf/Tas-W303_rr-Tas-W344_20261103-1617_v1.edi`: the INFO block holds `sr1000_0001.channels_recorded_magnetic=[hx, hy, hz]` and eleven `sr1000_0001.hz.*` lines, while the second run lists `[hx, hy]`, the file has no HMEAS line for hz and no tipper block, and the archive has no hz channel.
+- **Where:** `TF._add_channels` puts the default set ex ey hx hy hz on `runs[0]` (the root of 339); the EDI writer then writes that run as it is.
+- **Effect:** the metadata of every product of a site without a vertical coil names a channel that was not recorded, on its first run alone; the values are not affected. When the first run is removed from the product the channel moves onto the next run.
+- **Workaround:** none in mt-workbench for this effect (`process._drop_unrecorded_lines` removes the empty channel only after an estimate with one electric output, 339).
+- **Ask:** add default channels only to an empty run, as asked in 339, or none at all.
+
+## 725. pyqtgraph 0.14.0 (`PlotDataItem._getDisplayDataset`, downsampling method "peak"): the maximum and the minimum of each block are taken with `max` and `min`, so a block that holds one NaN draws nothing (2026-11-15)
+- **Found:** by the measurement of a burst window in the Time Series tab [`notes/2026-11-13_bottlenecks/F8_burst_window_draw.md`, library section and trial a; `notes/2026-11-13_bottlenecks/V8_burst_window_check.md`, K3]; read in the installed source: `y1[:, 0] = y2.max(axis=1)` and `y1[:, 1] = y2.min(axis=1)` (lines 1607 and 1608).
+- **Where:** `pyqtgraph/graphicsItems/PlotDataItem.py`, `_getDisplayDataset`, the branch of the method "peak".
+- **Effect:** on a window with gaps written as NaN (a burst site: sixty bursts of 2 s in 30 minutes) the edges of every burst are lost, and at a coarse factor every block touches a gap and a whole channel is empty: the Bx panel of Kalkaroo J2H at the full view, off screen (three windows). mt-workbench sets this method in `gui.plots.stack_plots`.
+- **Workaround:** none built. A trial that hands the plot the covered samples alone, with one break point between spans, draws the channel (not in the repository).
+- **Ask:** take `nanmax` and `nanmin`, or keep the break of a block that holds a gap.
+
+## 726. pyqtgraph 0.14.0 (`PlotDataItem` made with `clipToView=True`): adding the item to a plot raises AttributeError `autoRangeEnabled` (2026-11-15)
+- **Found:** by a trial of the same measurement [`notes/2026-11-13_bottlenecks/F8_burst_window_draw.md`, trial c and library section]; not run again by the check.
+- **Where:** `PlotDataItem._getDisplayDataset`, reached through `GraphicsScene.addItem`, `itemChange` and `viewRangeChanged` while `getViewBox()` still returns the PlotWidget.
+- **Effect:** the curve is not added and the draw fails.
+- **Workaround:** set clip to view on the PlotItem, or on the item after it is added (mt-workbench does the first).
+- **Ask:** guard `_getDisplayDataset` for a view that is not yet a ViewBox.
+
+## 727. pyqtgraph 0.14.0 (`ViewBox.autoRange`, the View All entry of the view menu, with clip to view on): the view is fitted to the data clipped to the present view, not to all the data (2026-11-15)
+- **Found:** by the build of the burst plot [`notes/2026-11-13_bottlenecks/burst_plot/B_burst_plot.md`, point 1 and the library section]; probed on the installed library [`notes/2026-11-13_bottlenecks/burst_plot/scripts/lead/lib_probe_bp.py`, `lib_probe_bp2.py`]: a curve of 200,000 points over 0 to 2000 s, the view set to 100 to 110 s, then `autoRange()`: the view is 99.6 to 110.4 s with `setClipToView(True)` and -70.6 to 2070.6 s without it. The A button (`enableAutoRange`) reaches the whole data on the second pass of the event loop.
+- **Where:** `PlotDataItem.dataBounds` hands on the bounds of the display dataset, which is clipped to the view while x auto range is off; `autoRange()` reads those bounds once and does not switch auto range on.
+- **Effect:** View All from the menu of a plot with clip to view shows about the view it was called from. In the Time Series tab the entry did nothing useful (99.7 to 110.3 s of a 1800 s window).
+- **Workaround:** an item that draws nothing and gives the x extent of the window through `dataBounds` (`mt_workbench.gui.plots.WindowSpan`), added to each plot.
+- **Ask:** take the data bounds for `autoRange()` from the whole dataset when clip to view is on.
+
+## 728. Qt 6.11 raster paint engine (PySide6 6.11.2, `QPainter.drawPath` with a cosmetic pen of 1 px and no antialiasing): a dense, nearly flat path leaves pixel columns without ink, so a thin trace looks dotted (2026-11-15)
+- **Found:** by the build of the burst plot [`notes/2026-11-13_bottlenecks/burst_plot/B_burst_plot.md`, point 3: the hx trace of Tasmania broadband Tas-W302 window 0 at the full view, 732 of 1,863 columns inked; 747 of 1,862 with the path of the curve drawn by QPainter alone; 1,862 with antialiasing]; probed with a built path on a QImage, offscreen platform [`notes/2026-11-13_bottlenecks/burst_plot/scripts/lead/lib_probe_bp.py`]: 2 points per pixel column with 0.2 px of noise in y, 1,750 of 1,863 columns inked; 4 points per column, 1,302 of 1,863; with antialiasing 1,863 in both; with 2 px of noise 1,861 of 1,863.
+- **Where:** the stroke of `QPainterPath` segments shorter than a pixel by the raster engine (the paint of a pyqtgraph `PlotCurveItem` after peak decimation: two points per pixel column).
+- **Effect:** a quiet channel drawn at a wide view shows a dotted line where the data hold no gap; it depends on the width of the panel in pixels. The values and the zoomed views are not affected.
+- **Workaround:** none in mt-workbench (antialiasing draws every column and costs paint time; not switched on).
+- **Ask:** whether short segments of a cosmetic stroke may be left out by design, and a pyqtgraph option that draws a decimated curve as one vertical line per pixel column.
+
+## 729. pyqtgraph 0.14.0 with PySide6 6.11.2 (`exporters.SVGExporter`, `correctCoordinates`): the SVG export of any plot raises ValueError at `x,y = c.split(',')` (2026-11-15)
+- **Found:** by the check of the burst plot [`notes/2026-11-13_bottlenecks/burst_plot/V_y_code.md`, library section]; traced on the installed libraries [`notes/2026-11-13_bottlenecks/burst_plot/scripts/lead/lib_probe_svg.py`, `lib_probe_svg3.py`]: a PlotWidget with one curve of 50 points, and one with no curve at all, both fail; the token that fails is `Z`, the last of `d="M0,0 L545.5,0 L545.5,278.5 L0,278.5 L0,0 Z "`, the closed rectangle Qt writes for the border of the view box.
+- **Where:** `SVGExporter.correctCoordinates` splits the `d` attribute of each path on spaces and each piece on a comma; the close command `Z` holds no comma.
+- **Effect:** Export > Scalable Vector Graphics from the menu of any plot of the window fails (the Time Series panels, the previews, the spectra). The image and CSV exports work.
+- **Workaround:** export an image (PNG) or the CSV; for a vector figure use the matplotlib figures the scripts write.
+- **Ask:** skip path commands without coordinates (`Z`, `z`) in `correctCoordinates`.
+
+## 730. pyqtgraph 0.14.0 (`PlotDataItem._getDisplayDataset`, downsampling method "peak" with a `connect` array): a block that holds a break is joined to the block before it, so a line is drawn across the gap (2026-11-15)
+- **Found:** by a probe made after the check of the burst plot proposed breaks as a `connect` array [`notes/2026-11-13_bottlenecks/burst_plot/V_x_pictures.md`, defect 1; `notes/2026-11-13_bottlenecks/burst_plot/scripts/lead/probe_connect.py`, output `probe_connect.txt`]: a built window of 2400 Hz and 30 min, a 2 s burst every 30 s, the covered samples handed with `connect` 0 at the last sample of each burst. At the full view 495 pixel columns hold ink and no data (lines across the gaps); with one NaN point per gap and `connect="finite"` there are none. At a view of three bursts and at 200 samples the two forms draw the same pixels.
+- **Where:** `_getDisplayDataset`, the lines that reduce `connect` (`c[1::2] = connect[:n*ds].reshape(n, ds).all(axis=1)`): only the join after a block is cut. A block that holds samples of both sides of a break is drawn at the x of its middle sample; when that sample lies after the break, the join from the block before it crosses the gap (read from the code, in keeping with the count: about half the gaps).
+- **Effect:** breaks cannot be handed as a `connect` array to a curve with automatic peak decimation: the gaps are bridged at coarse views. With NaN points (725) the block that holds a break is dropped instead, so the samples beside a gap, and a run shorter than about two blocks between two gaps, are not drawn at a coarse view (Victoria VIC030: two 8 s runs that hold the largest values of a 42 h window).
+- **Workaround:** NaN points, one per gap (`mt_workbench.gui.plots.covered_series`), and the limit stated in its docstring.
+- **Ask:** start a new block at every break (blocks that do not straddle a `connect` 0 or a NaN), or take `nanmax` and `nanmin` in the peak method (the ask of 725).
+
+## 731. pyqtgraph 0.14.0 (`PlotDataItem` with automatic peak decimation): the display data, and with them the size of the decimation block, are kept when the width of the view changes and the x range does not (2026-11-15)
+- **Found:** by the check of the lines beside gaps [`notes/2026-11-13_bottlenecks/gap_runs/V_y_code.md`, Y2 defect 1: a panel whose x range was set before layout gave it its width kept blocks of 5,829 samples where the view gives 299, through every resize]; probed on the installed library [`notes/2026-11-13_bottlenecks/gap_runs/scripts/lead/lib_probe_stale.py`]: a curve of two million points at a view 245 px wide hands 2,630 points to the paint; after a resize to 1,445 px with the x range unchanged it still hands 2,630; after a change of the x range, 14,480. Seen before as the coarse first draw of the top panel of the Time Series tab (the empty Bx panel of a burst window at the full view came from it together with 725).
+- **Where:** `PlotDataItem._getDisplayDataset` caches its result; `viewRangeChanged` clears the cache on a change of the x or y range only, and a resize of the view box changes neither.
+- **Effect:** a plot drawn before its layout, or resized, is reduced for the earlier width until the next pan or zoom: too coarse after the window grows (a blocky trace), finer than needed after it shrinks. Code that repeats the block rule from the present width is out of step with what the curve drew.
+- **Workaround:** call the curve's `viewRangeChanged()` when its view box is resized (`ViewBox.sigResized`), which clears the cache and works the display data out again.
+- **Ask:** recompute the display data when the pixel width of the view changes while automatic decimation is on.
+
+## 732. pyqtgraph 0.14.0 (`PlotDataItem` with automatic peak decimation), 731 made exact: after a resize the display data are worked out again only when the y range moved; a change of the width alone keeps the old blocks (2026-11-16)
+- **Found:** by the lead check of the second repair of the lines beside gaps [`notes/2026-11-13_bottlenecks/gap_runs/scripts/lead/probe_resize_y.py`, output `probe_resize_y_before.out`, on the code before that build: four linked panels and a built 100 Hz window; after a resize of width and height every panel whose y range moved painted the block of the new width, and the one panel whose y range did not move (its curve all NaN at blocks of 5,829 samples) kept its blocks; after six resizes of the width alone no y range moved and all four panels kept blocks of 309 samples where the view gives 358, 0.5 s later still]; read in the installed library; a put-in change that tells the curves of a y change only makes them reduce again as well [`notes/2026-11-13_bottlenecks/gap_runs/scripts/lead/gr_mutants.py`, case g6: the unit test passes].
+- **Where:** `PlotDataItem._getDisplayDataset` returns its cache unless the property `xViewRangeWasChanged` is set (with clip to view or automatic decimation on) or `yViewRangeWasChanged` is set while `dynamicRangeLimit` is not None (the default); `viewRangeChanged` sets them. A resize of the view box emits no change of range by itself. With the y range following the visible data, a change of the height moves the y range (its padding is a count of pixels); a change of the width does not.
+- **Effect:** 731 as written (a resize changes neither range) holds for a change of the width alone and for a panel whose y range stays; it does not hold when the height changes. A user who drags the side edge of the window keeps the blocks of the earlier width until the next pan or zoom.
+- **Workaround:** in the build of the lines beside gaps, `mt_workbench.gui.plots.redraw_on_resize` tells the curves of a plot once that the x range changed, 150 ms after the last resize of its view; the lines are read from the points the curve hands to the paint, so they hold while the blocks are old.
+- **Ask:** as 731; and say in the documentation of `dynamicRangeLimit` that a change of the y range works the display data out again.
+
+## Added 16 Nov 2026 by the Yorke Peninsula 2025 track (stage 2 agent D, from the hand-backs of stages 0, 1 and 1b under `surveys/yorke_peninsula_2025/notes/`): lines for entries 66, 87, 93 and 110, appended here because this file takes appends only while it holds another track's uncommitted edits; no new number (no library defect new to this file was met; the track's mt-workbench defects are workbench_issues.md 199-211 and lines under 86 and 140)
+- **Under 66 (mt-io, the coil table typed "frequency response table"):** met again at every LEMI-423 coil table read of this survey: the trial's ingests, site_qc and process_rr (stage 0 agent C defect 5) and all 190 ingests (stage 1 W5); filtered out of the warning counts. The line is today at `mt_io/lemi/lemi423.py` 317 and 826 of the mt-io the bbmt-2026 environment imports. Nothing else new.
+- **Under 87 (mt_metadata, the EMTF XML drops processing lines):** met again in the trial's process_rr runs, "Cannot set processing info attribute mt_workbench.quadrant_verdict" (stage 0 agent C defect 5); mt_metadata 1.0.10 `transfer_functions/io/emtfxml/emtfxml.py` 1349-1379. Nothing else new.
+- **Under 93 (mt-workbench `dclevel.rail_fraction`, the relative rail kept for LEMI and EDL runs):** the same on LEMI-423 at 1000 Hz (stage 1b agent Q D1). 287 "saturated?" channel runs at 137 of 190 sites (ex 135, ey 124, hx 16, hy 12); with the slow level removed (60 s running median) the electric rail share is 0.00-0.42 % and no electric sample is at the int32 limit, so 259 channel runs at 131 sites are electrode drift. The other way, coils reach +-2^31 counts in brief episodes at 158 sites and carry no flag under 1 % of the subsample; 27 channel runs at 11 sites clip over 1 % (the 50 Hz mains driving the coil input rail to rail at YP26, YP57, YP181, YP196-YP199, failing inputs at YP73, YP114, YP128, YP138). Where: src/mt_workbench/dclevel.py `rail_fraction` 107-130 (RAIL_LEVEL 0.9 at 63, RAIL_LIMIT 1 % at 64), `classify` 196-198; `ingest._run_levels` passes a rail only from `rails` (src/mt_workbench/ingest.py 3083), which only Phoenix runs fill. Reproduction R7 (`surveys/yorke_peninsula_2025/notes/stage2/D/d_repro.py`): a linear drift of 2e4 counts with no sample near 2^31 reads "saturated?" (3.30 % at the rail). Ask as 93, for LEMI-423 an absolute rail of 0.99 x 2^31 counts (stage 1b agent Q proposal 10).
+- **Under 110 (mt-workbench `intersite.estimate_band`, coherences beside a Huber-weighted tensor; also 94):** the fix of 13 Nov gave the outputs a weighted coherence (`coh_out_weighted`, src/mt_workbench/intersite.py 867) but the inputs have none: `coh_in` is the plain coherence only (849), so the base side cannot be judged as the local side is (stage 1b agent M D3). Ask: `coh_in_weighted_x/y` under the same final weights. The missing transient guard met with it is workbench_issues.md 210.
+
+
+## 733. wamt_run.py line 1400: writes "mask=off (--no-mask); only NaN samples dropped" whenever --no-mask is set, keep or no (the day's record of 15 Nov 2026, the runner; U1 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** wamt_run.py line 1400: writes "mask=off (--no-mask); only NaN samples dropped" whenever --no-mask is set, keep or no keep; a keep reaches the runner as a per-second sample mask through WAMT_KEEP_DIR (camp2026\passes.py 93-96, 413-414; wamt_run.py 628-645) and the samples outside it are never read (MBU23's M2nightW: 15.9 % kept, "mask drops 84.81%"). "component_windows=none: every component from the whole record" names no keep [the agent's inference]. Found: agent D's second stop (addendum 42 1), the verifier's P3M2 independently (addendum 43 3). Done: erratum of a quoted line in Esperance_Apr2024 Run 5; to be an erratum in Murchison_Nov2024 Run 3's declaration. Owed: the runner's header line; the campaign-wide erratum (8 components, CMASK_QUOTED_LINE.csv); the builder item U23. [Owner, 16 Nov 2026: by the end of 15 Nov both declarations carry the erratum (Murchison_Nov2024 Run 3, rulings_trials_r1_addendum45; Esperance_Apr2024 Run 5, addendum46); the runner's line and the campaign-wide erratum of the 8 components are still owed.]
+
+## 734. wamt_run removing aurora's log handler (upstream 502) and the Huber fork (upstream 158) (the day's record of 15 Nov 2026, the runner; U2 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** wamt_run removing aurora's log handler (upstream 502) and the Huber fork (upstream 158): unchanged, listed in HANDOVER "Open for Ben"; the engine confound measured on the day (stock 0.6.2 moves 2.8-9.9 s and a few long periods against f56af6e8; addendum 12 1(d)): Ben's decision 11.
+
+## 735. camp2026 ENGINE_BATCHES lacks esperance2, murchison_oct2024 and magix2023 (file and line not found in the record) (the day's record of 15 Nov 2026, the runner; U3 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** camp2026 ENGINE_BATCHES lacks esperance2, murchison_oct2024 and magix2023 (file and line not found in the record): added in the stages' processes only (rulings_trials_r1 A5; addendum 8). Owed: the registry, or decision 11.
+
+## 736. band words naming a band other than the grade's at untouched rows (WBZ10 yx; MBI22, MBJ21, MBL18, MBI23, MBK26 yx; MAGIX M3, addenda 13, 14  (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U4 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** band words naming a band other than the grade's at untouched rows (WBZ10 yx; MBI22, MBJ21, MBL18, MBI23, MBK26 yx; MAGIX M3, addenda 13, 14 1(b)): v7s item 1. Owed: WBX14 xy's v7r band words unverified (addendum 18 1(d)).
+
+## 737. the Run words: "first delivery (no earlier Run folder)" for a runs build and "supersedes <the wrong Run>" (Wheatbelt (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U5 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** the Run words: "first delivery (no earlier Run folder)" for a runs build and "supersedes <the wrong Run>" (Wheatbelt S1, Esperance ES1, MAGIX S2: three on the day; addenda 3, 5, 13): v7s item 2 (read the folders on disk and the ruling; register_supersession set by every Run N+1 builder, addendum 17 R4). Owed: "the first-delivery rule sentences of a runs {} build" NAMED, NOT MENDED (addendum 39 1(c); errata at addendum 43).
+
+## 738. the verbatim-metadata rule applied to a reworked site's keys (WBW12 e_assembly, component_windows; MBJ12's "94 m" (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U6 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** the verbatim-metadata rule applied to a reworked site's keys (WBW12 e_assembly, component_windows; MBJ12's "94 m"; SouthWest's "Ex from DEAD"; addenda 13 M2, 14 1(b), 19 3): v7s item 3, with table cells (swap5, _rb3).
+
+## 739. a batch module's site caution constant without a history label (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U7 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a batch module's site caution constant without a history label: camp2026\deliver_m23.py line 136 (WBW12's Run 1 caution; addendum 13 M1): v7s item 4.
+
+## 740. flags from text matches: coupled_line from "parallel H", common_mode from "one field" (addenda 8 (d), 10 (c)): v7s item (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U8 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** flags from text matches: coupled_line from "parallel H", common_mode from "one field" (addenda 8 (d), 10 (c)): v7s item 5, SCOPED to reworked rows (addendum 14 2). Owed: the 29 text-match flags of the declared deliveries (PHRASEFLAGS_ cells_r17.csv), met batch by batch until the count is 0.
+
+## 741. a seam's dead-line arm and non-window piece misnamed ("Ey 100 m, E3+E4" for E4 50 m; "whole record"; MBJ21; addendum 11 (b)) (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U9 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a seam's dead-line arm and non-window piece misnamed ("Ey 100 m, E3+E4" for E4 50 m; "whole record"; MBJ21; addendum 11 (b)): v7s item 6. Owed: batch 2's arm / set / arm_choice column (a finish_m24 form change under its own gate) with MBJ21's seam (addendum 17 R3).
+
+## 742. no tipper source cell in the batch forms (WBW12's tipper chain; the checker of record check_fb_m23 raising; addenda 8 (c), 10 (b)) (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U10 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** no tipper source cell in the batch forms (WBW12's tipper chain; the checker of record check_fb_m23 raising; addenda 8 (c), 10 (b)): v7s item 7.
+
+## 743. the e-notation column check reading "(1e7324fa)" as a number (addendum 13) (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U11 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** the e-notation column check reading "(1e7324fa)" as a number (addendum 13): v7s item 8.
+
+## 744. rule 1(c)'s twin fill at a dead-filled line, by two routes (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U12 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** rule 1(c)'s twin fill at a dead-filled line, by two routes: camp2026\deliver_b.py 355-370 (the L6 twin when delivered_to_s lies above the sixth level and the twin's reading row says stop_hi_s >= 30,000 s) and deliver_full. sources_of 2134-2146 (any masked whole piece shorter than the grid, whatever the stop). Found: four Dec Main dry runs (addenda 25, 26, 28, 29). Done: v7t's dead_twin_cut at registry-named rows (addendum 31); scope MBJ12 only (addendum 40 1).
+
+## 745. DEAD_TWIN_WORDS (deliver_full.py 2160-2165) held "is written EMPTY", a phrase on the module's own STALE_PHRASES list (line 668) (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U13 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** DEAD_TWIN_WORDS (deliver_full.py 2160-2165) held "is written EMPTY", a phrase on the module's own STALE_PHRASES list (line 668): v7t1 (addendum 32). Root: the owner's dictated words; round 18's control did not run the batch builder's checks.
+
+## 746. a keep piece named "window scratch cache, window M2night" and tagged [window] (deliver_full.py 2263-2264 give every (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U14 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a keep piece named "window scratch cache, window M2night" and tagged [window] (deliver_full.py 2263-2264 give every role-"window" piece that variant; deliver_b.py 352-354 give every seam row's piece that role; addendum 38 3): v7u item K (cell window_keep).
+
+## 747. a run2 seam row's upper window piece called the whole-record production cache (MBU23 yx; addendum 37 3(c)) (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U15 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a run2 seam row's upper window piece called the whole-record production cache (MBU23 yx; addendum 37 3(c)): v7u item U (cell upper_window_span).
+
+## 748. a piece's span beside a cut written "2.303-48,470.4 s" where the file ends at 12,117.6 s or 3,029.4 s (WBS09 xy, MBL10 yx, MBI21; addendum 3 (the day's record of 15 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day; U16 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a piece's span beside a cut written "2.303-48,470.4 s" where the file ends at 12,117.6 s or 3,029.4 s (WBS09 xy, MBL10 yx, MBI21; addendum 38 4): v7u item S. Acts on no folder after the cuts were withdrawn; kept for MBJ12-like rows.
+
+## 749. a row's stop is an exclusive bound (deliver_full.py line 3179 (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U17 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a row's stop is an exclusive bound (deliver_full.py line 3179: flagged where t >= stop x (1 - 1e-9)); a row's stop should be written as its last written period, the exclusiveness the module's business (addenda 28 (a), (e); 29 (e)).
+
+## 750. a seam row's dead_line_fill names each piece's own words (addendum 19 (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U18 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a seam row's dead_line_fill names each piece's own words (addendum 19 2).
+
+## 751. a label swap does not exchange the channel records' field values (WBW12 (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U19 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a label swap does not exchange the channel records' field values (WBW12: ey.dc.end 2843.746; addenda 20 4, 21 1(b)).
+
+## 752. the tipper label "<the Run of record's product> (xy)" at a swapped xy row (MBP24, MBX16, MBK12, MBK16R, MBK20r, MBN13) (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U20 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** the tipper label "<the Run of record's product> (xy)" at a swapped xy row (MBP24, MBX16, MBK12, MBK16R, MBK20r, MBN13), the module's default for a tipper file that belongs to no row; MBR25's "the xy row's file" (deliver_full.py line 6424) (addenda 41 3(iii), 42 3, 43 1).
+
+## 753. release cells: grade numbers computed on one band or count and labelled with another (MS1 MBJ12; MBK20r D2 "30-100 s (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U21 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** release cells: grade numbers computed on one band or count and labelled with another (MS1 MBJ12; MBK20r D2 "30-100 s, 16 periods"; MBM08 P2M1 Run 1's cells carried by a seam form; MBK22 P3M1 the 15-period numbers beside "16 periods"; addenda 14 1(c), 37 1(a), 39 1(b), 43 3); the 15- or 16-period count convention (addendum 34 (a)). Ruled for the day's builds (addendum 41 1); the module's own rule not changed.
+
+## 754. the L5 decade words give the rule's decade stop (30,000 s) without the row's last written period (addendum 34 (a) NIT) (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U22 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** the L5 decade words give the rule's decade stop (30,000 s) without the row's last written period (addendum 34 (a) NIT); MBU23's range cell reads yx from 11.96 s though the lower piece's gate is 5 s (RUN_LOG 21:18, for FB7).
+
+## 755. a cmask piece's quoted runner lines carry the keep's words beside them (addendum 42 (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U23 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** a cmask piece's quoted runner lines carry the keep's words beside them (addendum 42 2(c)).
+
+## 756. builder scripts (stage copies): the build-note literal "deliver_full v7r" beside d9a5fdf5 (addendum 19 1(c)(i) (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U24 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** builder scripts (stage copies): the build-note literal "deliver_full v7r" beside d9a5fdf5 (addendum 19 1(c)(i); corrected in copies); the README's "tables this folder was built from (sha256)" taken at copy time, naming the Run of record's tables (JM1, EM1; addendum 39 1(b)); README line 3's "xy and yx" literal (addendum 27 (c)).
+
+## 757. proposed by the short-end agent, NOT ORDERED (the day's record of 15 Nov 2026, the builder, still owed (listed by the rulings, not taken); U25 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** proposed by the short-end agent, NOT ORDERED: the 128-sample window and the span-rule partner (module changes; addendum 23 1(d)).
+
+## 758. the batch checker's FB2 map reads MBY09 xy as the window product after xy was put back to Run 1's (SouthWest; addenda (the day's record of 15 Nov 2026, the check scripts; U26 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** the batch checker's FB2 map reads MBY09 xy as the window product after xy was put back to Run 1's (SouthWest; addenda 25 1, 30 (c)); check_fb_m23 needed an in-memory substitution (check_m23_swap.py) for WBW12's tipper (addendum 10).
+
+## 759. dryrun_check's three MBU23 rows fail on v7r and v7s alike (the MBU23 erratum, class B; addendum 18 (the day's record of 15 Nov 2026, the check scripts; U27 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** dryrun_check's three MBU23 rows fail on v7r and v7s alike (the MBU23 erratum, class B; addendum 18 1(b)).
+
+## 760. the window builder takes the first WINDOWS.csv row per site and component (MBY09's S15 named instead of R1; addendum 9 (the day's record of 15 Nov 2026, the check scripts; U28 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** the window builder takes the first WINDOWS.csv row per site and component (MBY09's S15 named instead of R1; addendum 9 (3)); mended by row order in the tables, the rule unchanged.
+
+## 761. the clock decision test: EDI phase bars of 0.03-0.2 deg make "moves by more than its bar" fire at 0.05 deg (addendum 6 (the day's record of 15 Nov 2026, the check scripts; U29 of DRAFT_UPSTREAM_20261115.md f51a11b3)
+- **Where / seen / ask:** the clock decision test: EDI phase bars of 0.03-0.2 deg make "moves by more than its bar" fire at 0.05 deg (addendum 6 1(e)); the GNG-only screen (addendum 6 2(2)). The screen's method amended; the script's file not found in the record.
+
+## 762. an assembly row on a dead-labelled line: v7u wrote the xy line as "E1+E2, the runner's dead-line fill" (first_lengths (the day's record of 16 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day (v7u 698817d4 -> v7v 9e311708 -> v7w 930d3c9c -> v7x a1cfb812); U1 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** an assembly row on a dead-labelled line: v7u wrote the xy line as "E1+E2, the runner's dead-line fill" (first_lengths takes only E1-E4 tokens), moved the tipper's source with the xy product (D3), wrote no caution at a row with nothing to build, and took the sixth level from the dead line's production twin. Found: the MBI21 build's words probe (RUN_LOG 11:14; rulings_owner_20261116_1120 3). Done: round 20 items A, C, L, D (v7v; rulings_owner_20261116_1240 3).
+
+## 763. the one-arm (ARM) form's fixed words "the line rebuilt on its sound arm, the partner arm(s) E1 reversed", not so at MBN24. Found (the day's record of 16 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day (v7u 698817d4 -> v7v 9e311708 -> v7w 930d3c9c -> v7x a1cfb812); U2 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** the one-arm (ARM) form's fixed words "the line rebuilt on its sound arm, the partner arm(s) E1 reversed", not so at MBN24. Found: the MBN24 build's stop (1200 3). Done: round 20 item R. Owed: errata at Murchison_Jan2025_Run2_EDIs MBN11r xy and MBN18 xy ("the partner arm(s) none reversed"), re-worded by R (1240 1).
+
+## 764. the tipper's place words: "the tipper of partner/<policy> (production cache, the xy row's file)" where tipper_source (the day's record of 16 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day (v7u 698817d4 -> v7v 9e311708 -> v7w 930d3c9c -> v7x a1cfb812); U3 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** the tipper's place words: "the tipper of partner/<policy> (production cache, the xy row's file)" where tipper_source pins another file (module line 6613, tip_c defaulting to xy; the MANIFEST's "(xy)" at line 7161). Found: the owner's read of both Run 4 builds (RUN_LOG 13:06) and FB7's K-a. Done: round 21 item T2 (v7w). Owed: FINDINGS_r21_w.csv 1d11ac7e, 58 rows of record whose "(xy)" tag is not so, errata for their next Runs (1350 3).
+
+## 765. "xy no release; yx no release" where a release file is named and only the grade is absent (lines 6454, 7644). Found (the day's record of 16 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day (v7u 698817d4 -> v7v 9e311708 -> v7w 930d3c9c -> v7x a1cfb812); U4 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** "xy no release; yx no release" where a release file is named and only the grade is absent (lines 6454, 7644). Found: the owner's read, FB7 K-b (RUN_LOG 13:06). Done: round 21 item G. Owed (inventory): campaign_inventory's released_edi "no" at MBI21; the manifest's "no release" at MBI21, MBP26, MBL8 (rulings_release_reproduction_20261116 5).
+
+## 766. an assembly row called "window scratch cache" and "window X42 (2024-10-24..2024-12-09)" (lines 1757, 1857, 2037). Found (the day's record of 16 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day (v7u 698817d4 -> v7v 9e311708 -> v7w 930d3c9c -> v7x a1cfb812); U5 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** an assembly row called "window scratch cache" and "window X42 (2024-10-24..2024-12-09)" (lines 1757, 1857, 2037). Found: FB7 I4M2, I4S2 (1320 2(c)). Done: round 21 item W. KEPT, known: the sidecar's nyquist_band reason still names an assembly piece "... window" (changing it would move flag reasons at rows of record: 1350 2).
+
+## 767. the copy test's source read by LABEL from a batch's fixed file (tables() 1196-1212; line_readings 2966-3003) (the day's record of 16 Nov 2026, the builder (camp2026\deliver_full.py), mended on the day (v7u 698817d4 -> v7v 9e311708 -> v7w 930d3c9c -> v7x a1cfb812); U6 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** the copy test's source read by LABEL from a batch's fixed file (tables() 1196-1212; line_readings 2966-3003): at a label exchange each row would carry the other line's verdict. Found: the MBV22R Run 6 build's stop (1340 addendum1 1). Done: an in-folder COPY_TEST_timedomain.csv re-run in full, and round 22 item CT (v7x) naming it (1415 1). FOUND BY CT: the defect was already in three folders (Murchison_Jan2025_Main_Run2_EDIs of record, MBJ14; the Dec and Jan command-line forms, MBL13, MBJ14): they name finish\COPY_TEST_timedomain_v2.csv while carrying their folder's rows. Owed: FINDINGS_r22.csv 48ec0af2, errata for next Runs (1415 2).
+
+## 768. (1320 2, 1430 2) the caution cell is not quoted by the module for a reworked row (MBN24's caution went into the why (the day's record of 16 Nov 2026, the builder: listed and not taken (each ruling's own list); U7 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** (1320 2, 1430 2) the caution cell is not quoted by the module for a reworked row (MBN24's caution went into the why cell; R4-E2, R4-D1); dipole_length points to "the caution", not printed for these rows (R4-D2); the level legend's fixed "the production arm ... ships" where a second half-dipole ships (R4-D3), and its generic arm clause at a geometry row (Oct R4-D3).
+
+## 769. (1320 addendum1 2) whether an assembly row (and a one-arm row on a dead-labelled line) should carry the recorded line's readings (dead_label (the day's record of 16 Nov 2026, the builder: listed and not taken (each ruling's own list); U8 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** (1320 addendum1 2) whether an assembly row (and a one-arm row on a dead-labelled line) should carry the recorded line's readings (dead_label, copy_test) at all: one rule for both. The module writes dead_label from the PRODUCTS cell OR SITE_ TABLE's dead_lines OR a health label starting "dead", and copy_test wherever COPY_TEST_timedomain.csv holds the line's row.
+
+## 770. (1340 3, addendum2 4; MAGIX_Oct2023_Run3_EDIs R3-E2) at a label exchange (the day's record of 16 Nov 2026, the builder: listed and not taken (each ruling's own list); U9 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** (1340 3, addendum2 4; MAGIX_Oct2023_Run3_EDIs R3-E2) at a label exchange: the channel records' field values are not exchanged; N1 "production cache" printed where the passes ran on the exchanged variant cache (only evcache paths are renamed); N2 e_transient_mask's "xy row: 12 E-burst interval(s)" at an unmasked pass (traced to lines 6337-6352, RUN_LOG 14:28); N3 final_pass_parameters quoting the variant cache's as-recorded layout words; Run 2's verbatim remote_kind, remote_references, remote_coverage lines. Met by errata R6-E1 to R6-E4; WBW12 read beside. Also MBN24's R4-E1 (the channel record's field values are E1's and E3's).
+
+## 771. (1500 2-3) band words computed over the delivered periods, not the band named ("Zyy/Zyx 2.87 at 30-3,000 s" over 2 (the day's record of 16 Nov 2026, the builder: listed and not taken (each ruling's own list); U10 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** (1500 2-3) band words computed over the delivered periods, not the band named ("Zyy/Zyx 2.87 at 30-3,000 s" over 2 periods; 7.34 over 21); the supersession sentence when carried rows are registered (MBR25 xy, MBU23 yx named as superseded); a carried Run's still-applying errata to be carried by the builder, not by hand (R6-D1).
+
+## 772. (1430 1) the "whole record" span printed from the pass file's time_period (03 (the day's record of 16 Nov 2026, the builder: listed and not taken (each ruling's own list); U11 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** (1430 1) the "whole record" span printed from the pass file's time_period (03:56Z) where the cache begins 01:56Z, unexplained in the file; "nothing cut from the record" beside a mask leaving out 36.31 per cent (so of the cache: kept).
+
+## 773. (1120 1(e)) MBL08's three EMPTY xy periods (27,748, 40,816, 48,470 s) where the source pass holds values (the day's record of 16 Nov 2026, the builder: listed and not taken (each ruling's own list); U12 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** (1120 1(e)) MBL08's three EMPTY xy periods (27,748, 40,816, 48,470 s) where the source pass holds values: a builder question for batch 4, cause NOT FOUND IN THE RECORD.
+
+## 774. MBN24's Run 4 table script wrote "\r" in a path as a control character (FB7 N4S5). Done (the day's record of 16 Nov 2026, the batch tables, scripts and check scripts; U13 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** MBN24's Run 4 table script wrote "\r" in a path as a control character (FB7 N4S5). Done: mended (1320 2(h); RUN_LOG 14:02).
+
+## 775. the smoke's compare does not read the sidecar's source_table column (CT's change found by a direct diff). Owed (the day's record of 16 Nov 2026, the batch tables, scripts and check scripts; U14 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** the smoke's compare does not read the sidecar's source_table column (CT's change found by a direct diff). Owed: joins the compare at the next round (1415 4).
+
+## 776. place_v7v.py refused while any mt_aurora_2026 python ran (what it protects is a build importing the module) and printed (the day's record of 16 Nov 2026, the batch tables, scripts and check scripts; U15 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** place_v7v.py refused while any mt_aurora_2026 python ran (what it protects is a build importing the module) and printed the fixed line "no other mt_aurora_2026 python running" after the narrowed check, false in PLACE_v7v.log line 12 (9 were running, none a build). Done: the narrowed rule (1240 2; 1415 3); the line is absent from PLACE_v7w.log and PLACE_v7x.log [read]. The -c check of round 20 went through a temporary file not of record (1240 5).
+
+## 777. dryrun_check's FB1 fails by its letter at Run 5's own reworked rows (MBU23 xy, yx and tipper; MBR25 xy) and at a label exchange (MBV22R's tw (the day's record of 16 Nov 2026, the batch tables, scripts and check scripts; U16 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** dryrun_check's FB1 fails by its letter at Run 5's own reworked rows (MBU23 xy, yx and tipper; MBR25 xy) and at a label exchange (MBV22R's two rows, by design): accepted twice by gate addenda (1340 addendum2 5). Owed: FB1 to read the registered reworked rows.
+
+## 778. the gallery's pages: the "original" drawn at MBV20, MBS24 and MBX22 is the D: 2024 LEMI file where every other release (the day's record of 16 Nov 2026, the batch tables, scripts and check scripts; U17 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** the gallery's pages: the "original" drawn at MBV20, MBS24 and MBX22 is the D: 2024 LEMI file where every other release file of the station agrees with ours (tipper 5(i)); the legend "hollow = flagged (sidecar)" where a row flagged at every period is drawn filled (1320 2(m); mended in the Run 4 and Run 6 page scripts; copy_test still not drawn hollow, R6-D5).
+
+## 779. the campaign's frame rule at a variant cache (the day's record of 16 Nov 2026, the batch tables, scripts and check scripts; U18 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** the campaign's frame rule at a variant cache: on MBN19's cache with Hx and Hy put back as recorded, the unheld rule turns the pair 89.96 deg; a stage-side wrapper held the delivery's angles (rulings_mbn19_as_recorded_20261116 1). SITE_TABLE's rot_deg at MBN24 (16.253 deg) is the whole-record angle with the pulled-out days in; the delivery turns +0.337 deg on the kept days (rulings_mbn24_recreate_20261116 3): a table that misled the owner's brief. Owed: both named where read.
+
+## 780. the row identity (a pass on an exchanged cache equals the delivery's files with rows exchanged) FAILED at some periods (the day's record of 16 Nov 2026, the runner, the engine and the caches (found by the dives); U19 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** the row identity (a pass on an exchanged cache equals the delivery's files with rows exchanged) FAILED at some periods and kinds at MBV22R and MBV21 (partner/nomask at 51.46 s; MBV21 at 9-11 of 48 periods; hybrid_gng/mask exact). Inferred by the agent: the iteration control (upstream 158); not tested (1340 2(c); RUN_LOG 13:30). Rule kept: a build's rows come from passes, never row algebra.
+
+## 781. MBK23's delivered tipper differs from its partner/masked file (largest 0.406) (the day's record of 16 Nov 2026, the runner, the engine and the caches (found by the dives); U20 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** MBK23's delivered tipper differs from its partner/masked file (largest 0.406): which file it took, not checked (tipper add1 4).
+
+## 782. the runner's mask line ("off (--no-mask); only NaN samples dropped" at every cmask piece, wamt_run.py line 1400) and the campaign-wide errat (the day's record of 16 Nov 2026, the runner, the engine and the caches (found by the dives); U21 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** the runner's mask line ("off (--no-mask); only NaN samples dropped" at every cmask piece, wamt_run.py line 1400) and the campaign-wide erratum of 8 components: STILL OWED from 15 Nov (RUN_LOG 09:31).
+
+## 783. a channel's bearing by regression on neighbours' electric fields (the briefs' T2) is VOID (the day's record of 16 Nov 2026, methods of record that failed their controls (no code of record; for the methods log); U22 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** a channel's bearing by regression on neighbours' electric fields (the briefs' T2) is VOID: it measures impedance differences; K1 and K2 failed at MBI21, MBK24, MBV22, MBL08 (rulings_deep_dives_20261116 1). The "310.5 deg" of record for MBK24's E2 (rulings_batch7_addendum2 S3) is that kind of number: an erratum where it is quoted.
+
+## 784. a time-domain fit of one arm on another proves no leak (the day's record of 16 Nov 2026, methods of record that failed their controls (no code of record; for the methods log); U23 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** a time-domain fit of one arm on another proves no leak: the control MBN18 reads a wandering -0.5 to -0.6 (mbn19 addendum1 1(d)). The half-dipole row algebra cannot name the mixed half of a planted 0.8 + 0.8 mix (K4; 1200 5).
+
+## 785. a release comparison pooled over Tzx and Tzy hid a one-component difference (MBI21 0.047 pooled, 0.125 in Tzx); a (the day's record of 16 Nov 2026, methods of record that failed their controls (no code of record; for the methods log); U24 of DRAFT_UPSTREAM_20261116.md 249b385b)
+- **Where / seen / ask:** a release comparison pooled over Tzx and Tzy hid a one-component difference (MBI21 0.047 pooled, 0.125 in Tzx); a reproduction measure on each row's larger element said nothing of the off-diagonal curve (MBL10 x SAME on Zxx, Zxy 11.33 deg x1.536). Both replaced by per-component readings (tipper 1; repro addendum1).
+
+## 786. mth5: an archive opened through an HDF5 external-link file cannot be read by aurora (`from_reference` resolves the channel summary against the linking file)
+- **Found:** Tasmania AusLAMP 2016 stage 8 set-up, 17 Nov 2026 (`D:\MT_DATA\MT_Tasmania_AusLAMP_2016_Workspace\qc\stage8\HANDBACK_A.md` defect 1; the three failed jobs are kept in `ledger_setup_attempt_0857.csv` and `logs/runs_setup_attempt_0857/`).
+- **Where:** mth5 0.6.9, `from_reference` on a channel summary row read through a file whose groups are external links to another file.
+- **Effect:** "address of object past end of allocation"; every aurora run on such a file fails. A workspace therefore cannot point at an archive on another drive by a link file.
+- **Workaround:** a directory junction to the folder that holds the real file, or a patched archive path (workbench 214).
+- **Ask:** resolve references against the file that owns the object, or refuse a linked file with a clear message.
+
+## 787. mt_metadata 1.0.10 (EDI reader, `Information.read_info`): any >INFO line containing the word "magnetics" or "electrics" switches the whole block to the EMPower parser, which deletes every " m" and " V" in the values (2026-11-26)
+- **Found:** reading back the Vulcan 2024-25 NCI EDIs (`E:\Ben_Documents\EDIs_4_NCI_enriched\Vulcan_2024-25`, 26 Nov 2026). In the five files whose `station.comments` quotes the crew note "Electric channels only, no magnetics" (Vul25_004, 005, 009, 012, 018), `TF(fn).read()` returns `30illivolts` for `30 millivolts`, `field dataanagement` for `field data management`, `theagnetic channels` for `the magnetic channels` and `;ul25_*` for `; Vul25_*` in the survey comments; the other 15 files of the set read the same lines intact [measured]. The same trigger is present in one Vulcan_2022 EDI (C6_BxByReplaced, "local magnetics") and four NVP-2019 EDIs of the same enriched corpus [counted by grep of the INFO blocks].
+- **Where:** `mt_metadata/transfer_functions/io/edi/metadata/information.py`: `read_info` (lines 169-174) sets `_empower_file` when "electrics" or "magnetics" appears anywhere in any INFO line, not only as an EMPower section header; `_parse_empower_info` (lines 375-384) then cleans every value with `.replace(" m", "").replace(" V", "")`, which is meant for unit suffixes but removes the two characters wherever a word starting with m or V follows a space.
+- **Effect:** free-text metadata (comments, roles, units written as words) of an ordinary EDI is silently altered on read. Station id, position, elevation, times and the impedance are not affected (checked on the five files). Nothing in the files is wrong; only what the reader returns.
+- **Workaround:** none applied; the EDI text is the record. Avoiding the two words in an INFO block avoids the switch, but the crew's notes are quoted verbatim, so they stay.
+- **Ask:** detect EMPower files by their section headers only (a line that is exactly "Electrics" / "Magnetics", or the EMPower version line), and strip units only as a trailing token (for example a regex anchored at the end of the value).
+
+## 788. mt_metadata 1.0.10 (`common/mttime.py`): the leap-second table ends at 2026-07-01, so every GPS time stamp after that date raises (2026-11-26)
+- **Found:** first look at the Collie / Worsley MTU-5C recordings of 8-14 Nov 2026 (`D:\MT_DATA\MT_UoM_Perth_Basin\Collie_MT_Data`, 26 Nov 2026). `mt_io.phoenix.open_phoenix` on any `td_150` file fails with "Leap seconds not defined for date 2026-11-08. Leap seconds are defined from 1981-07-01 to 2026-07-01" [measured, 22 of 22 files tried].
+- **Where:** `mt_metadata/common/mttime.py` line 63: the entry for 18 leap seconds has `max: datetime.date(2026, 7, 1)`; `calculate_leap_seconds` raises `ValueError` for any later date.
+- **Effect:** no Phoenix file recorded after 1 July 2026 can be opened through mt-io, and any other reader that converts a GPS stamp fails the same way. No leap second has been announced for 2026, so the count is still 18.
+- **Workaround:** none applied yet; position and elevation were read from the 128-byte header directly (bytes 71, 75, 79, little-endian float).
+- **Ask:** leave the last entry open-ended (no `max`, or today's date), and extend the table only when IERS announces a leap second.
+- **Update 2026-11-28:** upstream fixed the hard stop on 5 Oct 2026 (42ddd64a, 1e094a2e; in 1.0.11 and later: a date past the table warns and returns the last count). The environment was only older: built from the fork's `mtproc-fixes`. Both commits cherry-picked onto `mtproc-fixes` (4bf59664, 55d7002f) and the package reinstalled; local only, not pushed.
+- **Still open upstream (fixed on the fork, e457f082):** three one-day holes that raise: 2012-06-30 and 2016-12-31 (entries 15 and 17 end one day before the next entry starts), and the table's last day (`given_date > max` where `>=` is needed; would have raised on 2026-12-31). The fork's last entry runs to 2027-07-01 on IERS Bulletin C 72 (6 July 2026: no leap second at the end of December 2026). **Ask:** take the three-line fix.
+- **Tested:** the receivers' own count from the GPS broadcast (`recmeta.json` `timing/tm_leapSecAtRecStart`) is 18 in all 31 Collie recordings and equals the table; mt-io's start is the recording id minus 18 s on every channel of the 19 recordings with `td_150` data. Record: `surveys/collie_worsley_2026/notes/2026-11-28_leap_second_patch/README.md`.
+
+## 789. mt_metadata 1.0.10 (`timeseries/filtered.py` line 93): a filter name with "/" is stored with " per ", so mt-io's Phoenix receiver stage of an MTU-5C/DS is named "mtu-5c per ds_rmt08-a_<receiver>_e1_10000hz_lowpass" (2026-11-28)
+- **Found:** Collie / Worsley 2026 ingest (`surveys/collie_worsley_2026/notes/2026-11-28_declare_ingest_dive/tables/archive_check.csv`, column chain), 28 Nov 2026.
+- **Where:** mt-io builds the receiver curve name from `receiver_commercial_name` ("MTU-5C/DS"); mt_metadata's name handling in `timeseries/filtered.py` line 93 does `value.replace("/", " per ").lower()` (the unit rule, applied to a name).
+- **Effect:** cosmetic: a space and the word "per" inside a filter name; any tool that splits or matches filter names on spaces or on the model name fails to find it.
+- **Workaround:** none needed; mt-workbench finds the stage by "lowpass" in the name.
+- **Ask:** mt-io: build the name from the receiver model code (RMT08-A) or replace "/" itself; mt_metadata: apply the " per " rule to units only.
+
+## 790. aurora (fork, `pipelines/transfer_function_helpers.py` `window_mask_for_band`, lines 315-322): a band mask that would leave fewer than the minimum STFT windows is silently NOT applied ("band left unmasked"), so the band is estimated from exactly the data the mask was declared to exclude (2026-11-28)
+- **Found:** Collie / Worsley final pass, scope-local follow-up (`surveys/collie_worsley_2026/notes/2026-11-28_final_pass_merge/scope_local/`, logs/COL11_rr-COL08.log): COL11's band masks [0.025, 1.1] s cover the whole overlap of COL11 with COL08 (10 Nov 11:19 - 11 Nov 00:46 UTC), so every band at 0.025-1.1 s logs `window masks would leave band 0.095783s 0 of 75696 STFT windows (minimum 1): band left unmasked` (16 bands) and is estimated from all windows. The same in campaign collie-final for COL08 rr COL11, COL11 rr COL08 and COL09a rr COL11 (ex-row run), and in COL08 rr COL11 --min-bin 12.
+- **Where:** `aurora/pipelines/transfer_function_helpers.py` lines 315-322: `if t.size - int(drop.sum()) < minimum: ... logger.warning(msg); return None`, and `None` means "no mask".
+- **Effect:** the product carries no mark of it: the sidecar records the masks as applied, and a check that looks for dropped windows (the final pass's test M) passes. The COL08 merge primary (rr COL11) takes 0.03-0.7 s from COL11's night-load hours, which the mask was declared to exclude.
+- **Workaround:** read the run log for "band left unmasked"; do not use such a pair at the masked bands.
+- **Ask:** when a mask would empty a band, leave the band out (not estimated, EMPTY in the EDI) and name it in the sidecar (e.g. `dropped_periods` with a reason), as the min_band_windows floor does; never fall back to the unmasked estimate.

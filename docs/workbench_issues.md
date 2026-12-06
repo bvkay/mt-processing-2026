@@ -1429,6 +1429,14 @@ cite them; add the fix commit when one lands.
     true; stem `<local>_ss_<time>`). Ask: `process_rr.py <survey> <local>
     --single-station` with the same resolution, masks and sidecar. Found
     4 Nov 2026.
+    Met again, 16 Nov 2026 (Yorke Peninsula 2025, stage 0 agent C, defect
+    1): `process_rr.py YP15 YP15 --dry-run` exits 0, and the real run dies
+    in mt_metadata `stations.from_dataset_dataframe` with an IndexError (no
+    local row). `check_pair` (scripts/process_rr.py 682-697, called at 864)
+    never compares the local with the remote, so the dry run does not say
+    the pair cannot run. Workaround as above (`process_station` with no
+    remote). Ask, beside `--single-station`: refuse local == remote in
+    `check_pair` with a message naming that option.
 
 87. **`scripts/observatory_from_parquet.py` names only Canberra: any other
     observatory is archived with a blank source and its code as its name.**
@@ -2724,6 +2732,12 @@ cite them; add the fix commit when one lands.
     lemimt one.
     Proposal: label the reference by its reference_edis.yaml entry (the
     file name, or a `label:` key), and name the figure `_vs_ref.png`.
+    Met again, 16 Nov 2026 (Yorke Peninsula 2025, stage 0 agent C, defect
+    2): with no reference mapped at all the figure is still
+    `<stem>_vs_lemimt.png` titled "... vs lemimt" (scripts/process_rr.py
+    1891-1897: the log says "no reference EDI mapped, plotting aurora
+    alone", the title and name do not change). Ask: drop "vs lemimt" from
+    the title and the name when no reference is plotted.
 
 141. **select_files and file_start read an Orange Box stamp as UTC
     unless given the clock's zone** (7 Nov 2026).
@@ -4193,3 +4207,674 @@ cite them; add the fix commit when one lands.
     - Proposal: `--clock-tolerance S` (recorded in the sidecar's
       `timing_check`), `--no-masks` and `--masks FILE` (recorded in the
       `masks` block).
+
+## Added 16 Nov 2026 by the Yorke Peninsula 2025 track (stage 2 agent D, from the hand-backs of stages 0, 1 and 1b under `surveys/yorke_peninsula_2025/notes/`; each defect confirmed in the code of 16 Nov, reproductions in `notes/stage2/D/d_repro.py` and its output `d_repro.out`, none of which reads an archive; numbered after 198; lines added under 86 and 140)
+
+199. **`new_survey.py` takes a LEMI-423 site's header, position, serial,
+    firmware and start from the first B423 file whatever it holds, and its
+    end from the last file's start plus the usual spacing** (16 Nov 2026;
+    OPEN). Stage 0 agent A D1 and D4, agent C defect 3, stage 1 W1 and W3.
+    - Where: `scripts/new_survey.py` `read_site` 471-492: start from the
+      first file name (474), end = last file name + median spacing (475),
+      `Read_Lemi_Header(files[0])` (479).
+    - Seen: YP178's first two files are a bench test of 12 Feb 2026 at
+      138.707 E, so its entry got a position 151 km off, a start three
+      months early and a wrong declination; YP46's first file is 0 bytes
+      (no position, a start two days early); the second deployment in
+      YP80's folder (YP82) got the first logger's header. YP176 and YP192
+      end in a 0-byte file, so their end is up to one file late, and the
+      campaign's overlap fractions read that span.
+    - Reproduction (R1): a folder of four 0-byte files named 900000000,
+      1000000000, 1000005400, 1000010800 gives start 1998-07-09, end
+      2001-09-09 06:16:40 (last start + 5400 s) and a problem line naming
+      900000000.B423.
+    - Workaround: `survey_set.py` from the right file's header, then
+      `declination.py --write`; `record_window` and `start` for the bench
+      files.
+    - Proposal: take the header from the first file that holds a readable
+      header and a whole record, the span from the archive's samples (or
+      the last file's size), and print a line for a file whose header
+      position lies far from the others of the folder.
+
+200. **A site is exactly one folder under one `data_root`, read whole**
+    (16 Nov 2026; a missing path, OPEN). Stage 0 agent C section 1 and
+    defect 4, agent A D2 and D3.
+    - Where: `Survey.site_dirs` (src/mt_workbench/survey.py 1396-1415,
+      `for d in sorted(self.data_root.iterdir())`); `b423_files`
+      (src/mt_workbench/instruments.py 355-372) leaves out a subfolder
+      beside a recording with a warning.
+    - Seen: a survey of three phase folders needs a folder of directory
+      junctions as its `data_root`; one folder holding two deployments 45 km
+      apart (YP80) needs two junctions to it, a `record_window` each and a
+      position set by hand; YP206's last file, in `YP206/Last EDI/`, is left
+      out (0.69 h).
+    - Reproduction (R2): a folder of two files and one in `Last EDI/` returns
+      the two, with the warning.
+    - Workaround: the junction folder (with the delete warning: remove a
+      junction only with `cmd /c rmdir`), `record_window` per entry.
+    - Proposal (stage 0 agent C): a per-site `raw_dir:` key relative to
+      `data_root` (default the site name), read by `site_dirs` and the
+      instrument fallback, and `new_survey.py` taking several data folders;
+      a declared extra file list for a stray subfolder.
+
+201. **No coil-serial key for a LEMI-423 site** (16 Nov 2026; OPEN). Stage
+    1 W2.
+    - Where: `_PHOENIX_ONLY_KEYS` (src/mt_workbench/ingest.py 3168) holds
+      `coil_hx`, `coil_hy`, `coil_hz`, refused for every other recorder in
+      `_check_instrument_keys` (3208-3214).
+    - Effect: the coil serials of the field records reach no product; the
+      `sensor_pid_hx/hy` keys carry a registry DOI where a coil has one, not
+      a serial.
+    - Workaround: notes in the survey.yaml entry.
+    - Proposal: allow `coil_hx/hy/hz` as a record (written into the channel
+      metadata) for every recorder; refuse them only where they change the
+      chain.
+
+202. **A dipole length equal to the default is not kept in a site's entry,
+    so a recorded 50 m cannot be told from a site never entered** (16 Nov
+    2026; OPEN). Stage 1 W4.
+    - Where: `survey_file._lean` (src/mt_workbench/survey_file.py 352-355:
+      a value equal to `defaults:` is not written, and the dipole keys are
+      not in `NO_LEAN`); `survey_check.usual_dipoles_text`
+      (src/mt_workbench/survey_check.py 340-344) states the limit in its
+      line.
+    - Seen: YP102 (50/50 m recorded) is counted with the sites that have no
+      key.
+    - Workaround: a note in the entry.
+    - Proposal: keep the dipole keys in an entry when they come from a field
+      record (`DIPOLE_KEYS` in `NO_LEAN`, or a site table flag).
+
+203. **"open input?" is judged on the median of the whole run, so a channel
+    that fails part way reads "saturated?" or "ok" until it has been open
+    for over half the run** (16 Nov 2026; OPEN). Stage 1b agent Q D2.
+    Related: 147 (the threshold for 24-bit recorders), 169 (the order of
+    the verdicts).
+    - Where: `dclevel.classify` (src/mt_workbench/dclevel.py 196:
+      `level > threshold_counts` with level the run's median),
+      `THRESHOLD_COUNTS` 1e9 (65).
+    - Seen: YP73 hy fails about 11:00 UTC 26 May (its spread falls about 30
+      times, the level wanders) and is above 1e9 from 01:14 27 May only.
+    - Reproduction (R7): a record at 1.5e9 counts from 60 % of its length
+      reads "saturated?" (40 % at the rail), not "open input?".
+    - Workaround: a scan of 10 min blocks against the threshold (stage 1b
+      agent Q, `q3_dead_inputs.py`), and the figures.
+    - Proposal: judge the open input per block of the run (say 10 min) and
+      give the time it starts.
+
+204. **`site_qc.py` writes its coherence table and checks to standard
+    output only** (16 Nov 2026; OPEN). Stage 1b agent Q D4.
+    - Where: `scripts/site_qc.py` 617-626 (`print`); `--out-dir` holds the
+      figures only.
+    - Effect: a survey table of 190 sites had to be parsed from the logs.
+    - Proposal: a CSV beside the figures (band, pair, median coherence, the
+      checks with PASS/FAIL).
+
+205. **The dc level's subsample is a stepped slice of the h5py dataset,
+    which reads every chunk, so the "subsample" saves no reading** (16 Nov
+    2026; a slow path, OPEN). Stage 1b agent Q D6.
+    - Where: `dclevel.channel_stats` (src/mt_workbench/dclevel.py 165,
+      `samples[::step]`), given the h5py dataset by
+      `scripts/dc_level_check.py` 170.
+    - Reproduction (R3): a 45 h 1000 Hz int32 channel made with
+      `chunks=True` (as mth5 makes them) has chunks of 39,551 samples and a
+      step of 45, so every chunk holds samples of the slice.
+    - Seen: a survey dc scan from the archives costs a full read (under
+      three readers on E:, about 85 ms a chunk).
+    - Workaround: read whole chunks at a stride of chunks (the stage's
+      `--stride 50`).
+    - Proposal: subsample by whole chunks spread over the run, not by
+      samples.
+
+206. **`noise.refine_period` returns the edge of its search window without
+    a message when the autocorrelation peak lies outside it** (16 Nov 2026;
+    OPEN). Stage 1b agent N N1.
+    - Where: src/mt_workbench/noise.py 609-618: the lags searched are
+      +-5 ms per cycle (609), `argmax` (612) and the interpolation only
+      inside the window (614), so a peak outside gives exactly nominal
+      +-5 ms.
+    - Seen: the cp trial at YP04 logged "period 0.40500 s" (0.400 s + 5 ms)
+      for a comb whose lines lie at k x 2.500 Hz (0.400 s); the 0.1-1 s yx
+      error grew 11 % against the raw run.
+    - Reproduction (R6): a 2.5 Hz comb (five harmonics) at 1000 Hz, nominal
+      0.4 s: 0.40000 s alone, 0.39500 s (the other edge) with a random-walk
+      field added.
+    - Workaround: a fixed period (`refine: false`).
+    - Proposal: when the peak is at either end of the lags, keep the
+      nominal period and say so in the filter line, or widen the search
+      once; also band-pass the reference around the comb, not 0.005-5 Hz.
+
+207. **`noise_psd.py --help` raises TypeError** (16 Nov 2026; OPEN). Stage
+    1b agent N N2.
+    - Where: `scripts/noise_psd.py` 37 (`main(survey_yaml, site,
+      out_png=None)`) and 79 (`main(*sys.argv[1:])`): no argument parser.
+    - Reproduction (R4): exit 1, "main() missing 1 required positional
+      argument: 'site'".
+    - Proposal: argparse, as the other scripts.
+
+208. **`line_scan.py` and `line_noise_profile.py` write only under
+    `<workspace>/qc/`** (16 Nov 2026; OPEN). Stage 1b agent N N3.
+    - Where: `scripts/line_scan.py` 378 and `scripts/line_noise_profile.py`
+      545 (`qc_dir = survey.workspace / "qc"`); neither parser has an output
+      option.
+    - Effect: a stage that keeps its outputs in its own folder cannot call
+      them unchanged.
+    - Workaround: call `narrow_lines` and `line_scan.line_figure` directly.
+    - Proposal: `--out-dir`, as `site_qc.py` has.
+
+209. **The band layout always starts at the archive's rate, so a long-period
+    inter-site run cannot ask for a short end of 5 s** (16 Nov 2026; OPEN).
+    Stage 1b agent M D1.
+    - Where: `bands.build_band_scheme` (src/mt_workbench/bands.py 289: the
+      lowest band edge in harmonics of a 128-point window at the sample
+      rate); reached from `scripts/process_intersite.py --min-period`.
+    - Reproduction (R5): `build_band_scheme(1000.0, min_period=5.0)` raises
+      "lowest band edge would sit at FFT harmonic 0.01".
+    - Effect: a 10-1000 s M or T from 1000 Hz archives reads and transforms
+      the full band (stage 1b would have read about 2.8 TB for 1000+
+      runs).
+    - Workaround: decimate in memory before the estimate (stage 1b
+      `m_tensors.py`).
+    - Proposal: with a `min_period` far above the layout's foot, start the
+      layout on the first decimation level that holds it (decimate first,
+      as `decimate_site.py` does for a derived site).
+
+210. **The inter-site spectra have no guard against large transients**
+    (16 Nov 2026; OPEN). Stage 1b agent M D2. The coherence part is
+    upstream 94 and 110 (fixed for the outputs 13 Nov; the inputs, see
+    upstream_issues.md's appended block of 16 Nov).
+    - Where: `intersite.band_spectra` (src/mt_workbench/intersite.py 480
+      on) handles NaN gaps and declared masks only; `estimate_band`'s Huber
+      weights act on the output residuals, so a transient in the inputs
+      (the base and reference coils) is not down-weighted.
+    - Seen: coil transients of 1e8-1.5e9 counts (deployment, recovery,
+      single events) left M near 0 and the coherence near 0 at 10-1000 s on
+      24 h edges (YP02-YP03); the planted-fault test failed until each
+      channel's 5 s blocks over 10 x the running 1 h median range were
+      replaced by a straight line.
+    - Workaround: that replacement (stage 1b `m_tensors.py`), or masks.
+    - Proposal: a declared despike step or a window rejection on input
+      power (as the stack's `STACK_REJECT_FACTOR`), recorded in the
+      sidecar; under the standing rule, detect and propose, not applied
+      silently.
+
+211. **The default coil table that `new_survey.py` copies,
+    `surveys/burra/sensors/l120n.rsp`, holds a bad node at 0.1325 Hz**
+    (16 Nov 2026; OPEN). Stage 0 agent C defect 6.
+    - Where: `scripts/new_survey.py` 175 (`DEFAULT_CALIBRATION`) and 955;
+      the table's line 11: phase 87.86 deg between 84.53 (0.1100 Hz) and
+      80.89 (0.1596 Hz).
+    - Effect: about +3 deg in every single-site Z at 7-9 s of a survey
+      that takes the default (this one); it cancels in two-site quantities
+      (M, T). Upstream 51 spreads the node linearly in frequency.
+    - Workaround: none applied (the defect was parked on 4 Oct 2026).
+    - Proposal: a corrected table, then a re-ingest of the surveys that
+      took it.
+
+## Added 16 Nov 2026 by the Eastern Goldfields LP track (stage 6 agent P, defect P1; `surveys/eastern_goldfields_lp_2018_2019/notes/stage6/README_agentP.md`; numbered after 211)
+
+212. **`crosspower.compute_windows` allocates its per-bin arrays over a store's whole span, misdated
+    fragments included** (16 Nov 2026; OPEN). A consequence of 102.
+    - Where: `src/mt_workbench/crosspower.py` 801 and `timefreq.decimation_levels` 898.
+    - Seen: at nine sites whose fragments are misdated the span is 2003-2019 (about 142,000 h, 8.5 million
+      60 s bins); a ranking pass took 646-1,207 s a site, and with other campaigns on the machine two
+      processes ended in numpy ArrayMemoryError (1.2 and 3.0 GiB).
+    - Effect: cost and failed runs; the products are not affected.
+    - Workaround: fewer processes at a time.
+    - Proposal: begin the arrays at the requested window, not at the store's first sample (or repair 102).
+
+## Added 17 Nov 2026 by the Eastern Goldfields LP track (stage 8 agent S, defect S1; `surveys/eastern_goldfields_lp_2018_2019/notes/stage8/README_agentS.md`; numbered after 212)
+
+213. **The cross-power store cannot give the coherence between a site and a magnetics-only station such as an
+    observatory** (17 Nov 2026; OPEN).
+    - Where: `crosspower.compute_windows` needs electric channels at the local station, and the store keeps no
+      auto-power of the remote.
+    - Effect: an hourly coherence between a survey site and Gingin could not be taken from the store.
+    - Workaround: a Welch estimate on samples read through `read_channels`; it matches the store's coherence
+      for a site pair to 0.01-0.02.
+    - Proposal: keep the remote's auto-powers in the store, and let a pair without electric channels be
+      computed for the magnetic terms alone.
+
+## Added 17 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 8, agents A and B1; `surveys/tasmania_auslamp_2016/notes/stage8/README_stage8.md`, hand-backs `D:\MT_DATA\MT_Tasmania_AusLAMP_2016_Workspace\qc\stage8\HANDBACK_A.md` and `HANDBACK_B1.md`; numbered after 213)
+
+214. **A workspace reads every archive from its one `mth5` folder** (17 Nov 2026; OPEN).
+    - Where: `mt_workbench.ingest.default_archive_path` and `resolve` in `scripts/process_rr.py`.
+    - Effect: a trial stage cannot pair archives it builds on another drive with the archives of record
+      without copying them. File symlinks need administrator rights on Windows, and an HDF5 external-link
+      file fails in mth5 (upstream 786).
+    - Workaround: a junction workspace for the cells that read the record only, and a wrapper that patches
+      the archive path for the rest (`qc/stage8/scripts/s8_process_rr.py`).
+    - Proposal: an optional list of archive folders per survey, searched in order.
+
+215. **`build_stack.py` refuses a stack of one member** (17 Nov 2026; OPEN).
+    - Where: `scripts/build_stack.py`.
+    - Effect: the control "a stack of one member reproduces that member" cannot be built from the command
+      line.
+    - Workaround: `build_synthetic_remote` called directly; the control then agrees to 4.5e-8.
+    - Proposal: allow one member behind a flag that names it a control.
+
+216. **No stacked local magnetics** (17 Nov 2026; OPEN).
+    - Where: `h_from` in the survey file lends one neighbour's magnetics at ingest; nothing forms a mean of
+      several sites as the local magnetics.
+    - Effect: a local-magnetics stack (own plus donors, donors alone) has no workbench route.
+    - Workaround: `qc/stage8/scripts/s8_hvariants.py` writes variant archives.
+    - Note: at the six pilot sites every such variant moved the 10-100 s level by 0.07-0.54 dex against the
+      site's own magnetics, so the stage gives no case for building it.
+
+217. **`process_intersite.py` cannot pair a site with a variant archive of itself** (17 Nov 2026; OPEN).
+    - Where: `scripts/process_intersite.py` with `mt_workbench.ingest.default_archive_path`: one archive per
+      site name.
+    - Effect: the tensor between a site's own magnetics and a variant of them needs a second name for the
+      same site.
+    - Workaround: an alias wrapper (`qc/stage8/scripts/s8_intersite.py`); its control agrees with the plain
+      script to 0.0 relative in 54 of 54 bands.
+    - Proposal: none while 216 is not built.
+
+## Added 26 Nov 2026 by the Vulcan 2024-25 noise survey (`D:\MT_DATA\MT_Vulcan_2024_25_Workspace\qc\noise_20261126\HANDBACK.md`; numbered after 217)
+
+218. **A LEMI-423 archive stores the station period of its first run only** (26 Nov 2026; OPEN).
+    - Where: the station group attributes written by `mt_workbench.ingest.ingest_site` for LEMI-423 sites (the
+      exact line not traced). Seen in all 24 Vulcan 2024-25 archives built 26 Nov 2026, e.g. Vul24_RR1: stored
+      `time_period` 2024-11-21T20:59:43 to 22:29:42 (run sr1000_0001), while its last run ends
+      2024-11-30T10:10:34; Vul25_007 likewise ends at 2025-02-28T23:24:36 instead of 2025-03-02T21:57:01.
+    - Effect: mth5 recomputes the period from the runs when the station is opened through it (its
+      `metadata` reports the full span), so aurora and the workbench readers are not affected; a script that
+      reads the station attributes with h5py sees a 1.5 h record.
+    - Workaround: take the span from the runs' own `time_period` attributes.
+    - Proposal: write the station period after the last run, as the Phoenix path does.
+
+## Added 26 Nov 2026 by the Vulcan 2024-25 noise report (`D:\MT_DATA\MT_Vulcan_2024_25_Workspace\qc\noise_report_20261126\HANDBACK.md`; numbered after 218)
+
+219. **`pidinst_lookup.py` finds no LEMI-423 logger, and never looks up LEMI-423 coils** (26 Nov 2026; OPEN).
+    - Where: `scripts/pidinst_lookup.py`, `fetch` (`q=<serial>`) and `candidates` (serials compared after
+      `_norm`, letters and digits only); `wanted` (coil serials only from `coil_hx`, `coil_hy`, `coil_hz`).
+    - Effect: the registry writes LEMI-423 logger serials as `#0038`, survey.yaml as `'38'`. The search
+      `q=38` does not return the `#0038` record (it returns 5 unrelated records; `q=0038` returns it), and
+      `_norm('38')` is not `_norm('#0038')`. Run on `surveys/MT_Vulcan_2024_25/survey.yaml` on 26 Nov 2026 it
+      reported "0 record(s)" for all 24 sites, although all 13 distinct logger serials are registered.
+      LEMI-423 coil serials live only in the `notes` text (`coils Bx 244, By 245`), so no coil is ever
+      searched, although 23 of the 24 distinct coil serials in the notes are registered (LEMI-120 serials
+      are plain, e.g. `244`).
+    - Workaround: `qc/noise_report_20261126/pidinst_lookup_vulcan.py` in the Vulcan workspace fetches every
+      LEMI-423 and LEMI-120 record and compares serials as integers; its `pidinst_dois.csv` holds the
+      Vulcan DOIs (logger 10.82388/..., coil 246 not registered). Nothing was written to survey.yaml.
+    - Proposal: compare serials as integers when both are digits after stripping `#` and leading zeros, and
+      search by model (or fetch all records once) instead of `q=<serial>`; take coil serials of LEMI sites
+      from declared keys once survey.yaml carries them (`coil_hx`, `coil_hy`), not from notes.
+
+## Added 26 Nov 2026 by the Vulcan 2024-25 options trial B (`D:\MT_DATA\MT_Vulcan_2024_25_Workspace\trials\options_20261126\HANDBACK.md`; numbered after 219)
+
+220. **No mask tool selects hours by coherence in a chosen period band** (26 Nov 2026; OPEN).
+    - Where: `scripts/stretch_masks.py` (coherence band fixed at 20-200 s, `mt_workbench.health.BAND_S`; its
+      `--band-min/--band-max` set the bands the masks cover, not the band the coherence is measured in);
+      `scripts/gate_masks.py --gate` (needs a derived 1 Hz site, `one_hz_site`, which no LEMI-423 survey has
+      unless `decimate_site.py` writes a 1 Hz archive; it gates on E bursts, not coherence).
+    - Effect: a weak-signal band (Vulcan Mar 2025, 0.1-10 s, E-H 0.4-0.7, H-H 0.3-0.6, while 20-200 s is
+      0.9-1.0) cannot be selected with the tools: stretch_masks would keep almost every hour.
+    - Workaround: the trial built band-limited candidate files from the noise survey's hourly cross-spectra
+      (`trials/options_20261126/make_masks.py`, H-H coherence with RR1 at 0.1-10 s, masks on bands 0.1-20 s).
+      In that trial selection did not move the impedance (within 1 sigma), so the gap cost nothing there.
+    - Proposal: a `--coh-band PMIN,PMAX` (and an H-H measure with a named remote) for stretch_masks.py; also
+      say in `process_rr.py --help` that `--notch` changes the band layout only, it is not a filter.
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 9, agent P-line; `D:\MT_DATA\MT_Tasmania_AusLAMP_2016_Workspace\qc\stage9\HANDBACK_Pline.md`; numbered after 220)
+
+221. **`intersite.read_channels` cannot read hz** (27 Nov 2026; OPEN).
+    - Where: `mt_workbench.intersite.read_channels` takes its roles from `crosspower._layout` and
+      `crosspower._roles`, which map only ex, ey, hx, hy (the first two magnetics whose names start h or b
+      and then x or y, the first two electrics).
+    - Effect: a stage script that must read the vertical field (stage 9 block L1, the one-second pattern in
+      hx, hy, hz, ex, ey) cannot do it through the workbench reader the stage rules name; asking for "hz"
+      raises "no channel plays ['hz']".
+    - Workaround: stage 9's `s9_line_l1.py` reads hz with h5py by sample time (each run placed by its start on
+      the 10 Hz grid) and scales it by the product of its coefficient filters (Bartington 142.857 uV/nT and
+      the 0.4 divider, 57.14 archive units per nT); hx's chain from read_channels gives 142.9 at 1 Hz,
+      the coefficient of the same filter.
+    - Proposal: let `_roles` map hz (and bz) when asked, so read_channels and the tipper paths share one
+      reader for all five channels.
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 9, agent S-a; `D:\MT_DATA\MT_Tasmania_AusLAMP_2016_Workspace\qc\stage9\HANDBACK_Sa.md`; numbered after 221)
+
+222. **`virtual.build_synthetic_remote` stores a stack in float32 at the members' full offset** (27 Nov 2026; OPEN).
+    - Where: `mt_workbench.virtual.build_synthetic_remote` writes the stack's hx and hy as
+      `total[comp].astype("float32")` with `channel_dtype="float32"` (virtual.py near line 1287); the members
+      are float64 in their archives.
+    - Effect: an EDL fluxgate channel sits near 2.7e6 microvolt (the Tasmanian stacks), where the float32 step
+      is 0.25 microvolt (a few pT). A stack of one member over one day differs from its member by 2.1e-5 to
+      3.6e-5 of the largest change of the member (median removed, as `intersite.read_channels` gives it), so
+      the stage 9 one-member control (1e-6) fails at 4 of 4 members. Read against the absolute values, as
+      stage 8 read its control, the same difference is about 1e-7 and passes, which is why it was not seen
+      before. In 1.6-10.2 s the step is far under the fluxgates' own power at these sites (stage 9 S0
+      measures); in the band near the sampling limit it is not measured.
+    - Workaround: none needed for stage 9 S0 (the effect is reported beside the tests).
+    - Proposal: remove each member's median (or the first member's) in float64 before the mean and store the
+      stack in float64, or store the offset in the channel metadata.
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 9, agent A; `D:\MT_DATA\MT_Tasmania_AusLAMP_2016_Workspace\qc\stage9\HANDBACK_A.md`; numbered after 222)
+
+223. **process_rr.py cannot estimate a tipper alone (a station with hx, hy, hz and no electric channel)** (27 Nov 2026; OPEN).
+    - Where: `scripts/process_rr.py` `output_channels` gives `[hz]` for a site that declares `channels: [hx, hy, hz]`
+      (an observatory or a magnetometer), and aurora is asked for that output alone; but
+      `mt_workbench.process._one_electric_line` patches aurora (upstream 338) only when exactly one of ex and
+      ey is missing (`len(missing) != 1` yields without a patch).
+    - Effect: Launceston against Hobart over two days (stage 9 job s9arrows_C0-aurora-LST-rrHBT,
+      `logs/runs/s9arrows_C0-aurora-LST-rrHBT.log`) ends with KeyError 'ex' in aurora and "Failed to run legacy
+      processing", then `process_station` raises "aurora returned nothing for LST". No tipper of a station
+      without electrics can come from the estimator of record.
+    - Workaround: stage 9 block A estimates the tipper with `mt_workbench.intersite` (band_spectra and estimate,
+      robust remote reference with jackknife errors), hz and a synthetic control channel as its two output rows
+      (`<s9>/scripts/s9_arrows_tipper.py`).
+    - Proposal: let `_one_electric_line` add both electric outputs as NaN rows when neither is asked for (the
+      same patch, two names), and drop both empty lines from the station metadata, so a tipper-only EDI is
+      written with ZROT and the impedance blocks EMPTY.
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 9, agent S-b; `D:\MT_DATA\MT_Tasmania_AusLAMP_2016_Workspace\qc\stage9\HANDBACK_Sb.md`; numbered after 223)
+
+224. **The float32 storage of issue 222 moves an impedance estimated against a calibrated stack, even a stack of one site** (27 Nov 2026; OPEN; the product-level effect of 222).
+    - Found: stage 9 check K4 and its diagnostics K4c, K4d (`<s9>/criteria_stated.txt`, amendment 1;
+      `<s9>/tables/sb/proof.csv`, `k4_periods.csv`, `k4cd_verdicts.csv`, `k4cd_periods.csv`). TAS119 over one week
+      (1-8 Aug 2016) against a stack of TAS129 alone (`build_synthetic_remote`, plain mean) and against TAS129
+      itself: the two impedances differ by up to 1.5 % of |Z| from 10.2 s up (Zyx at 11.4 s, 0.59 of its stated
+      error; Zxy 0.1 to 0.8 % at 115-1,460 s), median 6.4e-4 over all bands. A stack {TAS129, 1.0 x TAS129 in nT, no
+      chain} gives the same product to the last digit, and {TAS129, 2.5 x TAS129 in nT} differs as much (1.4 %).
+      The same test on a stack of Launceston with 2.5 x itself (no chain, the archive level near -2,700 nT) gives
+      3.7e-4 at most from 10.2 s.
+    - Where: `mt_workbench.virtual.build_synthetic_remote` (the float32 cast of issue 222). The EDL site archives
+      hold hx near the full horizontal field (TAS129: 3.1e6 microvolt, 22,000 nT); the stack of TAS129 alone holds
+      it at a float32 step of 0.25 microvolt (0.0018 nT), and 1.75 x TAS129 at 0.5 microvolt. Read in time: the
+      stack less 1.75 x TAS129 is 0.144 microvolt rms (0.001 nT), against a member signal of 33 nT rms.
+    - Effect: every stack with an EDL site member carries this rounding noise as an independent remote noise; a
+      transfer function against it is not the transfer function against the same series in float64. The size is
+      about half an error bar in one band here, and more in a mode that is poorly determined. Stage 8 stacks and
+      stage 9 S1 stacks (S-a, S-b) are all built this way.
+    - Workaround: none in stage 9 (the stacks are queued as briefed and carry the K4 mark).
+    - Proposal: as 222: remove each member's median in float64 before the mean and store the stack in float64 (or
+      store the offset in the channel metadata); then the one-member control can be read against the median-removed
+      member, and a K4c-like product test (a stack of one site against the site) should agree to 1e-6.
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 9, agent W2; `D:\MT_DATA\MT_Tasmania_AusLAMP_2016_Workspace\qc\stage9\HANDBACK_W2.md`; numbered after 224)
+
+225. **process_rr.py reads a derived remote only from `<workspace>/mth5`, not from `default_archive_path` as it does the local** (27 Nov 2026; OPEN).
+    - Found: stage 9 jobs s9sb_TAS119_O3-RaL, s9sb_TAS136_O3-RaL, s9sb_TAS146_O3-RaL, s9sb_TAS151_O3-RaL (15:22 to
+      15:24; `<s9>/logs/runs/s9sb_<site>_O3-RaL.log`). A 1 Hz copy against the 1 Hz copy of another site, both
+      named by path through `mt_workbench.ingest.default_archive_path`; the log reads local_reads at the named path
+      and remote_reads at `<workspace>/mth5/TAS129L.h5`, then FileNotFoundError "TAS129L: no archive at ...;
+      decimate TAS129 first", exit 1 within 9 s. The named file exists (`<scratch>/rec/mth5/TAS129L.h5`).
+    - Where: `scripts/process_rr.py` `resolve`: `local_h5 = default_archive_path(survey, args.local)`, but for the
+      remote `stacked = survey.workspace / "mth5" / f"{args.remote}.h5"` and `remote_h5 = stacked if virtual`,
+      where `virtual` is True for any remote with a parent (`survey.parent_of`). The local and the remote of one
+      pair are resolved by two different rules; issue 32 is the same line met from another side.
+    - Effect: a derived remote (a decimated copy) can live only in the survey's own workspace folder; a wrapper or
+      a caller that places archives by `default_archive_path` reaches the local and not the remote, and the error
+      text sends the user to decimate a site whose copy exists.
+    - Workaround: none taken by this agent (the job tables and the wrapper are another agent's); the four jobs stay
+      failed on record. A survey copy whose workspace holds the 1 Hz copies, or a wrapper that also patches the
+      `stacked` path, would let them run.
+    - Proposal: resolve a virtual remote with `default_archive_path(survey, args.remote)` as the local is, keeping
+      the existence test for the "is it virtual" decision on that same path.
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 9; a note on 225, no new number)
+
+225, workaround taken (27 Nov 2026, 15:28): a hard link at `<workspace>/mth5/<name>.h5` to the 1 Hz copy in the
+    folder where it lives (`os.link`; both folders on one volume, so nothing is copied). With the links for
+    TAS129L, TAS137L, TAS148L and TAS149L the four O3-RaL jobs ran: each log reads `virtual_remote: True` and
+    `remote_reads` at the linked path, both stations at 1 Hz, one EDI each; the linked files kept their size and
+    their modification time (`<s9>/scout/o4_o3ral_repair.py`, `<s9>/scout/ledger_b_final_check_1.txt`). The
+    proposal of 225 stands: with the remote resolved by `default_archive_path`, no link is needed.
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 9, after the check round; numbered after 225)
+
+226. **A product cannot carry the conditions of use of a station's data** (27 Nov 2026; OPEN).
+    - Found: stage 9 used Bureau of Meteorology magnetometer data (Launceston, Hobart) as remotes and as stack
+      members. The data come with conditions of use (an acknowledgement, and a copy of any paper to the provider).
+      The survey entries of LST and HBT hold them in `notes`, and so do the station, run and channel comments of
+      their archives. Of the 362 EDIs made with those stations (146 with the observatory itself as the remote),
+      none carries them, and no json beside an EDI does (`<s9>/check/K2/k2_8_conditions.csv`,
+      `<s9>/tables/eval/bureau_products.csv`).
+    - Where: `scripts/process_rr.py` has no option for a note (`--tag` only names the file).
+      `mt_workbench.products.write_products` takes a note for the XML alone (the frame note when none is given);
+      nothing from the remote's survey entry or from its archive's comments reaches the EDI or the json.
+    - Effect: a provider's condition does not travel with the product; it has to be written beside it by hand, and
+      a product copied out of its folder leaves it behind.
+    - Workaround: a file `BUREAU_CONDITIONS_OF_USE.txt` in each product folder that quotes the conditions and names
+      the files they apply to (`<s9>/scout/owner_bureau_conditions.py`).
+    - Proposal: a field of the site entry in survey.yaml (for instance `conditions:`) that process_rr copies into
+      the EDI's INFO block, the XML's Notes and the json of every product in which the site is the local, the
+      remote or a member of the stack.
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 10, agent P-band; `D:\MT_DATA\MT_Tasmania_AusLAMP_2016_Workspace\qc\stage10\HANDBACK_Pband.md`; numbered after 226)
+
+227. **`intersite.read_channels` returns a whole channel as NaN when one stored sample is NaN** (27 Nov 2026; OPEN).
+    - Found: the control of stage 10's planted-archive checker (`<s10>/scripts/s10_band_plant.py control`) set one
+      hx sample of a copy to NaN; one day of hx read back through `read_channels` came out NaN at every sample
+      (numpy's "All-NaN slice" on the difference), where one NaN sample was expected.
+    - Where: `mt_workbench.intersite.read_channels` takes the channel's median with `np.median` over the covered
+      samples (step 1 for a read under a million samples) before the float32 copy; one NaN makes the median NaN,
+      and subtracting it makes every sample NaN.
+    - Effect: a reader of an archive holding a NaN sample (a variant, a repaired gap) gets no data for that
+      channel over the read, silently. The archives of record read in stage 10 hold no NaN in the days read.
+    - Workaround: none needed in stage 10 (the variants hold no NaN beyond their parents').
+    - Proposal: `np.nanmedian` there (NaN samples then stay NaN and the rest are kept).
+
+## Added 27 Nov 2026 by the Tasmania AusLAMP 2016 track (stage 10, agent P-band; a note on 173, no new number)
+
+- 173 met again, a whole level: `TAS119_rr-TAS129_20261127-1946_stage10-B3-Ra` (`--window-samples 1024
+  --per-decade 40`, `D:\MT_DATA\MT_Tasmania_AusLAMP_2016_stage10\rec\tf`) writes 192 of the scheme's 215 periods;
+  the 23 bands of decimation level 8 (26,989-97,131 s; window 1024 samples at 1.5e-4 Hz, 77.7 days, the pair
+  overlaps 40.3 days) are marked invalid by aurora ("Decimation level 8 band 0 is invalid, not enough points",
+  run log `<s10>\logs\runs\s10b_TAS119_B3-Ra.log`), and the sidecar says `dropped_periods: {"n": 0}`. The same
+  product at 512 samples (B0) records its six level-8 periods as dropped by the floor (one window each).
+
+## Added 28 Nov 2026 by the Collie / Worsley 2026 track (declare, ingest, deep dive; `surveys/collie_worsley_2026/notes/2026-11-28_declare_ingest_dive/HANDBACK.md`; numbered after 227)
+
+228. **`scripts/phoenix_cal_convert.py` refuses the RMT08-A binary calibrations, and its folder mode is silent when it finds nothing** (28 Nov 2026; OPEN).
+    - Found: the 6 .rxcal and 12 .scal of Collie / Worsley (MTU-5C/DS, receiver model RMT08-A, EMpower v2.56). On a file:
+      "refused: magic 05070001 is neither a .scal nor an .rxcal". On the Calibration folder: no line printed, nothing
+      written, exit 0 (the files are two levels down).
+    - Where: `scripts/phoenix_cal_convert.py` `MAGIC` (line 120) knows 05060001/06060001 only, `MODELS` (line 130) lacks
+      RMT08-A, `CHANNEL_BYTES` (line 122) is 1464 where the RMT08-A block is 1496, `BAND_CODE` (line 127) expects
+      "<code>BC" where the RMT08-A writes "<code>" 02 00; `sources` (line 367) lists `src.iterdir()` only and `main`
+      prints nothing for an empty list.
+    - Layout found (byte dump, `.../scripts/convert_cal_v7.py` docstring): same header offsets (lat/lon/alt 111, model 125),
+      coils 75 records from byte 340 (count at 339) down to 8e-6 Hz, receiver band 0 (lp 10000) 768-10240 Hz, 14 records.
+      The Kalkaroo 1.4666667 ms delay holds (band-0 phase at 768 Hz -8.9 to -9.1 deg on all 30 channels).
+    - Effect: no RMT08-A survey can be calibrated with the script; a folder run looks like success.
+    - Workaround: `.../scripts/convert_cal_v7.py` (imports the script's helpers, changes nothing); test
+      `.../scripts/test_cal_conversion.py` PASS on 18 files. No EMpower rxcal.json exists for these receivers, so the curve
+      below 768 Hz is a model (unity magnitude, linear phase through the lowest record), named in `curve_below_records_from`.
+    - Proposal: a second layout keyed by the magic (07 in byte 1); RMT08-A in `MODELS`; recurse in folder mode and print
+      "no .scal or .rxcal found" with exit 1. Related: `mt_workbench.instruments.PHOENIX_MODELS` (line 137) lacks RMT08-A,
+      so the model recorded is the commercial name "MTU-5C/DS".
+
+229. **The RMT08-A coil self-report is not read: every H channel comment says "self-report none in backend.log"** (28 Nov 2026; OPEN).
+    - Found: all 26 H channels of the 13 Collie / Worsley archives (`tables/archive_check.csv` comments).
+    - Where: `src/mt_workbench/phoenix.py` line 130, `_SELF_REPORT = ...\bSE(\d+)[A-Z]?\s*$`; the RMT08-A backend.log
+      writes "Channel Module Sensor Message (Ch0):SMS I 17 00 SMT06-B    - 58443" (no SE prefix).
+    - Effect: the independent coil check of the ingest is lost on this receiver model (it caught the Kalkaroo G1/E1 swaps).
+      Here the stage's own parse (`gather_metadata.py`, pattern `SMS I \S+ \S+ (\S+)\s+-\s+(\d+)`) found every coil equal
+      to empower, recmeta and the field sheet.
+    - Proposal: accept both forms, e.g. `\bSE(\d+)[A-Z]?\s*$|SMS I \S+ \S+ \S+\s+-\s+(\d+)\s*$`.
+
+230. **The channel comment names the wrong lowest receiver record for the RMT08-A** (28 Nov 2026; OPEN, cosmetic).
+    - Where: `src/mt_workbench/phoenix.py` line 794, `RXCAL_LOWEST_RECORD_HZ = {10000: 1024.0, ...}`; the RMT08-A band 0
+      holds a record at 768 Hz, so the comment says "curve below 1024 Hz" where the model starts below 768 Hz.
+    - Proposal: read the lowest record from the file (the lowest frequency of the band whose magnitude is not the model's)
+      instead of a fixed table.
+
+231. **site_qc.py and psd_qc.py caption Phoenix magnetics as LEMI-423** (28 Nov 2026; OPEN, cosmetic).
+    - Where: `scripts/site_qc.py` line 262 and `scripts/psd_qc.py` line 568 always print "magnetics: scalar gain only (LEMI
+      linear coefficient x lemi423_b_scale)". On a Phoenix site the H shown is coil volts through the scalar stages; the
+      coil shape is not removed, so the plotted "nT" are not nT below about 1 Hz.
+    - Proposal: name the instrument's own scalar stages in the caption (Phoenix: mV to V and polarity), or deconvolve the
+      coil for Phoenix sites.
+
+232. **A stack cannot be built from Phoenix sites: every coil has its own response table** (28 Nov 2026; OPEN).
+    - Found: Collie / Worsley baseline campaign (`campaign_collie.yaml`), stage 2: all 10 north-group stack builds failed
+      within 0.1 min, e.g. `STK_COL14w: hx: the filter chain of COL12 (phoenix_coil_58440, ...) and that of COL13
+      (phoenix_coil_58457, ...) differ in frequency response ... a stack carries one chain`.
+    - Where: `src/mt_workbench/virtual.py` lines 425-443 (`calibration_plan`): members must share one chain to within
+      `RESPONSE_RTOL`. That holds for LEMI sites (one coil model, scalar per site) and never for Phoenix sites, where each
+      coil and each receiver has a measured table. So the stack-by-default rule cannot be met on a Phoenix survey.
+    - Effect: no synthetic remote stacks at Collie (nor at Kalkaroo's Z work); the stage 1 pair products are unaffected.
+    - Proposal: for members whose chains differ, deconvolve each member to field units before stacking and give the
+      stack an identity chain (the per-member spectral division is cheap at 150 Hz), or equalise each member to the
+      reference member's chain. Either changes what a stack archive holds, so it needs its own test against a pair product.
+
+233. **The cp stack adds a sawtooth comb where the natural field has a slope over one cycle** (28 Nov 2026; OPEN).
+    - Found: Collie / Worsley filter and mask trials (`surveys/collie_worsley_2026/notes/2026-11-28_filter_mask_trials/`,
+      figures C-cp_window.png and B-cp_window.png). cp at 2.5255 s on COL07 ey (3 h night window): ey power up about 100 x
+      at 0.01-0.05 Hz, ey to remote hx coherence 0.95 -> 0.02 there, and a new comb at every multiple of 0.395 Hz. cp at
+      1.9796 s on COL08: the same, on all four channels, in a window where the interference was off.
+    - Where: `src/mt_workbench/noise.py` lines 621-653 (`cp_stack_subtract`). Likely mechanism, read in the code and not
+      tested on its own: each cycle's samples are stacked with their own long-period trend; the median cycle keeps the common slope of the natural field over one cycle (a
+      sawtooth), `tmpl -= np.median(tmpl)` removes only its level, and subtracting it from every cycle adds a sawtooth
+      comb whose size changes every `window_minutes`. The module docstring's remedy (a high-pass first) removes the long
+      periods the full-band rule keeps (a 2.5 s cycle needs a cutoff well above 0.001 Hz).
+    - Effect: any cp filter on an electric channel with a strong long-period field (every MT E channel) adds noise and
+      removes coherence; at Collie it was the opposite of a cure.
+    - Proposal: remove a straight line (or the 1 s block medians, as `burst` does for its level) from each cycle before
+      the median, and subtract only the median of the detrended cycles; test on the synthetic of `tests/noise_unit.py`
+      with a 0.01 Hz sine 100 x the square wave added, the failure criterion being power added outside the comb lines.
+
+234. **A row-masked pair whose masks cover the whole overlap for one output row fails as a whole product** (28 Nov 2026; OPEN).
+    - Found: Collie / Worsley final pass (`surveys/collie_worsley_2026/notes/2026-11-28_final_pass_merge/RUN_LOG.md`,
+      15:49:57): `s1_COL09a_rr-COL08` of campaign collie-final failed with `ValueError: the time masks leave no data to
+      process`. COL09a's ex-only entry (2026-11-09T21:21:42Z to the end of record) covers all 15.4 h of its overlap with
+      COL08, so the ex-row run (`run 1 of 2, rows ex`) has no data; the ey-row run would have had all of it.
+    - Where: `src/mt_workbench/masks.py` line 903 (`apply_time_masks` raises) called per row run from
+      `scripts/process_rr.py` (row runs, `row_runs` / `merge_rows`): one row's empty run aborts every row.
+    - Effect: the pair gives no product at all; its yx (ey row, sound) is lost. The baseline had it (score 0.61).
+    - Proposal: in a row-split run, a row whose run is left with no data is written as not estimated (EMPTY), the other
+      rows from their own runs, with a WARNING and the sidecar naming the row; raise only when every row run is empty.
+      Test: this pair, failure criterion the yx of the masked product differing from the unmasked yx by more than the
+      sigma-floor rule, or the xy row holding any value.
+
+235. **An EDI written without the merge step carries LON and REFLON only, no LONG or REFLONG** (30 Nov 2026; OPEN).
+    - Found: Eastern Goldfields Run 2b: 27 of 50 EDIs had `LON=` and `REFLON=` only; the 23 that went through
+      `scripts/merge_best.py` carried both spellings (check `surveys/eastern_goldfields_lp_2018_2019/notes/stage11_long_keys/check_long_keys.log`).
+    - Where: the EDI write path calls mt_metadata's `EDI.write` with its default `longitude_format="LON"`; only
+      `merge_best.py` (`LONGITUDE_KEYS`) adds LONG beside LON and REFLONG beside REFLON.
+    - Effect: readers that look for LONG (Geotools, lemimt-style readers) find no longitude in files carried unmerged.
+    - Workaround: the delivered files were amended in place (both spellings, same value).
+    - Proposal: one helper that every EDI write passes through and that writes both spellings; test: write a product
+      without the merge step, failure criterion a file lacking LONG or REFLONG, or LONG differing from LON.
+
+<!-- 236-252: met on the student install of 3 Dec 2026 (fresh clone of GitHub main 578f429, environment from environment.yml); records in `notes/2026-12-03_student_guide/` -->
+
+236. **New survey's Electric gain (EDL) hint says 'e.g. 10 for the x10 terminal box', but the reader already applies that box** (3 Dec 2026; OPEN).
+    - Found: walk W-edl and writer G (`notes/2026-12-03_student_guide/`).
+    - Where: `src/mt_workbench/gui/metadata_edit.py:214` (placeholder) against the field's own tooltip at line 75 and `docs/guide/instruments.md`.
+    - Effect: a student who follows the hint gets apparent resistivity 100 times too large.
+    - Workaround: the EDL walk-through page warns of it.
+    - Proposal: reword the hint to an example beyond the box, or drop it; test: the placeholder text names no value the reader already applies.
+
+237. **The Process tab passes `--min-period 0.0269` on every Phoenix run although nothing was changed** (3 Dec 2026; OPEN).
+    - Found: walk W-phoenix, repeated by checker K (`notes/2026-12-03_student_guide/`).
+    - Where: `src/mt_workbench/gui/stack_builder.py` RunOptions: the min period box holds 4 decimals, the survey's 0.026878 (PHOENIX_MIN_PERIOD) differs from the rounded value by more than the compare tolerance.
+    - Effect: the band layout moves by a factor 1.0008, off the 24 kHz burst edges the survey value is there to match.
+    - Workaround: run `scripts/process_rr.py` from the command line.
+    - Proposal: compare at the box's own precision or show more decimals; test: a Phoenix survey queued untouched carries no `--min-period`.
+
+238. **New survey writes LEMI-120 items into Phoenix and EDL fluxgate surveys** (3 Dec 2026; OPEN).
+    - Found: walks W-phoenix and W-edl (`notes/2026-12-03_student_guide/`).
+    - Where: `scripts/new_survey.py`: copies `sensors/l120n.rsp`, writes `calibration_fn` and `h_scale: -1000.0`, prints 'check it is this survey's coils'.
+    - Effect: no effect on the data; the message and keys mislead.
+    - Workaround: ignore them.
+    - Proposal: write them for LEMI-423 (and EDL `sensor_type: lemi120`) surveys only.
+
+239. **LEMI-423 wording on every recorder's path** (3 Dec 2026; OPEN).
+    - Found: walks W-phoenix, W-edl, checker K (`notes/2026-12-03_student_guide/`).
+    - Where: `src/mt_workbench/gui/metadata_edit.py:200` (Data folder hint 'B423 files'), the Build MTH5 tooltip, `scripts/ingest_site.py` ('LEMI-423 runs of at most 34 files').
+    - Effect: a Phoenix or EDL student doubts the folder or the reader.
+    - Workaround: none needed.
+    - Proposal: name no recorder in these texts.
+
+240. **Check is silent when `defaults: channels` declares ex ey for a site whose files hold hx hy only (MTU-8A magnetic remote)** (3 Dec 2026; OPEN).
+    - Found: walk W-phoenix (`notes/2026-12-03_student_guide/`).
+    - Where: `scripts/check_survey.py`; only the Add sites console line warns.
+    - Effect: the mismatch is easy to miss.
+    - Workaround: set the site's channels to `H only`.
+    - Proposal: a WARN row in Check for declared channels absent from the first file's columns.
+
+241. **`scripts/phoenix_cal_convert.py` refuses every binary receiver `.rxcal` unless an EMpower `.rxcal.json` of the receiver is beside it** (3 Dec 2026; OPEN).
+    - Found: checker K on the Kalkaroo binary calibration folder: 24 `.scal` converted, 12 `.rxcal` refused, exit 1 (`notes/2026-12-03_student_guide/`).
+    - Where: `scripts/phoenix_cal_convert.py` (`--curve-from`).
+    - Effect: a student with binary files only has no receiver response.
+    - Workaround: use the EMpower JSON files (in the NCI Kalkaroo calibration zips).
+    - Proposal: say so in the script's help text.
+
+242. **The site map is fetched once, at New survey; Add sites does not fetch it again, and an EDL survey's first fetch fails for want of positions** (3 Dec 2026; OPEN).
+    - Found: walks W-lemi423 and W-edl (`notes/2026-12-03_student_guide/`).
+    - Where: the Metadata tab's basemap job; `scripts/fetch_basemap.py`.
+    - Effect: the Process tab's map shows the first sites only; on EDL the first Save with positions starts a 1.5 min download during which Build MTH5 is greyed with no reason shown on the Metadata tab.
+    - Workaround: run `python scripts/fetch_basemap.py <survey.yaml>`.
+    - Proposal: refetch when the set of positioned sites changes, and name the running job where a button is greyed.
+
+243. **The Process tab's map opens on a patch between the two sites of a far pair, with neither marker in view** (3 Dec 2026; OPEN).
+    - Found: walks W-lemi423 (148.6 km) and W-edl (105.4 km) (`notes/2026-12-03_student_guide/`).
+    - Where: the Process tab's site map, first view.
+    - Effect: the pair cannot be seen without zooming out.
+    - Workaround: zoom out.
+    - Proposal: fit the first view to the station and its remote.
+
+244. **While Build MTH5 runs the site's tree row still reads 'no MTH5 yet - select the site and press Build MTH5'; a site built from the command line stays grey until the survey is opened again** (3 Dec 2026; OPEN).
+    - Found: walks W-lemi423 and W-edl (`notes/2026-12-03_student_guide/`).
+    - Where: the Time Series tab's site tree.
+    - Effect: a student presses Build again or thinks nothing happened.
+    - Workaround: watch the hint line and the console strip; reopen the survey.
+    - Proposal: mark the row 'building' and refresh the tree when an archive appears.
+
+245. **Window titles drop the end date: a 24 h window reads '02:57:59 to 02:57:59 UTC (24.00 h)'** (3 Dec 2026; OPEN).
+    - Found: walk W-edl (`notes/2026-12-03_student_guide/`).
+    - Where: the Time Series window title.
+    - Effect: a whole day reads as zero length.
+    - Workaround: read the duration.
+    - Proposal: print the end date when it differs from the start date.
+
+246. **The Metadata table's `instrument` column is absent after New survey, Add sites, Import and Save, and present on the empty window and after Check** (3 Dec 2026; OPEN).
+    - Found: walk W-edl (`notes/2026-12-03_student_guide/`).
+    - Where: `src/mt_workbench/gui/tabs/metadata.py`.
+    - Effect: the column comes and goes.
+    - Workaround: press Check.
+    - Proposal: one column set for every state.
+
+247. **View EDIs lists an empty 'lemimt reference' group on a survey with no reference EDIs, and `process_rr.py` names its figure `*_vs_lemimt.png` with no reference** (3 Dec 2026; OPEN).
+    - Found: walk W-lemi423 (`notes/2026-12-03_student_guide/`).
+    - Where: `src/mt_workbench/gui/tabs/edis.py`, `scripts/process_rr.py`.
+    - Effect: the names promise a comparison that is not there.
+    - Workaround: none needed.
+    - Proposal: hide the empty group; name the figure without `_vs_lemimt` when no reference is drawn.
+
+248. **The Filter Data spectra panels are a thin strip at 1400 x 900** (3 Dec 2026; OPEN).
+    - Found: walk W-phoenix shot 16, checker K (`notes/2026-12-03_student_guide/`).
+    - Where: the Filter Data tab's splitter.
+    - Effect: Before / After on the spectra shows little until the bar is dragged.
+    - Workaround: drag the bar above the spectra up.
+    - Proposal: a larger first share for the spectra.
+
+249. **`python scripts/noise_psd.py --help` raises TypeError** (3 Dec 2026; OPEN).
+    - Found: checker K (`notes/2026-12-03_student_guide/`).
+    - Where: `scripts/noise_psd.py:79` (`main()` without argparse).
+    - Effect: no help text for a script the LEMI-423 page names.
+    - Workaround: read `docs/guide/commands.md`.
+    - Proposal: add argparse.
+
+250. **`tests/gui_smoke.py` fails on every clone at its first check** (3 Dec 2026; OPEN).
+    - Found: install agent I on a fresh clone of GitHub main (578f429) (`notes/2026-12-03_student_guide/`).
+    - Where: `tests/gui_smoke.py:2021`: AssertionError ('D02', '#000000', ''); it expects `surveys/curnamona_cube/work/D02.h5`, which no clone holds.
+    - Effect: the window test the README names fails for a student.
+    - Workaround: `tests/gui_new_survey_flow_unit.py` (166 checks on made-up files) passes on a clone.
+    - Proposal: name that test in the README and `docs/guide/tests.md`, or let gui_smoke skip with a message when the archives are absent.
+
+251. **README.md and docs/guide/install.md give no `git clone` step and no list of what to install first** (3 Dec 2026; OPEN).
+    - Found: install agent I (`notes/2026-12-03_student_guide/`).
+    - Where: `README.md` 'Install', `docs/guide/install.md`.
+    - Effect: a student starting from the repository page cannot begin.
+    - Workaround: `docs/guide/walkthrough.md` section 1 gives the steps.
+    - Proposal: one line each in the README.
+
+252. **`docs/site_table_template.csv` and everything else under `docs/` but `docs/guide/` is ignored by git, so the template the window and the pages name is not in a clone** (3 Dec 2026; OPEN).
+    - Found: all three walks (`notes/2026-12-03_student_guide/`).
+    - Where: `.gitignore` line 16 `docs/*`.
+    - Effect: a student has no template.
+    - Workaround: a copy now sits at `docs/guide/site_table_template.csv` (not ignored), and the walk-through prints the header.
+    - Proposal: point `src/mt_workbench/gui/README.md` and `new_survey.py` at the copy in `docs/guide/`.

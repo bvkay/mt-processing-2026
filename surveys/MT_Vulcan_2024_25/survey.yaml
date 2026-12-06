@@ -1,7 +1,7 @@
 name: MT_Vulcan_2024_25
 instrument: lemi423
 sample_rate: 1000
-data_root: E:/MT_Timeseries_DATA/MT_Vulcan/Data_2024-25
+data_root: D:/MT_DATA/MT_Vulcan_2024-25/Data_2024-25
 workspace: D:/MT_DATA/MT_Vulcan_2024_25_Workspace
 # set explicitly: the default <data_root>/work would write onto E:, which stays read-only
 # local time of the field area (IANA name), for display only: every
@@ -86,7 +86,8 @@ sites:
     firmware: '2.1'
     start: '2024-11-23T00:53:43Z'
     end: '2024-11-30T09:53:47Z'
-    notes: campaign Nov 2024 (21-30 Nov 2024 UTC); coils Bx 246, By 247; nearest 2022
+    notes: campaign Nov 2024 (21-30 Nov 2024 UTC); coils Bx 247, By 248 (corrected 26 Nov
+      2026; the metadata csv reads 246, 247 and no coil 246 exists); nearest 2022
       site B10 at 2016 m
     declination: 6.48
     declination_model: IGRF-14
@@ -324,8 +325,9 @@ sites:
     channels:
     - ex
     - ey
-    # electrics only: hx, hy borrowed at ingest from Vul25_008 (2.17 km), the neighbour lemimt used
-    # for this site's B-replaced impedances
+    # electrics only: hx, hy borrowed at ingest from Vul25_008 (2.17 km), the nearest magnetometer.
+    # lemimt was run with Vul25_007 (3.8 km) and with Vul25_008; the merged lemimt EDI follows the
+    # Vul25_007 runs, which read 10 % lower in |Zxy| above 3 s (qc/lemimt_donor_20261126)
     h_from: Vul25_008
     dipole_length_ex: 51.5
     dipole_length_ey: 43.0
@@ -417,8 +419,9 @@ sites:
     channels:
     - ex
     - ey
-    # electrics only: hx, hy borrowed at ingest from Vul25_011 (3.01 km), the neighbour lemimt used
-    # for this site's B-replaced impedances
+    # electrics only: hx, hy borrowed at ingest from Vul25_011 (3.01 km), the nearest magnetometer.
+    # lemimt was run with Vul25_011 and with Vul25_016 (3.8 km); the merged lemimt EDI follows the
+    # Vul25_016 runs, which read 12 % lower in |Zxy| below 0.02 s (qc/lemimt_donor_20261126)
     h_from: Vul25_011
     dipole_length_ex: 49.0
     dipole_length_ey: 44.1

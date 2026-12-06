@@ -1,0 +1,194 @@
+# Stuart Shelf 2009 filters, DECLARED by Ben 5 Dec 2026 (S16): the Kalgoorlie `template` kind at the 16 Orange Boxes,
+# hx hy hz, spec unchanged. Source and trial evidence: notes/stage2/tables/filters_proposed.yaml, template_trial.csv.
+ST61:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST62:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST63:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST64:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST67:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST72:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST73:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST74:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST75:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST77:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST82:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST83:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST84:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST85:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST91:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
+ST92:
+- template:
+    channels:
+    - hx
+    - hy
+    - hz
+    chunk_s: 3600.0
+    estimate: median
+    min_significance: 8.0
+    period_s: 60.0
+    skip_s: 3600.0
+    width_s: 2.0
