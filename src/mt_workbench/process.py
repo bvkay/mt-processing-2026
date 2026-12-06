@@ -1018,7 +1018,7 @@ def check_ar_order(order, prewhiten=True) -> int:
         missing = ar_prewhitening_missing()
         if missing:
             raise ValueError(f"AR pre-whitening (order {value}) cannot run on this library stack: {missing}. Run "
-                             f"with an environment that has it (bbmt-2026-next), or leave the option at 0 (the "
+                             f"from a python environment that has those pieces, or leave the option at 0 (the "
                              f"first difference)")
     return value
 

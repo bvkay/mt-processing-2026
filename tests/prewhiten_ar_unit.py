@@ -56,7 +56,10 @@ Usage:
    ``tweaks.prewhiten_ar_order`` 3 and ``prewhitening`` with ar_order 3 on
    every level; and the same archives cut into 2 s runs are not refused.
    The products of that run are written and searched for the AR order
-   (reported: the processing config saved with a TF keeps none).
+   (reported: the processing config saved with a TF keeps none);
+7. on a stack made to lack AR pre-whitening, the refusal of
+   `check_ar_order` or the window's tooltip on the AR box does not list the
+   missing piece, or either names a python environment (holds "bbmt-").
 """
 
 from __future__ import annotations
@@ -327,6 +330,29 @@ def test_6_synthetic_run():
             found[path.name] = [w for w in (b"ar_order", b"ARMA", b"prewhitening") if w in raw]
         print(f"  synthetic L rr R, AR 3: {tf.period.size} periods; {len(table)} levels ARMA 3; sidecar "
               f"tweaks.prewhiten_ar_order 3 and prewhitening listed; products hold {found}")
+
+
+def test_7_no_environment_name():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from mt_workbench.gui.stack_builder import EstimatorOptions
+
+    app = QApplication.instance() or QApplication([])
+    saved = mp._ar_prewhitening_missing
+    mp._ar_prewhitening_missing = lambda: "statsmodels, which fits the AR model, is not installed"
+    try:
+        text = refused(mp.check_ar_order, 3, words=("library stack", "statsmodels"))
+        box = EstimatorOptions()
+        box.ar_spin.setValue(3)
+        tip = box.ar_spin.toolTip()
+    finally:
+        mp._ar_prewhitening_missing = saved
+    assert "statsmodels" in tip, tip
+    for name, words in (("refusal", text), ("tooltip", tip)):
+        assert "bbmt-" not in words, (name, words)
+    app.processEvents()
+    print("  the refusal and the tooltip list the missing pieces and name no environment")
 
 
 if __name__ == "__main__":

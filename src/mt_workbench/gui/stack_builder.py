@@ -990,7 +990,7 @@ class EstimatorOptions(QWidget):
         """
         if self._ar_missing:
             return (f"this python's library stack cannot fit an AR model ({self._ar_missing}); start the window "
-                    f"from an environment that has it (bbmt-2026-next)")
+                    f"from a python environment that has those pieces")
         if not self.prewhiten_check.isChecked():
             return "pre-whitening is off: tick the pre-whitening box to choose an AR order"
         if self._bursts:
