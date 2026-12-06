@@ -515,7 +515,7 @@ def test_tweaks_reach_every_decimation_level() -> None:
         assert dec.stft.window.overlap == want, (dec.decimation.level, dec.stft.window.overlap, want)
         assert level_values(dec) == IN_USE, (dec.decimation.level, level_values(dec))
     assert long_levels >= 1, "no level has a window over 600 s: the boost is never exercised"
-    assert ESTIMATOR_DEFAULTS == {"taper": "hann", "overlap_pct": 25.0, "prewhiten": True,
+    assert ESTIMATOR_DEFAULTS == {"taper": "hann", "overlap_pct": 25.0, "prewhiten": True, "prewhiten_ar_order": 0,
                                   "min_windows": 0, "max_iterations": 10,
                                   "redescending_iterations": 2, "r0": 1.5, "u0": 2.8,
                                   "tolerance": 0.005}, ESTIMATOR_DEFAULTS

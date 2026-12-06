@@ -105,6 +105,17 @@ changes aurora's STFT or robust regression on every decimation level for
 this run only (`mt_workbench.process.process_station(tweaks=...)`, whose docstring
 gives the default in use for each). The flags given become tweaks; with none
 the run uses the defaults, and the resolution prints "tweaks: none".
+`--prewhiten-ar N` (N >= 1) pre-whitens with an AR(N) model fitted per run
+and channel in place of the first difference, and recolours each channel's
+Fourier coefficients by its own response (the AR pre-whitening of mth5
+0.6.10 and later, `mt_workbench.process.prewhitening_ar`); 0 is the first
+difference. It is refused with `--no-prewhiten`, below 0, on a library stack
+without it (`mt_workbench.process.ar_prewhitening_missing`) and with a burst
+site as local or remote (one run per burst; aurora runs are refused again
+by their run length, `mt_workbench.process.check_runs_for_ar`). The sidecar's
+`prewhitening` lists each decimation level's pre-whitening as read back from
+the config the run used (type, ar_order, ma_order, recoloring), and the
+EDI's INFO block carries a `mt_workbench.prewhitening=` line.
 
 An aurora period whose band rests on fewer than `min_band_windows` STFT
 windows is not written. A Z or T row with a zero or non-finite error at a
@@ -236,7 +247,7 @@ Usage:
         [--tag SUFFIX] [--dry-run]
         [--window-samples N] [--min-bin N]
         [--taper {boxcar,hamming,hann,dpss}] [--overlap PCT] [--overlap-long PCT] [--no-prewhiten]
-        [--min-windows N] [--min-band-windows N] [--max-iterations N] [--redescending-iterations N]
+        [--prewhiten-ar N] [--min-windows N] [--min-band-windows N] [--max-iterations N] [--redescending-iterations N]
         [--r0 X] [--u0 X] [--tolerance X]
         [--engine {aurora,mantle}] [--mantle-whiten {none,diff}] [--mantle-max-hours H]
         [--mantle-window {refuse,clip}]
@@ -278,7 +289,8 @@ from mt_workbench.masks import (
 )
 from mt_workbench.phoenix import warn_without_h_polarity
 from mt_workbench.process import (DROPPED_ATTR, ESTIMATOR_DEFAULTS, LONG_WINDOW_SECONDS, MIN_BAND_WINDOWS,  # noqa: E402
-                                  OVERLAP_ATTR, TAPERS, process_station)
+                                  OVERLAP_ATTR, PREWHITENING_ATTR, TAPERS, check_ar_order, prewhitening_text,
+                                  process_station)
 from mt_workbench.products import (apply_instruments, apply_site_frame, drop_bad_errors, frame_record,
                                    instrument_info_lines, match_coordinate_system, pid_info_lines, product_names,
                                    set_zrot_rule, write_products, zrot_rule_of)
@@ -346,6 +358,10 @@ def build_parser() -> argparse.ArgumentParser:
                           "processing: overlap_long:, else 75), the other levels untouched")
     adv.add_argument("--no-prewhiten", action="store_true",
                      help="skip the first-difference pre-whitening (and its recolouring)")
+    adv.add_argument("--prewhiten-ar", type=int, default=None, metavar="N",
+                     help="pre-whiten with an AR(N) model fitted per run and channel, recoloured per channel, in "
+                          "place of the first difference (in use: 0, the first difference); needs mth5 0.6.10 "
+                          "and later; refused with --no-prewhiten and for burst sites")
     adv.add_argument("--min-windows", type=int, default=None, metavar="N",
                      help="fewest STFT windows a level needs (in use: 0)")
     adv.add_argument("--min-band-windows", type=int, default=None, metavar="N",
@@ -397,6 +413,7 @@ def tweaks_from(args, survey=None) -> dict:
         "overlap_pct": args.overlap,
         "overlap_pct_long": args.overlap_long,
         "prewhiten": False if args.no_prewhiten else None,
+        "prewhiten_ar_order": getattr(args, "prewhiten_ar", None),
         "min_windows": args.min_windows,
         "max_iterations": args.max_iterations,
         "redescending_iterations": args.redescending_iterations,
@@ -827,6 +844,19 @@ def resolve(args, started) -> dict:
                                         MIN_BAND_WINDOWS) if v is not None)
     if min_band_windows < 0:
         raise SystemExit(f"--min-band-windows takes 0 or more windows; given {min_band_windows}")
+    # --prewhiten-ar: refused before anything is opened, so the dry run says so too (MANTLE refuses every
+    # aurora estimator flag below)
+    order = getattr(args, "prewhiten_ar", None)
+    if order is not None and getattr(args, "engine", "aurora") != "mantle":
+        try:
+            order = check_ar_order(order, not args.no_prewhiten)
+        except ValueError as exc:
+            raise SystemExit(f"--prewhiten-ar {order}: {exc}") from None
+        bursts = [site for site in (args.local, args.remote) if survey.bursts_parent(site)]
+        if order and bursts:
+            raise SystemExit(f"--prewhiten-ar {order}: {', '.join(bursts)} is a burst site (one run per burst): the "
+                             f"AR model is fitted once per run and channel, hours per decimation level on a poor "
+                             f"sample each. Process this pair without --prewhiten-ar (the first difference)")
     # the local's own rate (a derived <site>L at 1 Hz) or the survey's; the
     # remote's must match, since aurora pairs archives of one rate
     local_rate = survey.sample_rate_of(args.local)
@@ -1498,6 +1528,10 @@ def build_sidecar(res: dict, args, started, finished, edi_path: Path, png_path: 
         # issue 181: the overlap each level used (25 % short, 75 % on levels over 600 s by default), which
         # tweaks.overlap_pct alone does not say; null for MANTLE (no aurora STFT)
         "overlap": overlap_record(res, args),
+        # each level's pre-whitening as read back from the config the run used (type, ar_order, ma_order,
+        # recoloring; `mt_workbench.process.prewhitening_table`), since the processing config saved with
+        # the TF keeps no AR order; null for MANTLE
+        "prewhitening": None if res.get("engine") == "mantle" else res.get("prewhitening_levels"),
         "filters": {
             local: _declared_filters(survey, local, raw_sites),
             remote: _declared_filters(survey, remote, raw_sites),
@@ -1583,6 +1617,7 @@ def edi_info_lines(sidecar: dict) -> list[str]:
     ]
     if sidecar.get("engine", "aurora") == "aurora":
         lines.append(f"mt_workbench.taper={sidecar['tweaks']['taper']}")
+        lines.append(f"mt_workbench.prewhitening={prewhitening_text(sidecar['tweaks'])}")
     else:
         lines += [f"mt_workbench.engine={sidecar['engine']}", f"mt_workbench.engine_version={sidecar['engine_version']}"]
     lines += [
@@ -1842,6 +1877,7 @@ def main(args) -> None:
                                  time_masks=runs[0]["masks"] or None, site=local_cfg, **station_kwargs)
             res["dropped_periods"] = list(getattr(tf, DROPPED_ATTR, []))
             res["overlap_levels"] = getattr(tf, OVERLAP_ATTR, None)
+            res["prewhitening_levels"] = getattr(tf, PREWHITENING_ATTR, None)
         else:
             # one run per distinct set of masks by output row, merged row by row (`merge_rows`)
             tfs = []
@@ -1852,6 +1888,7 @@ def main(args) -> None:
                                            time_masks=run["masks"] or None, **station_kwargs))
             res["dropped_periods"] = [p for run_tf in tfs for p in getattr(run_tf, DROPPED_ATTR, [])]
             res["overlap_levels"] = getattr(tfs[0], OVERLAP_ATTR, None)  # one config for every row's run
+            res["prewhitening_levels"] = getattr(tfs[0], PREWHITENING_ATTR, None)
             tf = merge_rows(tfs, runs)
             # a band one row's run did not keep stays NaN in that row; the period goes only when no row is left
             drop_bad_errors(tf, f"{stem} (rows merged)")

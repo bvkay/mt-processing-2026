@@ -62,7 +62,7 @@ from mt_workbench import _mantle_names, intersite, stacks
 from mt_workbench.bands import build_band_scheme
 from mt_workbench.ingest import variant_ready
 from mt_workbench.masks import is_stack, load_masks, masks_for_role, remote_masks
-from mt_workbench.process import ESTIMATOR_DEFAULTS, MIN_BAND_WINDOWS, TAPERS
+from mt_workbench.process import ESTIMATOR_DEFAULTS, MIN_BAND_WINDOWS, TAPERS, ar_prewhitening_missing
 from mt_workbench.gui.window_bar import UTC_FMT, WindowBar
 
 # the band kwargs a run can override, in `scripts/process_rr.py`'s order: the
@@ -730,6 +730,12 @@ class RunOptions(QGroupBox):
             text += f" | {remote} (remote) declares: {kinds(remote)}"
         self.filters_label.setText(text + " (edit on the Filter Data tab)")
 
+    def describe_bursts(self, station, remote=None) -> None:
+        """Tell the estimator block which of the pair are burst sites (`Survey.bursts_parent`), for its AR order."""
+        survey = self.state.survey
+        sites = [s for s in (station, remote) if s and survey is not None and survey.bursts_parent(s)]
+        self.advanced.set_bursts(sites)
+
     def masks_reading(self) -> None:
         """Label the masks switch '(reading masks.yaml...)' while the tab's parse runs; its state is left as it was."""
         self.masks_check.setText(f"{self.MASKS_TEXT} (reading masks.yaml...)")
@@ -819,13 +825,18 @@ class EstimatorOptions(QWidget):
     Collapsed by default. Every control starts at the value a run uses when
     the flag is absent (`ESTIMATOR_DEFAULTS`, checked against a real aurora
     config by tests/process_rr_cli_unit.py), and only a control moved off
-    that value becomes a flag.
+    that value becomes a flag. The AR pre-whitening order is disabled, with
+    the reason in its tooltip, where process_rr.py would refuse it
+    (`ar_refusal`).
 
     Args:
         parent (QWidget | None): Qt parent.
     """
 
     TITLE = "Advanced (aurora estimator)"
+    AR_TIP = ("AR pre-whitening order (--prewhiten-ar). 0, the default, is the first difference. N >= 1 fits an "
+              "AR(N) model per run and channel and recolours each channel by its own response (mth5 0.6.10 and "
+              "later). An expert option: it has not been shown to do better than the first difference.")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -842,6 +853,11 @@ class EstimatorOptions(QWidget):
             "lasts over 600 s keep their 75 %; any other value applies to every level."))
         self.prewhiten_check = QCheckBox("pre-whitening (first difference)", self.block,
                                          toolTip="off adds --no-prewhiten (and no recolouring)")
+        self.ar_label = QLabel("AR prewhitening order (0 = first difference)", self.block)
+        self.ar_spin = QSpinBox(self.block, minimum=0, maximum=20, toolTip=self.AR_TIP)
+        self._ar_missing = ar_prewhitening_missing()  # the library stack cannot change while the window runs
+        self._bursts: list[str] = []
+        self.prewhiten_check.toggled.connect(lambda _on: self._update_ar())
         self.min_windows_spin = QSpinBox(self.block, minimum=0, maximum=100000,
                                          toolTip="fewest STFT windows a level needs (--min-windows)")
         self.iterations_spin = QSpinBox(self.block, minimum=1, maximum=1000,
@@ -867,6 +883,8 @@ class EstimatorOptions(QWidget):
                 grid.addWidget(QLabel(text, self.block), row, 2 * i)
                 grid.addWidget(widget, row, 2 * i + 1)
         grid.addWidget(self.prewhiten_check, 0, 6, 1, 4)
+        grid.addWidget(self.ar_label, 2, 0, 1, 3)
+        grid.addWidget(self.ar_spin, 2, 3)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.toggle)
@@ -893,17 +911,54 @@ class EstimatorOptions(QWidget):
         """Reset every control to the value a run uses without its flag."""
         self.taper_combo.setCurrentText(ESTIMATOR_DEFAULTS["taper"])
         self.prewhiten_check.setChecked(bool(ESTIMATOR_DEFAULTS["prewhiten"]))
+        self.ar_spin.setValue(int(ESTIMATOR_DEFAULTS["prewhiten_ar_order"]))
         for _flag, spin, key in self._numbers():
             value = ESTIMATOR_DEFAULTS[key]
             spin.setValue(int(value) if isinstance(spin, QSpinBox) else float(value))
+        self._update_ar()
+
+    def set_bursts(self, sites) -> None:
+        """Name the burst sites of the pair shown (`Survey.bursts_parent`): with any, the AR order is disabled."""
+        self._bursts = list(sites or [])
+        self._update_ar()
+
+    def ar_refusal(self) -> str:
+        """Return why the AR order cannot be passed now, "" when it can.
+
+        The cases process_rr.py refuses: a library stack without AR
+        pre-whitening (`mt_workbench.process.ar_prewhitening_missing`),
+        pre-whitening off, and a burst site in the pair.
+        """
+        if self._ar_missing:
+            return (f"this python's library stack cannot fit an AR model ({self._ar_missing}); start the window "
+                    f"from an environment that has it (bbmt-2026-next)")
+        if not self.prewhiten_check.isChecked():
+            return "pre-whitening is off: tick the pre-whitening box to choose an AR order"
+        if self._bursts:
+            return (f"{', '.join(self._bursts)}: burst site, one run per burst; the AR model is fitted per run, "
+                    f"hours per level on a poor sample each")
+        return ""
+
+    def _update_ar(self) -> None:
+        """Enable the AR order unless `ar_refusal` gives a reason, which its tooltip then shows."""
+        reason = self.ar_refusal()
+        for widget in (self.ar_label, self.ar_spin):
+            widget.setEnabled(not reason)
+            widget.setToolTip(self.AR_TIP + (f"\n\nDisabled: {reason}." if reason else ""))
 
     def flags(self) -> list[str]:
-        """Return --taper, --no-prewhiten and --overlap ... --tolerance for the controls moved off their default."""
+        """Return --taper, --no-prewhiten, --prewhiten-ar and --overlap ... --tolerance for the controls moved.
+
+        Only a control moved off its default gives a flag; --prewhiten-ar
+        only while `ar_refusal` gives no reason.
+        """
         out: list[str] = []
         if self.taper_combo.currentText() != ESTIMATOR_DEFAULTS["taper"]:
             out += ["--taper", self.taper_combo.currentText()]
         if self.prewhiten_check.isChecked() != bool(ESTIMATOR_DEFAULTS["prewhiten"]):
             out.append("--no-prewhiten")
+        if self.ar_spin.value() != int(ESTIMATOR_DEFAULTS["prewhiten_ar_order"]) and not self.ar_refusal():
+            out += ["--prewhiten-ar", str(self.ar_spin.value())]
         for flag, spin, key in self._numbers():
             if abs(spin.value() - ESTIMATOR_DEFAULTS[key]) > 1e-9:
                 # "50" from a whole-number box, "2.0" (not "2") from a decimal one

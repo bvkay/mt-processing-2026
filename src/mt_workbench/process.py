@@ -20,6 +20,13 @@ A site with one electric line, the diagonal of a shared-centre layout
 second scoped patch (`_one_electric_line`), since aurora 0.6.2 handles a
 missing hz but not a missing ex or ey.
 
+The tweak ``prewhiten_ar_order`` (0, the first difference, by default)
+selects the AR pre-whitening of mth5 0.6.10 and later on every level
+(`prewhitening_ar`), where the library stack has it
+(`ar_prewhitening_missing`) and the runs are not bursts
+(`check_runs_for_ar`); the TF returned records each level's pre-whitening
+as read back from the config (`PREWHITENING_ATTR`).
+
 @author: ben kay (ben@auscope.org.au)
 
 :license: MIT
@@ -27,6 +34,7 @@ missing hz but not a missing ex or ey.
 
 from __future__ import annotations
 
+import functools
 import inspect
 from contextlib import contextmanager
 from pathlib import Path
@@ -109,6 +117,8 @@ ESTIMATOR_DEFAULTS = {
     "taper": "hann",
     "overlap_pct": 25.0,
     "prewhiten": True,
+    # 0: the first difference; N >= 1: an AR(N) model fitted per run and channel (`prewhitening_ar`)
+    "prewhiten_ar_order": 0,
     "min_windows": 0,
     "max_iterations": 10,
     "redescending_iterations": 2,
@@ -136,6 +146,13 @@ DROPPED_ATTR = "dropped_short_bands"
 # issue 181: the per-level STFT window and overlap of the aurora config a run used (`overlap_table`), set on the TF
 # `process_station` returns as this attribute, for the sidecar
 OVERLAP_ATTR = "stft_overlaps"
+# issue 181's companion: the pre-whitening each level used (`prewhitening_table`), set on the TF
+# `process_station` returns as this attribute, for the sidecar
+PREWHITENING_ATTR = "stft_prewhitening"
+# an AR pre-whitening model is fitted once per run and channel (mth5 0.6.10 and later), so the
+# median run of each site must last at least this long: a burst archive (one run per 1-2 s
+# burst) costs about 0.5 s per channel per burst and level and gives each fit a poor sample
+AR_MIN_RUN_SECONDS = 60.0
 AURORA_TAPER = "boxcar"  # ConfigCreator's taper; a run uses ESTIMATOR_DEFAULTS["taper"] unless tweaked
 # ConfigCreator's window, whose overlap it sets to 32 samples (25 %); it keeps
 # those 32 samples when the band scheme asks for another window length
@@ -856,16 +873,18 @@ def apply_tweaks(config, tweaks: dict | None):
     Args:
         config: Aurora processing config, modified in place.
         tweaks (dict or None): Any subset of taper, overlap_pct,
-            overlap_pct_long, prewhiten, min_windows, max_iterations,
-            redescending_iterations, r0, u0 and tolerance (see
-            `process_station`).
+            overlap_pct_long, prewhiten, prewhiten_ar_order, min_windows,
+            max_iterations, redescending_iterations, r0, u0 and tolerance
+            (see `process_station`).
 
     Returns:
         The config.
 
     Raises:
         ValueError: If a key is unknown, the taper is not one of `TAPERS`,
-            or overlap_pct or overlap_pct_long is outside [0, 100).
+            overlap_pct or overlap_pct_long is outside [0, 100), or
+            prewhiten_ar_order is refused (`check_ar_order`).
+        RuntimeError: If a level does not read back the AR order set.
     """
     tweaks = dict(tweaks or {})
     unknown = set(tweaks) - set(KNOWN_TWEAKS)
@@ -876,6 +895,7 @@ def apply_tweaks(config, tweaks: dict | None):
     for key in ("overlap_pct", "overlap_pct_long"):
         if key in tweaks and not 0.0 <= float(tweaks[key]) < 100.0:
             raise ValueError(f"{key} {tweaks[key]} is outside [0, 100)")
+    ar_order = check_ar_order(tweaks.get("prewhiten_ar_order", 0), tweaks.get("prewhiten", True))
     for dec in config.decimations:
         stft, window, reg = dec.stft, dec.stft.window, dec.regression
         if "taper" in tweaks:
@@ -899,7 +919,202 @@ def apply_tweaks(config, tweaks: dict | None):
         for key in ("r0", "u0", "tolerance"):
             if key in tweaks:
                 setattr(reg, key, float(tweaks[key]))
+        if ar_order:
+            prewhitening_ar(stft, ar_order)
+    if ar_order:
+        # every level again, after all of them are set: one that does not say AR(ar_order) stops the run
+        for entry in prewhitening_table(config):
+            if (entry["type"], entry["ar_order"], entry["ma_order"], entry["recoloring"]) != ("ARMA", ar_order, 0,
+                                                                                              True):
+                raise RuntimeError(f"decimation level {entry['level']} reads {entry} after AR({ar_order}) "
+                                   f"pre-whitening was set on every level")
     return config
+
+
+def ar_prewhitening_missing() -> str:
+    """Return what this library stack lacks for AR pre-whitening, "" when it has everything.
+
+    The AR pre-whitening of mth5 0.6.10 and later fits an AR(p) model per
+    run and channel (statsmodels), whitens with its residuals and recolours
+    each channel's Fourier coefficients by that channel's own response. It
+    is chosen in mt_metadata's nested ``stft.prewhitening`` (type "ARMA",
+    ``ar_order``, ``ma_order``). The capability is tested, not the version
+    numbers: the nested fields must exist and take an AR order, mth5's
+    ``apply_prewhitening`` must take the STFT config (the AR branch; an
+    mth5 whose ``apply_prewhitening`` takes the type name has none), and
+    statsmodels must be importable. aurora's own call site is not tested:
+    an aurora that still hands mth5 the type name fails on such an mth5 for
+    every run, AR or not.
+
+    Returns:
+        str: The missing pieces, joined by "; ", or "".
+    """
+    return _ar_prewhitening_missing()
+
+
+@functools.lru_cache(maxsize=1)
+def _ar_prewhitening_missing() -> str:
+    """Cached body of `ar_prewhitening_missing` (the answer cannot change while the process runs)."""
+    import importlib.util
+
+    missing = []
+    nested = getattr(_AuroraDecimationLevel().stft, "prewhitening", None)
+    if nested is None or not hasattr(nested, "ar_order") or not hasattr(nested, "ma_order"):
+        missing.append("mt_metadata's STFT config has no nested prewhitening.ar_order (mt_metadata 1.0.14 and "
+                       "later have it)")
+    else:
+        try:
+            nested.type, nested.ar_order, nested.ma_order = "ARMA", 1, 0
+            ok = _text(nested.type) == "ARMA" and int(nested.ar_order) == 1
+        except ValueError:
+            ok = False
+        if not ok:
+            missing.append("mt_metadata's STFT config does not take pre-whitening type ARMA with an AR order")
+    try:
+        from mth5.processing.spectre.prewhitening import apply_prewhitening
+    except ImportError:
+        missing.append("mth5 has no processing.spectre.prewhitening")
+    else:
+        if next(iter(inspect.signature(apply_prewhitening).parameters), "") != "stft_config":
+            missing.append("mth5's apply_prewhitening takes the type name, not the STFT config, so it has no AR "
+                           "branch (mth5 0.6.10 and later have one)")
+    if importlib.util.find_spec("statsmodels") is None:
+        missing.append("statsmodels, which fits the AR model, is not installed")
+    return "; ".join(missing)
+
+
+def check_ar_order(order, prewhiten=True) -> int:
+    """Return an AR pre-whitening order as an int after the refusals, 0 for the first difference.
+
+    Args:
+        order: The ``prewhiten_ar_order`` tweak (int, or a whole float or
+            text such as "3"); None reads as 0.
+        prewhiten (bool): The ``prewhiten`` tweak: False with an order of 1
+            or more is refused.
+
+    Returns:
+        int: The order.
+
+    Raises:
+        ValueError: If the order is not a whole number, is below 0, comes
+            with pre-whitening off, or the library stack cannot fit an AR
+            model (`ar_prewhitening_missing`).
+    """
+    if order is None:
+        return 0
+    try:
+        value = float(order)
+    except (TypeError, ValueError):
+        raise ValueError(f"prewhiten_ar_order {order!r} is not a whole number: give 0 (the first difference) "
+                         f"or an AR order of 1 or more") from None
+    if not value.is_integer() or value < 0:
+        raise ValueError(f"prewhiten_ar_order {order!r}: give 0 (the first difference) or an AR order of 1 or "
+                         f"more, such as 3")
+    value = int(value)
+    if value and not prewhiten:
+        raise ValueError(f"AR pre-whitening (order {value}) and pre-whitening off (--no-prewhiten, the unticked "
+                         f"box) contradict each other: give one of the two")
+    if value:
+        missing = ar_prewhitening_missing()
+        if missing:
+            raise ValueError(f"AR pre-whitening (order {value}) cannot run on this library stack: {missing}. Run "
+                             f"with an environment that has it (bbmt-2026-next), or leave the option at 0 (the "
+                             f"first difference)")
+    return value
+
+
+def _text(value) -> str:
+    """Return an enum's value or a plain value as text, "" for None and "none"."""
+    value = getattr(value, "value", value)
+    return "" if value in (None, "none") else str(value)
+
+
+def prewhitening_ar(stft, order: int) -> None:
+    """Set AR(order) pre-whitening with recolouring on an aurora STFT config, and check that it took.
+
+    The nested fields are set (``stft.prewhitening.type`` "ARMA",
+    ``.ar_order``, ``.ma_order`` 0), not the flat compatibility properties
+    mt_metadata 1.0.14 keeps for a while. `check_ar_order` comes first: on a
+    stack without the nested fields this raises.
+
+    Args:
+        stft: A decimation level's ``stft``, changed in place.
+        order (int): The AR order, 1 or more.
+
+    Raises:
+        RuntimeError: If the config does not read back AR(order), MA order
+            0 and recolouring on.
+    """
+    nested = getattr(stft, "prewhitening", None)
+    if nested is None:
+        raise RuntimeError("this mt_metadata's STFT config has no nested prewhitening: no AR pre-whitening here")
+    nested.type = "ARMA"
+    nested.ar_order = int(order)
+    nested.ma_order = 0
+    stft.recoloring = True
+    got = (_text(nested.type), int(nested.ar_order), int(nested.ma_order), bool(stft.recoloring))
+    if got != ("ARMA", int(order), 0, True):
+        raise RuntimeError(f"AR({order}) pre-whitening did not take: the config reads type {got[0]!r}, ar_order "
+                           f"{got[1]}, ma_order {got[2]}, recoloring {got[3]}")
+
+
+def prewhitening_table(config) -> list[dict]:
+    """Return the pre-whitening of every decimation level of an aurora config, as read back from it.
+
+    Each entry: ``level``, ``type`` ("first difference", "ARMA", "other"
+    or "" for none), ``ar_order`` and ``ma_order`` (None on an mt_metadata
+    without the nested fields) and ``recoloring``.
+    """
+    out = []
+    for k, dec in enumerate(config.decimations):
+        stft = dec.stft
+        nested = getattr(stft, "prewhitening", None)
+        out.append(dict(level=int(getattr(dec.decimation, "level", k)), type=prewhitening_type(stft),
+                        ar_order=None if nested is None else int(nested.ar_order),
+                        ma_order=None if nested is None else int(nested.ma_order),
+                        recoloring=bool(stft.recoloring)))
+    return out
+
+
+def prewhitening_text(tweaks: dict | None) -> str:
+    """Describe the pre-whitening a run's tweaks ask for, for the EDI's INFO block and the log.
+
+    Returns:
+        str: "none", "first difference, recoloured" or "AR(N) per run and
+        channel, recoloured".
+    """
+    tweaks = tweaks or {}
+    if not tweaks.get("prewhiten", True):
+        return "none"
+    order = int(tweaks.get("prewhiten_ar_order") or 0)
+    return f"AR({order}) per run and channel, recoloured" if order else "first difference, recoloured"
+
+
+def check_runs_for_ar(kd, order: int) -> None:
+    """Refuse AR pre-whitening on a kernel dataset whose runs are bursts.
+
+    The AR model is fitted once per run and channel, so a burst archive (one
+    run per 1-2 s burst, a Phoenix MTU-8A's) would mean thousands of fits
+    per decimation level, each on a poor sample.
+
+    Args:
+        kd (KernelDataset): The kernel dataset, after its window clip.
+        order (int): The AR order; 0 checks nothing.
+
+    Raises:
+        ValueError: If a station's median run lasts under
+            `AR_MIN_RUN_SECONDS`.
+    """
+    if not order or kd.df is None or kd.df.empty:
+        return
+    df = kd.df
+    seconds = (pd.to_datetime(df["end"]) - pd.to_datetime(df["start"])).dt.total_seconds()
+    for station, s in seconds.groupby(df["station"]):
+        if float(s.median()) < AR_MIN_RUN_SECONDS:
+            raise ValueError(f"AR pre-whitening (order {order}) is refused for {station}: its median run lasts "
+                             f"{float(s.median()):.3g} s over {s.size} runs (a burst archive); the AR model is "
+                             f"fitted once per run and channel, which needs runs of {AR_MIN_RUN_SECONDS:g} s or "
+                             f"more. Process this pair with the first difference (AR order 0)")
 
 
 def prewhitening_type(stft) -> str:
@@ -1149,6 +1364,11 @@ def process_station(
     - ``prewhiten``: False turns the first-difference pre-whitening off
       (prewhitening_type "" and recoloring False) [True: "first difference",
       recoloured];
+    - ``prewhiten_ar_order``: N >= 1 pre-whitens with an AR(N) model fitted
+      per run and channel and recolours each channel by its own response
+      (`prewhitening_ar`); refused with ``prewhiten`` False, below 0, on a
+      library stack without it (`ar_prewhitening_missing`) and on burst runs
+      (`check_runs_for_ar`) [0: the first difference];
     - ``min_windows``: stft.min_num_stft_windows, the fewest STFT windows a
       level needs to be used [0];
     - ``max_iterations``: regression.max_iterations of the robust (Huber) stage [10];
@@ -1199,6 +1419,8 @@ def process_station(
     kd = kernel_dataset(local_h5, station, remote_h5, remote_station, start, end, min_run_seconds)
     if all_band:
         apply_time_masks(kd, all_band)
+    check_runs_for_ar(kd, check_ar_order((tweaks or {}).get("prewhiten_ar_order", 0),
+                                         (tweaks or {}).get("prewhiten", True)))
     config = build_config(kd, band_scheme, tweaks, **config_kwargs)
 
     logger.info(
@@ -1226,6 +1448,7 @@ def process_station(
             f"inputs hx, hy; an output the archive does not hold (hz at a site without a vertical coil) does "
             f"this: declare the site's channels in survey.yaml")
     setattr(tf, OVERLAP_ATTR, overlap_table(config))  # issue 181: what each level used, for the sidecar
+    setattr(tf, PREWHITENING_ATTR, prewhitening_table(config))  # likewise each level's pre-whitening
     if added:
         removed = _drop_unrecorded_lines(tf, added)
         if removed:
