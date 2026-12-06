@@ -854,7 +854,8 @@ def resolve(args, started) -> dict:
             raise SystemExit(f"--prewhiten-ar {order}: {exc}") from None
         bursts = [site for site in (args.local, args.remote) if survey.bursts_parent(site)]
         if order and bursts:
-            raise SystemExit(f"--prewhiten-ar {order}: {', '.join(bursts)} is a burst site (one run per burst): the "
+            raise SystemExit(f"--prewhiten-ar {order}: {', '.join(bursts)} "
+                             f"{'is a burst site' if len(bursts) == 1 else 'are burst sites'} (one run per burst): the "
                              f"AR model is fitted once per run and channel, hours per decimation level on a poor "
                              f"sample each. Process this pair without --prewhiten-ar (the first difference)")
     # the local's own rate (a derived <site>L at 1 Hz) or the survey's; the

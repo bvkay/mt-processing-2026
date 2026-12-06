@@ -170,12 +170,12 @@ def survey_yaml(name: str, bursts: bool = False) -> Path:
 
 
 def resolve_exit(pr, path: Path, *argv: str):
-    """Return process_rr's resolution of `argv` on `path`, or the SystemExit it raised."""
+    """Return process_rr's resolution of `argv` on `path`, or the SystemExit (or other exception) it raised."""
     args = pr.build_parser().parse_args([str(path), *argv, "--no-masks"])
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             return args, pr.resolve(args, STARTED)
-    except SystemExit as exc:
+    except (SystemExit, Exception) as exc:
         return args, exc
 
 
@@ -224,8 +224,8 @@ def test_3_refusals():
     if HAS_AR:
         assert not isinstance(out, SystemExit), out
         assert out["tweaks"]["prewhiten_ar_order"] == 3, out["tweaks"]
-        _args, out = resolve_exit(pr, burst, "A", "BH", "--prewhiten-ar", "3")
-        assert isinstance(out, SystemExit) and "BH is a burst site" in str(out), out
+        _args, out = resolve_exit(pr, burst, "AH", "BH", "--prewhiten-ar", "3")
+        assert isinstance(out, SystemExit) and "AH, BH are burst sites" in str(out), out
         saved = mp._ar_prewhitening_missing
         mp._ar_prewhitening_missing = lambda: "mth5's apply_prewhitening takes the type name"
         try:
