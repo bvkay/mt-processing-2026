@@ -54,12 +54,20 @@ Usage:
    return a TF, its `PREWHITENING_ATTR` does not list ARMA 3 on every
    level, or the sidecar process_rr.py builds from that run does not carry
    ``tweaks.prewhiten_ar_order`` 3 and ``prewhitening`` with ar_order 3 on
-   every level; and the same archives cut into 2 s runs are not refused.
+   every level; and the same archives cut into 2 s runs, or the run with
+   the available memory read as 0 GiB, are not refused.
    The products of that run are written and searched for the AR order
    (reported: the processing config saved with a TF keeps none);
 7. on a stack made to lack AR pre-whitening, the refusal of
    `check_ar_order` or the window's tooltip on the AR box does not list the
-   missing piece, or either names a python environment (holds "bbmt-").
+   missing piece, or either names a python environment (holds "bbmt-");
+8. `check_ar_memory` on a kernel dataset whose longest run holds 14.4
+   million samples: with the available memory read as 20 GiB, AR order 3
+   (about 30 GiB) is not refused with a ValueError giving the estimate,
+   the available memory, the run's length and what to do; with 64 GiB it
+   is refused; order 0 is refused with 0.001 GiB; with psutil not
+   importable it is refused, or it does not log exactly one warning
+   giving the estimate.
 """
 
 from __future__ import annotations
@@ -135,11 +143,12 @@ def refused(fn, *args, words=()) -> str:
 
 
 class FakeKD:
-    """A kernel dataset stand-in: the df columns `check_runs_for_ar` reads."""
+    """A kernel dataset stand-in: the df columns `check_runs_for_ar` and `check_ar_memory` read."""
 
-    def __init__(self, seconds: float, n: int):
+    def __init__(self, seconds: float, n: int, fs: float = 1000.0):
         start = pd.Timestamp("2023-09-22T00:00:00", tz="UTC") + pd.to_timedelta(np.arange(n) * 30.0, unit="s")
-        rows = [{"station": s, "start": t, "end": t + pd.Timedelta(seconds=seconds)} for s in ("L", "R") for t in start]
+        rows = [{"station": s, "start": t, "end": t + pd.Timedelta(seconds=seconds), "sample_rate": fs}
+                for s in ("L", "R") for t in start]
         self.df = pd.DataFrame(rows)
 
 
@@ -306,6 +315,14 @@ def test_6_synthetic_run():
         text = refused(lambda: mp.process_station(bursty, "L", remote, "R", band_scheme=scheme, tweaks=tweaks,
                                                   output_channels=["ex", "ey"]), words=("median run",))
         print(f"  2 s runs refused: {text[:100]}...")
+        saved = mp._memory_available
+        mp._memory_available = lambda: 0.0  # process_station runs the memory check before aurora
+        try:
+            text = refused(lambda: mp.process_station(local, "L", remote, "R", band_scheme=scheme, tweaks=tweaks,
+                                                      output_channels=["ex", "ey"]), words=("is available now",))
+        finally:
+            mp._memory_available = saved
+        print(f"  no memory available: refused ({text[:80]}...)")
         tf = mp.process_station(local, "L", remote, "R", band_scheme=scheme, tweaks=tweaks,
                                 output_channels=["ex", "ey"])
         assert hasattr(tf, "station_metadata"), tf
@@ -353,6 +370,38 @@ def test_7_no_environment_name():
         assert "bbmt-" not in words, (name, words)
     app.processEvents()
     print("  the refusal and the tooltip list the missing pieces and name no environment")
+
+
+def test_8_memory_refusal():
+    from loguru import logger
+
+    kd = FakeKD(14_400.0, 1)  # 4 h at 1000 Hz: 14.4 million samples a run
+    saved = mp._memory_available
+    try:
+        mp._memory_available = lambda: 20.0
+        text = refused(mp.check_ar_memory, kd, 3, words=("30.2 GiB", "20.0 GiB", "14.4 million samples",
+                                                         "shorter window", "lower order", "first difference"))
+        mp._memory_available = lambda: 64.0
+        mp.check_ar_memory(kd, 3)
+        mp._memory_available = lambda: 0.001
+        mp.check_ar_memory(kd, 0)
+    finally:
+        mp._memory_available = saved
+    warnings: list = []
+    sink = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
+    real = sys.modules.get("psutil")
+    sys.modules["psutil"] = None  # import psutil now raises ImportError
+    try:
+        mp.check_ar_memory(kd, 3)
+    finally:
+        logger.remove(sink)
+        if real is None:
+            sys.modules.pop("psutil", None)
+        else:
+            sys.modules["psutil"] = real
+    assert len(warnings) == 1 and "psutil" in warnings[0] and "30.2 GiB" in warnings[0], warnings
+    print(f"  14.4 M samples, AR 3: refused at 20 GiB ({text[:90]}...), kept at 64 GiB; order 0 kept at 0.001 GiB; "
+          f"without psutil kept with one warning")
 
 
 if __name__ == "__main__":

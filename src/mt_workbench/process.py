@@ -23,8 +23,8 @@ missing hz but not a missing ex or ey.
 The tweak ``prewhiten_ar_order`` (0, the first difference, by default)
 selects the AR pre-whitening of mth5 0.6.10 and later on every level
 (`prewhitening_ar`), where the library stack has it
-(`ar_prewhitening_missing`) and the runs are not bursts
-(`check_runs_for_ar`); the TF returned records each level's pre-whitening
+(`ar_prewhitening_missing`), the runs are not bursts
+(`check_runs_for_ar`) and the fit fits in memory (`check_ar_memory`); the TF returned records each level's pre-whitening
 as read back from the config (`PREWHITENING_ATTR`).
 
 @author: ben kay (ben@auscope.org.au)
@@ -153,6 +153,10 @@ PREWHITENING_ATTR = "stft_prewhitening"
 # median run of each site must last at least this long: a burst archive (one run per 1-2 s
 # burst) costs about 0.5 s per channel per burst and level and gives each fit a poor sample
 AR_MIN_RUN_SECONDS = 60.0
+# the AR fit's memory peak per AR order per million samples of the longest run at the first decimation level, in
+# GiB: measured 7 Dec 2026 (mth5 0.6.11, statsmodels) on D02 rr E08 of the Curnamona cube, a 4 h window at 1000 Hz
+# (14.4 million samples a run), peaks 9.8, 24.2 and 48.9 GiB for AR 1, 3 and 5 (`check_ar_memory`)
+AR_GIB_PER_ORDER_MSAMPLE = 0.7
 AURORA_TAPER = "boxcar"  # ConfigCreator's taper; a run uses ESTIMATOR_DEFAULTS["taper"] unless tweaked
 # ConfigCreator's window, whose overlap it sets to 32 samples (25 %); it keeps
 # those 32 samples when the band scheme asks for another window length
@@ -1117,6 +1121,47 @@ def check_runs_for_ar(kd, order: int) -> None:
                              f"more. Process this pair with the first difference (AR order 0)")
 
 
+def _memory_available() -> float | None:
+    """Return the memory available now in GiB, None without psutil (not a declared dependency)."""
+    try:
+        import psutil
+    except ImportError:
+        return None
+    return psutil.virtual_memory().available / 2.0 ** 30
+
+
+def check_ar_memory(kd, order: int) -> None:
+    """Refuse AR pre-whitening when its fit would not fit in the memory available now.
+
+    The peak of the AR fit grows with the order and with the longest run:
+    about `AR_GIB_PER_ORDER_MSAMPLE` GiB x order x (samples of the longest
+    run / 1e6), at the first decimation level. Without psutil nothing is
+    refused and one warning gives the estimate.
+
+    Args:
+        kd (KernelDataset): The kernel dataset, after its window clip.
+        order (int): The AR order; 0 checks nothing.
+
+    Raises:
+        ValueError: If the estimate exceeds the memory available now.
+    """
+    if not order or kd.df is None or kd.df.empty:
+        return
+    df = kd.df
+    seconds = (pd.to_datetime(df["end"]) - pd.to_datetime(df["start"])).dt.total_seconds()
+    longest = float((seconds * df["sample_rate"].astype(float)).max()) / 1e6
+    need = AR_GIB_PER_ORDER_MSAMPLE * order * longest
+    free = _memory_available()
+    if free is None:
+        logger.warning(f"AR pre-whitening (order {order}): psutil is not installed, so the memory is not checked; "
+                       f"the fit needs about {need:.1f} GiB (longest run {longest:.3g} million samples)")
+    elif need > free:
+        raise ValueError(f"AR pre-whitening (order {order}) is refused: the fit needs about {need:.1f} GiB "
+                         f"({AR_GIB_PER_ORDER_MSAMPLE:g} GiB per order per million samples; the longest run holds "
+                         f"{longest:.3g} million samples) and {free:.1f} GiB is available now. Process a shorter "
+                         f"window, give a lower order, or use the first difference (AR order 0)")
+
+
 def prewhitening_type(stft) -> str:
     """Return the pre-whitening type of an aurora STFT config as text, "" for none.
 
@@ -1367,8 +1412,9 @@ def process_station(
     - ``prewhiten_ar_order``: N >= 1 pre-whitens with an AR(N) model fitted
       per run and channel and recolours each channel by its own response
       (`prewhitening_ar`); refused with ``prewhiten`` False, below 0, on a
-      library stack without it (`ar_prewhitening_missing`) and on burst runs
-      (`check_runs_for_ar`) [0: the first difference];
+      library stack without it (`ar_prewhitening_missing`), on burst runs
+      (`check_runs_for_ar`) and when the fit would need more memory than is
+      available (`check_ar_memory`) [0: the first difference];
     - ``min_windows``: stft.min_num_stft_windows, the fewest STFT windows a
       level needs to be used [0];
     - ``max_iterations``: regression.max_iterations of the robust (Huber) stage [10];
@@ -1419,8 +1465,9 @@ def process_station(
     kd = kernel_dataset(local_h5, station, remote_h5, remote_station, start, end, min_run_seconds)
     if all_band:
         apply_time_masks(kd, all_band)
-    check_runs_for_ar(kd, check_ar_order((tweaks or {}).get("prewhiten_ar_order", 0),
-                                         (tweaks or {}).get("prewhiten", True)))
+    ar_order = check_ar_order((tweaks or {}).get("prewhiten_ar_order", 0), (tweaks or {}).get("prewhiten", True))
+    check_runs_for_ar(kd, ar_order)
+    check_ar_memory(kd, ar_order)
     config = build_config(kd, band_scheme, tweaks, **config_kwargs)
 
     logger.info(

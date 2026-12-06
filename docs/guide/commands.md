@@ -216,8 +216,9 @@ channel with an AR(N) model fitted over each run, in place of the first
 difference, and recolours each channel by its own model. It needs
 mt_metadata 1.0.14 or later, mth5 0.6.10 or later and statsmodels; without
 them, with
-`--no-prewhiten`, below 0, and with a burst site it is refused with the
-reason. 0, the default, is the first difference. The sidecar's
+`--no-prewhiten`, below 0, with a burst site, and when the fit would need
+more memory than is free (about 0.7 GiB per order per million samples of
+the longest run) it is refused with the reason. 0, the default, is the first difference. The sidecar's
 `prewhitening` lists what each decimation level used. It is an expert
 option: it has not been shown to do better than the first difference.
 
