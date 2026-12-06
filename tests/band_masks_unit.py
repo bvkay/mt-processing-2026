@@ -119,8 +119,12 @@ True, `DecimationLevel` does not round-trip a `window_masks` assignment, or
 `transfer_function_helpers` lost `window_mask_for_band`. Either aurora: the
 STFT a band is cut from, recorded here during the unmasked run, does not
 have dims (time, frequency) with `time` a naive datetime64 whose first
-window at levels 0 and 1 is T0 exactly and whose first window after L's gap
-is T0 + 1600 s (each window's first sample, UTC, as both paths assume).
+window at levels 0 and 1 is T0 plus the lead and whose first window after
+L's gap is T0 + 1600 s plus the lead (each window's first sample, UTC, as
+both paths assume). The lead is the samples, at the level's rate, that the
+installed mth5's default pre-whitening drops from the start of a run,
+measured here on a short series (`prewhitening_lead`): 0 for mth5 0.6.9's
+central difference, 1 for the first difference of mth5 0.6.10 and later.
 """
 
 from __future__ import annotations
@@ -183,8 +187,32 @@ def the_test_band() -> tuple[float, float, float]:
     return 1.0 / np.sqrt(lo * hi), 1.0 / hi, 1.0 / lo
 
 
+def prewhitening_lead() -> int:
+    """Return the samples mth5's default pre-whitening drops from the start of a run, measured.
+
+    mth5's `apply_prewhitening` is called as the installed mth5 takes it (the
+    type on mth5 0.6.9, the STFT config from 0.6.10) on 16 samples, and the
+    position of its first output instant among the input's is returned.
+    """
+    import xarray as xr
+    from mt_metadata.processing.aurora import DecimationLevel
+    from mth5.processing.spectre.prewhitening import apply_prewhitening
+
+    stft = DecimationLevel().stft
+    t = np.datetime64("2023-09-22T00:00:00", "ns") + np.arange(16) * np.timedelta64(10_000_000, "ns")
+    ds = xr.Dataset({"hx": ("time", np.arange(16.0) ** 2)}, coords={"time": t})
+    if next(iter(inspect.signature(apply_prewhitening).parameters)) == "stft_config":
+        out, _results = apply_prewhitening(stft, ds)
+    else:
+        out = apply_prewhitening(stft.prewhitening_type, ds)
+    return int(np.flatnonzero(t == np.asarray(out.time.values)[0])[0])
+
+
+LEAD = prewhitening_lead()
+
+
 def level1_windows_in(a_s: float, b_s: float) -> tuple[int, int]:
-    """Count the level-1 windows from the window grid alone.
+    """Count the level-1 windows from the window grid alone (each run's first window `LEAD` samples in).
 
     Returns:
         tuple[int, int]: (windows overlapping [a_s, b_s), all level-1
@@ -194,8 +222,8 @@ def level1_windows_in(a_s: float, b_s: float) -> tuple[int, int]:
     length, step = n / fs1, hop / fs1
     hit = total = 0
     for a, b in cu.L_RUNS_S:
-        count = (int(round((b - a) * fs1)) - n) // hop + 1
-        starts = a + step * np.arange(count)
+        count = (int(round((b - a) * fs1)) - LEAD - n) // hop + 1
+        starts = a + LEAD / fs1 + step * np.arange(count)
         total += count
         hit += int(((starts < b_s) & (starts + length > a_s)).sum())
     return hit, total
@@ -409,16 +437,18 @@ def main() -> int:
             empty, empty_lines, _ = run(local, remote, [whole, nowhere])
 
     # the guard's STFT checks, on what the unmasked run's regression was given
-    t0 = np.datetime64(cu.T0.tz_convert(None).to_datetime64())
-    gap_end = np.datetime64(at(1600).tz_convert(None).to_datetime64())
     for level in (0, 1):
+        lead = pd.Timedelta(seconds=LEAD * 4 ** level / cu.FS)
+        t0 = np.datetime64((cu.T0 + lead).tz_convert(None).to_datetime64())
+        gap_end = np.datetime64((at(1600) + lead).tz_convert(None).to_datetime64())
         s = rec_none.stft[level]
         assert s["dims"] == ("time", "frequency") and s["x_dims"] == ("time", "frequency"), s["dims"]
         assert s["time"].dtype.kind == "M", s["time"].dtype
         assert s["time"][0] == t0, (level, s["time"][0], t0)
         assert s["time"][s["time"] >= gap_end][0] == gap_end, (level, s["time"][s["time"] >= gap_end][0])
     print(f"  guard: the STFT's dims {rec_none.stft[0]['dims']}, time {rec_none.stft[0]['time'].dtype} naive UTC; "
-          f"first windows at T0 and T0 + 1600 s on levels 0 and 1 (each window's first sample)")
+          f"first windows at T0 and T0 + 1600 s plus {LEAD} sample(s) of the level (the lead measured from "
+          f"mth5's pre-whitening) on levels 0 and 1 (each window's first sample)")
 
     periods = np.asarray(none.period)
     assert periods.size == 24, periods.size
