@@ -43,7 +43,10 @@ Usage:
     variant is not ``E7_f<hash of the notch>.h5``, its plan does not build
     that variant, `resolve` of E7 / RR does not name it "to build" or
     takes RR as virtual, or the Run options line of E7 / RR does not name
-    the notch for both.
+    the notch for both;
+  - (D) a `filters:` key in E7H's own survey.yaml entry is not refused, or
+    the refusal does not say that E7H takes none of E7's filters and that
+    its own go in filters.yaml under E7H.
 """
 
 from __future__ import annotations
@@ -238,6 +241,19 @@ def main() -> int:
         check(f"{tag} (A) Run options line of E7H / RRH names no filter and says raw archive",
               len(parts) == 2 and all("notch" not in p and "declares: none" in p and "raw archive" in p
                                       for p in parts), f"{parts}")
+
+    # (D) a filters: key in a burst site's own entry is refused, and the refusal names where its filters go
+    survey_yaml = write_survey("filters.yaml")
+    config = yaml.safe_load(survey_yaml.read_text(encoding="utf-8"))
+    config["sites"]["E7H"]["filters"] = HP
+    survey_yaml.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    try:
+        Survey.from_yaml(survey_yaml).site("E7H")
+        said = "no refusal"
+    except ValueError as exc:
+        said = str(exc)
+    check("(D) filters: in E7H's own entry is refused, pointing at filters.yaml under E7H",
+          "filters on a burst site" in said and "filters.yaml under E7H" in said and "none of E7's" in said, said)
     shutil.rmtree(SCRATCH, ignore_errors=True)
     print()
     print(f"FAIL  burst_filters_unit: {len(failed)} check(s)" if failed else "PASS  burst_filters_unit")

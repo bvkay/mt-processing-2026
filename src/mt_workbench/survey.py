@@ -1741,7 +1741,7 @@ class Survey:
         return config
 
     def _burst_site(self, name: str) -> SiteConfig:
-        """Return a burst site's settings: its recorded site's, under its own name.
+        """Return a burst site's settings: its recorded site's, filters apart, under its own name.
 
         The archive of a burst site is ingested from its recorded site's
         raw folder, so it carries that site's coils, dipoles and
@@ -1780,10 +1780,13 @@ class Survey:
         parent = str(own["bursts_of"])
         extra = sorted(k for k in own if k not in BURST_SITE_KEYS)
         if extra:
+            # filters are the one setting a burst site does not take from its recorded site
+            own_filters = (f". Filters are the exception: {name} takes none of {parent}'s, so declare its own in "
+                           f"filters.yaml under {name}" if "filters" in extra else "")
             raise ValueError(f"{name}: {', '.join(extra)} on a burst site (bursts_of {parent}): its archive is "
                              f"ingested from {parent}'s raw folder and logger stamps, so it takes {parent}'s "
                              f"settings; set them on {parent}. A burst site's entry holds only "
-                             f"{', '.join(BURST_SITE_KEYS)}")
+                             f"{', '.join(BURST_SITE_KEYS)}{own_filters}")
         if parent == name:
             raise ValueError(f"{name}: bursts_of names the site itself")
         if self.parent_of(parent) or self.bursts_parent(parent):
