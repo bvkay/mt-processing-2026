@@ -1184,6 +1184,31 @@ def burst_spectra(x: np.ndarray, pieces: list[tuple[int, int]], fs: float) -> tu
     return np.fft.rfftfreq(n, 1.0 / fs), out
 
 
+def burst_spectrogram(x: np.ndarray, pieces: list[tuple[int, int]], fs: float,
+                      per_decade: int = PER_DECADE) -> tuple[np.ndarray, np.ndarray]:
+    """Return one column per burst: each burst's own spectrum (`burst_spectra`) averaged into log-period bins.
+
+    The bins run from the Nyquist period to the burst's length, `per_decade`
+    to a decade as the cascade's; a bin holding no harmonic is dropped.
+
+    Args:
+        x (np.ndarray): The channel on the window's grid.
+        pieces (list of tuple): The bursts (`burst_pieces`), all one length.
+        fs (float): Sample rate in Hz.
+        per_decade (int): Bins per decade of period.
+
+    Returns:
+        tuple: (bin centre periods in s, density shaped (bursts, periods)).
+    """
+    n = pieces[0][1] - pieces[0][0]
+    _freqs, density = burst_spectra(x, pieces, fs)
+    # the top edge a hair past the burst's length, so its own first harmonic (n / fs) falls inside the last bin
+    idx, ok, counts, centres = _log_bins(n, fs, 2.0 / fs, n / fs * (1.0 + 1e-9), per_decade)
+    image = _bin_average(density[:, 1:], idx, ok, counts)
+    keep = counts > 0
+    return centres[keep], image[:, keep]
+
+
 def burst_psd(arrays: dict[str, np.ndarray], gaps: list[tuple[int, int]], fs0: float, channels,
               factor: int = PSD_FACTOR, n_stages: int = PSD_STAGES,
               min_bins: int = BURST_MIN_BINS) -> tuple[list, int]:

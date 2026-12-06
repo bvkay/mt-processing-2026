@@ -65,7 +65,9 @@ from mt_workbench.timefreq import (
     levels_plan,
     levels_to_grid,
     merge,
+    burst_pieces,
     burst_psd,
+    burst_spectrogram,
     power_db,
     psd_ladder,
 )
@@ -363,7 +365,10 @@ def compute_segment_qc(
     gap) the PSD is `mt_workbench.timefreq.burst_psd` instead: the mean of
     the bursts' own spectra, the local channels' bursts from the local
     segment's gaps and the remote's from the remote's, with no fill across
-    the gaps; `SegmentQC.bursts` counts the local bursts.
+    the gaps; `SegmentQC.bursts` counts the local bursts. Its local
+    channels' spectrograms have one column per burst, at the burst's
+    middle (`mt_workbench.timefreq.burst_spectrogram`), since every window
+    of the cascade touches a gap and is dropped.
 
     `cascade` and `psd_ladder` consume their input, so they receive copies
     and `segment` and `remote` are left unchanged: one float32 copy of every
@@ -430,6 +435,12 @@ def compute_segment_qc(
         t = pow_levels[comp][0][0]
         periods, image = levels_to_grid(pow_levels[comp], t)
         spectrograms[comp] = (t, periods, power_db(image))
+    pieces = burst_pieces(segment.gaps, record.n) if bursts else []
+    if pieces:  # a burst window: one column per burst, from each burst's own spectrum (the cascade drops them all)
+        t = np.array([(a + b) / 2.0 / record.sample_rate for a, b in pieces])
+        for comp in [c for c in channels if not c.startswith("r_")]:
+            periods, image = burst_spectrogram(record.arrays[comp], pieces, record.sample_rate)
+            spectrograms[comp] = (t, periods, power_db(image))
 
     psd_stages: list = []
     n_bursts = 0
