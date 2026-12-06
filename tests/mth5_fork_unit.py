@@ -52,9 +52,11 @@ Usage:
    `RunGroup.from_runts` and read back with `to_runts` and `time_slice` step
    their index by neither 100,000,000 ns (the known rounding: reported as not
    fixed for the installed package, a failure for the clone) nor
-   99,993,600 +- 1 ns; or the step is right but the run's or the channel's
-   sample rate is not 10.00064, a RunTS of hx and hy at 1.5 Hz does not step
-   by 666,666,666.7 +- 1 ns at 1.5 Hz (the rounding steps by 500,000,000 ns,
+   99,993,600 ns to within one count of the index's own unit (1 ns on an ns
+   index; 1000 ns on a us index, which mt-timeseries after 0.0.3 gives where
+   pandas reads microseconds from the stamps); or the step is right but the
+   run's or the channel's sample rate is not 10.00064, a RunTS of hx and hy at
+   1.5 Hz does not step by 666,666,666.7 ns to the same measure (the rounding steps by 500,000,000 ns,
    2 Hz), or the station of the 10.00064 Hz RunTS lists other channels than
    hx and hy (the rounding comes with ["auxiliary_default"]): a partial fix.
    Without the clone only the installed package is run;
@@ -286,11 +288,14 @@ def w_rate(tmp: str) -> dict:
         sliced = run.get_channel("hx").time_slice(start, n_samples=100)
         out = {"to_runts_step_ns": step_ns(back.dataset.time.values),
                "time_slice_step_ns": step_ns(sliced.data_array.time.values),
+               "to_runts_unit": np.datetime_data(back.dataset.time.values.dtype)[0],
+               "time_slice_unit": np.datetime_data(sliced.data_array.time.values.dtype)[0],
                "run_rate": float(back.run_metadata.sample_rate),
                "channel_rate": float(run.get_channel("hx").metadata.sample_rate)}
     finally:
         m.close_mth5()
     out.update({"step_15_ns": step_ns(run_15.dataset.time.values), "rate_15": float(run_15.sample_rate),
+                "step_15_unit": np.datetime_data(run_15.dataset.time.values.dtype)[0],
                 "channels_recorded": list(run_ts.station_metadata.channels_recorded),
                 "mt_timeseries": mt_timeseries.__file__})
     return {**_where(), **out}
@@ -450,15 +455,20 @@ def check_rate(fork, tmp: Path) -> None:
         if is_clone:
             assert Path(got["mt_timeseries"]).is_relative_to(mtts_clone), f"3. imported {got['mt_timeseries']}"
         steps = (got["to_runts_step_ns"], got["time_slice_step_ns"])
-        seen = (f"index steps {steps[0]:,.0f} ns (to_runts) / {steps[1]:,.0f} ns (time_slice), run rate "
-                f"{got['run_rate']:.7g}; 1.5 Hz: {got['step_15_ns']:,.0f} ns, rate {got['rate_15']:.7g}; station "
-                f"channels {got['channels_recorded']}")
+        units = (got["to_runts_unit"], got["time_slice_unit"])
+        # one count of each index's own unit, in ns: a stamp cannot be nearer than that to its instant
+        one = {"ns": 1.0, "us": 1e3, "ms": 1e6, "s": 1e9}
+        seen = (f"index steps {steps[0]:,.0f} ns on a {units[0]} index (to_runts) / {steps[1]:,.0f} ns on a "
+                f"{units[1]} index (time_slice), run rate {got['run_rate']:.7g}; 1.5 Hz: {got['step_15_ns']:,.0f} ns "
+                f"on a {got['step_15_unit']} index, rate {got['rate_15']:.7g}; station channels "
+                f"{got['channels_recorded']}")
         if all(s == 1e8 for s in steps) and not is_clone:
             print(f"  3. {label}: {seen}: not fixed ({got['mt_timeseries']})")
             continue
-        assert all(abs(s - want) <= 1.0 for s in steps), f"3. {label}: {seen}; want {want:,.1f} ns"
+        assert all(abs(s - want) <= one[u] for s, u in zip(steps, units)), f"3. {label}: {seen}; want {want:,.1f} ns"
         assert got["run_rate"] == FS_ODD and got["channel_rate"] == FS_ODD, f"3. {label}: partial fix: {got}"
-        assert abs(got["step_15_ns"] - 1e9 / 1.5) <= 1.0 and got["rate_15"] == 1.5, f"3. {label}: {seen}"
+        assert abs(got["step_15_ns"] - 1e9 / 1.5) <= one[got["step_15_unit"]] and got["rate_15"] == 1.5, \
+            f"3. {label}: {seen}"
         assert got["channels_recorded"] == ["hx", "hy"], f"3. {label}: {seen}"
         print(f"  3. {label}: {seen}")
 
