@@ -2,10 +2,13 @@
 """
 Unit test for the mtproc forks of mth5 and mt-metadata
 
-Tests the forks (branch `mtproc-fixes`) against stock mth5 0.6.9 and
-mt_metadata 1.0.10. The forks are the clones at MT_WORKBENCH_FORKS/mth5 (import
-name `mth5`) and MT_WORKBENCH_FORKS/mt-metadata (import name `mt_metadata`);
-MT_WORKBENCH_FORKS defaults to `_scratch.DEFAULT_FORKS`. Every check runs in a
+Tests the forks (branch `mtproc-fixes` for mth5 0.6.9 and mt_metadata 1.0.10,
+or the newer branches a second environment is built from) against the
+installed packages. The forks are the clones `_scratch.fork_clone` names: the
+source trees the installed mth5 and mt_metadata were built from, else
+MT_WORKBENCH_FORKS/mth5 (import name `mth5`) and MT_WORKBENCH_FORKS/mt-metadata
+(import name `mt_metadata`), MT_WORKBENCH_FORKS defaulting to
+`_scratch.DEFAULT_FORKS`. Every check runs in a
 fresh subprocess (`--worker`). The fork's run has PYTHONPATH=<mth5
 clone>;<mt-metadata clone>[;<mt-io clone>/src], then this process's own
 PYTHONPATH and src, ahead of site-packages. The mt-io clone is included
@@ -57,8 +60,10 @@ Usage:
    Without the clone only the installed package is run;
 4. no-harmonic band (issue 20): `Band(frequency_min=0.1575,
    frequency_max=0.1984).set_indices_from_frequencies(np.fft.rfftfreq(128,
-   0.1))` does not raise a ValueError naming "0.1575-0.1984 Hz" and the
-   spacing "0.078125 Hz" under the fork (stock raises a bare IndexError);
+   0.1))` does not raise a ValueError (or a subclass of it: mt_metadata
+   1.0.17 raises `BandHarmonicError`, a ValueError and an IndexError) naming
+   "0.1575-0.1984 Hz" and the spacing "0.078125 Hz" under the fork (stock
+   raises a bare IndexError);
 5. cost, when the installed packages are not the forks: on a synthetic 1 h,
    1000 Hz, five-channel float64 archive
    (144 MB), the fork's best wall time of `RunGroup.to_runts()`,
@@ -93,7 +98,10 @@ TIMED_OPS = ["to_runts", "to_runts_20min", "time_slice_20min"]
 
 def branch(path: Path) -> str:
     """Return a clone's checked-out branch, or the first 10 characters of a detached HEAD."""
-    head = path / ".git" / "HEAD"
+    git = path / ".git"
+    if git.is_file():  # a worktree: ".git" names its git directory
+        git = Path(git.read_text(encoding="utf-8").split("gitdir:", 1)[-1].strip())
+    head = git / "HEAD"
     text = head.read_text(encoding="utf-8").strip() if head.exists() else ""
     return text.rsplit("/", 1)[-1] if text.startswith("ref:") else text[:10]
 
@@ -298,7 +306,7 @@ def w_band() -> dict:
         band.set_indices_from_frequencies(np.fft.rfftfreq(128, 0.1))
         error = None
     except Exception as exc:
-        error = [type(exc).__name__, str(exc)]
+        error = [type(exc).__name__, str(exc), [c.__name__ for c in type(exc).__mro__]]
     return {**_where(), "error": error}
 
 
@@ -458,9 +466,9 @@ def check_rate(fork, tmp: Path) -> None:
 def check_band(fork) -> bool:
     """Run check 4: assert it on the fork and return whether the installed packages pass too."""
     got = run_worker(fork, "band")
-    assert got["error"] and got["error"][0] == "ValueError", f"4. fork: {got['error']}"
+    assert got["error"] and "ValueError" in got["error"][2], f"4. fork: {got['error']}"
     assert "0.1575-0.1984 Hz" in got["error"][1] and "0.078125 Hz" in got["error"][1], f"4. fork: {got['error']}"
-    line = f"Band 0.1575-0.1984 Hz on a 128-point 10 Hz window: ValueError '{got['error'][1]}'"
+    line = f"Band 0.1575-0.1984 Hz on a 128-point 10 Hz window: {got['error'][0]} (a ValueError) '{got['error'][1]}'"
     control = run_worker(None, "band")
     fixed = control["error"] == got["error"]
     line += "; installed: fixed too" if fixed else f"; installed: not fixed ({control['error']})"

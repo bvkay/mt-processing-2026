@@ -59,7 +59,8 @@ max_redescending_iterations 2, r0 1.5, u0 2.8, tolerance 0.005 (and
 say the same); with the tweaks `resolve()` makes of those four flags, any
 level is not window.type hamming with overlap round(num_samples * 0.5)
 (the long-window boost replaced), prewhitening_type "" (which mth5's
-`apply_prewhitening` must hand back untouched) with recoloring False and r0
+`apply_prewhitening`, called as the installed mth5 takes it, the type on
+0.6.9 and the STFT config from 0.6.10, must hand back untouched) with recoloring False and r0
 2.0, or any other value moved from the defaults above; a dpss taper does not
 build a finite taper of num_samples points on every level; or the config
 builds change the modification time of D02.h5 or E08.h5, or a second
@@ -185,6 +186,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import inspect
 import json
 import re
 import subprocess
@@ -458,6 +460,13 @@ def level_values(dec) -> dict:
             "r0": reg.r0, "u0": reg.u0, "tolerance": reg.tolerance}
 
 
+def prewhitened(apply_prewhitening, stft, ds):
+    """Return mth5's apply_prewhitening of `ds` under `stft`, called with the installed mth5's signature."""
+    if next(iter(inspect.signature(apply_prewhitening).parameters)) == "stft_config":
+        return apply_prewhitening(stft, ds)[0]  # mth5 0.6.10 and later: (stft_config, run_xrds) -> (dataset, results)
+    return apply_prewhitening(stft.prewhitening_type, ds)  # mth5 0.6.9: (prewhitening_type, run_xrds) -> dataset
+
+
 def test_tweaks_reach_every_decimation_level() -> None:
     import h5py
     import numpy as np
@@ -515,7 +524,7 @@ def test_tweaks_reach_every_decimation_level() -> None:
     for dec in levels:
         assert dec.stft.window.overlap == round(dec.stft.window.num_samples * 0.5),             (dec.decimation.level, dec.stft.window.overlap)
         assert level_values(dec) == TWEAKED, (dec.decimation.level, level_values(dec))
-        assert apply_prewhitening(dec.stft.prewhitening_type, ds) is ds, "prewhitening still applied"
+        assert prewhitened(apply_prewhitening, dec.stft, ds) is ds, "prewhitening still applied"
     apply_tweaks(configs["tweaked"], {"taper": "dpss"})
     for dec in levels:
         dec.stft.window._taper = None  # built lazily and cached: rebuild it as dpss

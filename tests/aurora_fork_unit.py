@@ -64,7 +64,12 @@ Usage:
 1. identity: in any band outside `huber_affected`, the fork's Z or Z error
    differs from the stock fixture's by more than `RTOL` of the band's largest
    |Z| (|Z error|); or, in a band of `huber_affected`, from the Huber-reset
-   stock run's; or the fork's `REPS` runs are not identical to each other;
+   stock run's; or the fork's `REPS` runs are not identical to each other.
+   The comparison with the stock fixture, and check 3, run only where the
+   installed mth5 and mt_metadata are the versions the fixtures were made
+   with (mth5 0.6.9, mt_metadata 1.0.10): mth5 0.6.10 changed the first
+   difference and its recolouring, and stock aurora 0.6.2 does not run on
+   it; elsewhere one line says they were not run and why;
 2. the per-band window masks on the config: `DecimationLevel.window_masks` =
    [[T0 + 1800 s, T0 + 3200 s, pmin, pmax]] (the burst) on every level,
    [pmin, pmax] the edges of level 1's second band (0.4525 s, the cascade
@@ -221,7 +226,11 @@ def worker(out: Path, local: Path, remote: Path, mode: str, edi_dir: Path | None
     else:
         raise ValueError(mode)
     seconds, cpu = time.perf_counter() - t0, time.process_time() - cpu0
+    import mt_metadata
+    import mth5
+
     meta = {"mode": mode, "aurora": aurora.__version__, "aurora_file": aurora.__file__,
+            "mth5": mth5.__version__, "mt_metadata": mt_metadata.__version__,
             "seconds": seconds, "cpu_seconds": cpu, "rss_before": rss_before, "peak": _peak_bytes(),
             "threads": os.environ.get("OPENBLAS_NUM_THREADS"), "mask": [start.isoformat(), end.isoformat(), pmin, pmax]}
     np.savez(out, periods=np.asarray(tf.period), z=np.asarray(tf.impedance.data),
@@ -438,13 +447,22 @@ def check_fork(fx: dict, info: dict, aurora_path: Path | None, clone_too: Path |
     want_z = np.where(np.isin(np.arange(24), list(affected))[:, None, None], fx["z_huber_reset"], fx["z"])
     want_e = np.where(np.isin(np.arange(24), list(affected))[:, None, None], fx["z_err_huber_reset"], fx["z_err"])
     assert np.array_equal(fork["periods"], fx["periods"]), "1. the fork's band periods differ from stock"
-    rz, re_ = worst_rel(fork["z"], want_z), worst_rel(fork["z_err"], want_e)
-    identical = [k for k in range(24) if np.array_equal(fork["z"][k], want_z[k]) and np.array_equal(fork["z_err"][k], want_e[k])]
-    bad = [(k, float(rz[k]), float(re_[k])) for k in range(24) if rz[k] > RTOL or re_[k] > RTOL]
-    assert not bad, f"1. bands off stock by more than {RTOL:g} (band, dZ, dZerr): {bad}"
-    print(f"  1. identity: {len(identical)} of 24 bands identical to stock (bands {sorted(affected)} to the "
-          f"Huber-reset stock run); largest difference {rz.max():.2e} of |Z|, {re_.max():.2e} of |Z error| "
-          f"(limit {RTOL:g})")
+    fixture_stack = {k: info["versions"][k] for k in ("mth5", "mt_metadata")}
+    same_stack = {k: meta.get(k) for k in fixture_stack} == fixture_stack
+    if same_stack:
+        rz, re_ = worst_rel(fork["z"], want_z), worst_rel(fork["z_err"], want_e)
+        identical = [k for k in range(24)
+                     if np.array_equal(fork["z"][k], want_z[k]) and np.array_equal(fork["z_err"][k], want_e[k])]
+        bad = [(k, float(rz[k]), float(re_[k])) for k in range(24) if rz[k] > RTOL or re_[k] > RTOL]
+        assert not bad, f"1. bands off stock by more than {RTOL:g} (band, dZ, dZerr): {bad}"
+        print(f"  1. identity: {len(identical)} of 24 bands identical to stock (bands {sorted(affected)} to the "
+              f"Huber-reset stock run); largest difference {rz.max():.2e} of |Z|, {re_.max():.2e} of |Z error| "
+              f"(limit {RTOL:g})")
+    else:
+        print(f"  1. identity with stock: NOT RUN here: the stock fixture was made on {fixture_stack}, this python "
+              f"has mth5 {meta.get('mth5')} and mt_metadata {meta.get('mt_metadata')} (mth5 0.6.10 changed the "
+              f"first difference and its recolouring; stock aurora 0.6.2 does not run on it); the fork's "
+              f"{REPS} runs are identical to each other")
 
     # 2. the config's per-band window masks: only the masked band moves, and as the runtime patch moves it
     k_mask = int(np.argmin(np.abs(fx["periods"] - 1.0 / np.sqrt(np.prod(_scheme_edges())))))
@@ -459,18 +477,21 @@ def check_fork(fx: dict, info: dict, aurora_path: Path | None, clone_too: Path |
 
     # 3. cost: memory against the stock numbers recorded with the fixtures; time against stock
     #    run alternately now when stock aurora is installed (the clone case), else against the record
-    secs = min(r["meta"]["seconds"] for r in runs)
-    inc = min(increment(r["meta"]) for r in runs)
-    stock_secs, where = info["best_seconds"], "recorded"
-    if stock_now:
-        stock_secs, where = min(r["meta"]["seconds"] for r in stock_now), "run alternately now"
-        print(f"     stock now (best of {REPS}): {stock_secs:.2f} s, peak increment "
-              f"{gib(min(increment(r['meta']) for r in stock_now))}; recorded {info['best_seconds']:.2f} s")
-    print(f"  3. cost (best of {REPS}): {secs:.2f} s against stock {stock_secs:.2f} s ({where}, "
-          f"{secs / stock_secs:.2f}x); peak increment {gib(inc)} against the recorded "
-          f"{gib(info['best_peak_increment'])} ({inc / info['best_peak_increment']:.2f}x)")
-    assert secs < stock_secs, "3. the fork is not faster than stock"
-    assert inc < info["best_peak_increment"], "3. the fork's peak memory increment is not below stock's"
+    if not same_stack:
+        print(f"  3. cost against stock: NOT RUN here: stock's numbers were recorded on {fixture_stack}")
+    else:
+        secs = min(r["meta"]["seconds"] for r in runs)
+        inc = min(increment(r["meta"]) for r in runs)
+        stock_secs, where = info["best_seconds"], "recorded"
+        if stock_now:
+            stock_secs, where = min(r["meta"]["seconds"] for r in stock_now), "run alternately now"
+            print(f"     stock now (best of {REPS}): {stock_secs:.2f} s, peak increment "
+                  f"{gib(min(increment(r['meta']) for r in stock_now))}; recorded {info['best_seconds']:.2f} s")
+        print(f"  3. cost (best of {REPS}): {secs:.2f} s against stock {stock_secs:.2f} s ({where}, "
+              f"{secs / stock_secs:.2f}x); peak increment {gib(inc)} against the recorded "
+              f"{gib(info['best_peak_increment'])} ({inc / info['best_peak_increment']:.2f}x)")
+        assert secs < stock_secs, "3. the fork is not faster than stock"
+        assert inc < info["best_peak_increment"], "3. the fork's peak memory increment is not below stock's"
 
     if clone_run is not None:  # reported for information
         same = np.array_equal(clone_run["z"], fork["z"]) and np.array_equal(clone_run["z_err"], fork["z_err"])

@@ -1281,11 +1281,11 @@ def cut_burst_samples(path: Path, walk: list[Burst]) -> int | None:
 def _read_bursts(path: Path) -> list[tuple[float, np.ndarray]]:
     """Read every burst of a `.td_24k` file through mt-io.
 
-    The installed mt-io's `read_phoenix` and `DecimatedSegmentedReader`
-    return the first burst only; its `DecimatedSegmentCollection` reads
-    them all, once, on a fresh reader (a second read of the same reader
-    returns none). The fork's `testing` branch makes `read_phoenix` return
-    them all; with it installed this is the one call to change.
+    Older mt-io's `read_phoenix` and `DecimatedSegmentedReader` return the
+    first burst only (docs/upstream_issues.md 44; newer mt-io reads them
+    all); `DecimatedSegmentCollection` reads them all in either, once, on a
+    fresh reader (a second read of the same reader returns none), so it is
+    the reader used.
 
     Args:
         path (Path): A `.td_24k` file.
