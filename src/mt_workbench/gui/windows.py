@@ -9,9 +9,13 @@ of a constant 7.2 million samples per channel: 2 h at 1000 Hz, 4 h at 500 Hz.
 `window_hours` caps the length to between half an hour and a day, so a 10 Hz
 EDL site (where 7.2 M samples would be 200 h) and a 1 Hz LEMI-424 get 24 h
 windows of 864,000 and 86,400 samples. Windows are laid from the record's
-grid start and the last one is shorter. A window with less than
-`MIN_COVERED_S` (10 minutes) of samples inside the runs, such as one in a gap
-between runs or a sliver at the end, is left out.
+grid start and the last one is shorter. A window is listed when it holds at
+least `MIN_COVERED_S` (10 minutes) of samples inside the runs, or samples of
+at least `MIN_BURSTS` (10) runs: a burst archive (one run per 2 s burst of a
+Phoenix receiver's 24 kHz files, every 30 s) holds 120 s of samples in a
+0.5 h window, in 60 runs. A window in a gap between runs or a sliver at the
+end of a continuous record (fewer than 10 minutes, in fewer than 10 runs)
+is left out.
 
 `window_list` walks the grid with `mt_workbench.gui.archive.run_slices`, the same
 run arithmetic the segment load uses, so a window's coverage matches what the
@@ -34,7 +38,8 @@ from mt_workbench.gui.archive import Grid, run_slices
 WINDOW_SAMPLES = 7_200_000  # per channel: 2 h at 1000 Hz, 4 h at 500 Hz
 MIN_HOURS = 0.5
 MAX_HOURS = 24.0
-MIN_COVERED_S = 600.0  # a window with fewer seconds of samples than this is left out
+MIN_COVERED_S = 600.0  # a window with fewer seconds of samples than this is left out ...
+MIN_BURSTS = 10  # ... unless it holds samples of at least this many runs (a burst archive's bursts)
 
 
 def window_hours(sample_rate: float) -> float:
@@ -48,7 +53,8 @@ def window_list(grid: Grid, station_group=None) -> list[tuple[pd.Timestamp, pd.T
 
     Windows are `window_hours(grid.sample_rate)` long from the grid start, the
     last one shorter. A window whose runs cover less than `MIN_COVERED_S` of
-    it is dropped.
+    it is dropped, unless samples of `MIN_BURSTS` runs or more lie in it (the
+    bursts of a burst archive).
 
     Args:
         grid (Grid): The station's grid.
@@ -68,8 +74,8 @@ def window_list(grid: Grid, station_group=None) -> list[tuple[pd.Timestamp, pd.T
     out = []
     for i0 in range(0, grid.n_samples, n_win):
         n = min(n_win, grid.n_samples - i0)
-        covered = sum(dst.stop - dst.start for _ds, dst, _src in run_slices(grid, station_group, comp, i0, n))
-        if covered >= MIN_COVERED_S * fs:
+        pieces = [dst.stop - dst.start for _ds, dst, _src in run_slices(grid, station_group, comp, i0, n)]
+        if sum(pieces) >= MIN_COVERED_S * fs or len(pieces) >= MIN_BURSTS:
             out.append((grid.time_at(i0 / fs / 3600.0), grid.time_at((i0 + n) / fs / 3600.0)))
     return out
 
