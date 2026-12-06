@@ -1,0 +1,340 @@
+{
+ "file": "run_options.png",
+ "crop_logical": [
+  8,
+  318,
+  889,
+  317
+ ],
+ "ratio": 2.0,
+ "png_px": [
+  1778,
+  634
+ ],
+ "orientation": "portrait",
+ "ui_line_height_mm_if_printed_at_page_width": 3.06,
+ "ui_line_height_mm_at_192_ppi_or_page_width": 3.06,
+ "markers": [
+  {
+   "n": 1,
+   "label": "Min period",
+   "read_from_widget": "0.0050 s",
+   "target": [
+    119,
+    353,
+    182,
+    25
+   ],
+   "marker": [
+    263.0,
+    365.0
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Max period",
+   "read_from_widget": "5000.0 s",
+   "target": [
+    403,
+    353,
+    183,
+    25
+   ],
+   "marker": [
+    548.5,
+    365.0
+   ]
+  },
+  {
+   "n": 3,
+   "label": "Periods per decade",
+   "read_from_widget": "10.0",
+   "target": [
+    699,
+    353,
+    182,
+    25
+   ],
+   "marker": [
+    843.0,
+    365.0
+   ]
+  },
+  {
+   "n": 4,
+   "label": "Notch (Hz)",
+   "read_from_widget": "50, 150",
+   "target": [
+    119,
+    384,
+    182,
+    24
+   ],
+   "marker": [
+    263.0,
+    395.0
+   ]
+  },
+  {
+   "n": 5,
+   "label": "Output tag suffix",
+   "read_from_widget": "tag suffix (optional), e.g. nofilt or try2",
+   "target": [
+    403,
+    384,
+    183,
+    24
+   ],
+   "marker": [
+    548.5,
+    395.0
+   ]
+  },
+  {
+   "n": 6,
+   "label": "Engine",
+   "read_from_widget": "aurora",
+   "target": [
+    699,
+    384,
+    182,
+    24
+   ],
+   "marker": [
+    843.0,
+    395.0
+   ]
+  },
+  {
+   "n": 7,
+   "label": "Window samples",
+   "read_from_widget": "128 samples",
+   "target": [
+    119,
+    414,
+    182,
+    25
+   ],
+   "marker": [
+    263.0,
+    426.0
+   ]
+  },
+  {
+   "n": 8,
+   "label": "Min bin",
+   "read_from_widget": "layout's own",
+   "target": [
+    403,
+    414,
+    183,
+    25
+   ],
+   "marker": [
+    548.5,
+    426.0
+   ]
+  },
+  {
+   "n": 9,
+   "label": "Min band windows",
+   "read_from_widget": "2",
+   "target": [
+    699,
+    414,
+    182,
+    25
+   ],
+   "marker": [
+    843.0,
+    426.0
+   ]
+  },
+  {
+   "n": 10,
+   "label": "use declared filters",
+   "read_from_widget": "",
+   "target": [
+    24,
+    445,
+    122,
+    21
+   ],
+   "marker": [
+    162.0,
+    455.0
+   ]
+  },
+  {
+   "n": 11,
+   "label": "apply masks.yaml",
+   "read_from_widget": "",
+   "target": [
+    24,
+    472,
+    195,
+    21
+   ],
+   "marker": [
+    235.5,
+    482.0
+   ]
+  },
+  {
+   "n": 12,
+   "label": "Advanced (aurora estimator)",
+   "read_from_widget": "Advanced (aurora estimator)",
+   "target": [
+    24,
+    499,
+    184,
+    23
+   ],
+   "marker": [
+    224.0,
+    510.0
+   ]
+  },
+  {
+   "n": 13,
+   "label": "Taper",
+   "read_from_widget": "hann",
+   "target": [
+    110,
+    528,
+    81,
+    24
+   ],
+   "marker": [
+    94.5,
+    539.0
+   ]
+  },
+  {
+   "n": 14,
+   "label": "Overlap",
+   "read_from_widget": "25 %",
+   "target": [
+    283,
+    528,
+    80,
+    25
+   ],
+   "marker": [
+    322.0,
+    512.5
+   ]
+  },
+  {
+   "n": 15,
+   "label": "Min windows",
+   "read_from_widget": "0",
+   "target": [
+    455,
+    528,
+    81,
+    25
+   ],
+   "marker": [
+    495.0,
+    512.5
+   ]
+  },
+  {
+   "n": 16,
+   "label": "pre-whitening (first difference)",
+   "read_from_widget": "",
+   "target": [
+    542,
+    530,
+    186,
+    21
+   ],
+   "marker": [
+    744.0,
+    540.0
+   ]
+  },
+  {
+   "n": 17,
+   "label": "Max iterations",
+   "read_from_widget": "10",
+   "target": [
+    110,
+    559,
+    81,
+    25
+   ],
+   "marker": [
+    150.0,
+    602.5
+   ]
+  },
+  {
+   "n": 18,
+   "label": "Redescending",
+   "read_from_widget": "2",
+   "target": [
+    283,
+    559,
+    80,
+    25
+   ],
+   "marker": [
+    322.0,
+    602.5
+   ]
+  },
+  {
+   "n": 19,
+   "label": "r0",
+   "read_from_widget": "1.50",
+   "target": [
+    455,
+    559,
+    81,
+    25
+   ],
+   "marker": [
+    495.0,
+    602.5
+   ]
+  },
+  {
+   "n": 20,
+   "label": "u0",
+   "read_from_widget": "2.80",
+   "target": [
+    628,
+    559,
+    80,
+    25
+   ],
+   "marker": [
+    667.0,
+    602.5
+   ]
+  },
+  {
+   "n": 21,
+   "label": "Tolerance",
+   "read_from_widget": "0.0050",
+   "target": [
+    801,
+    559,
+    80,
+    25
+   ],
+   "marker": [
+    840.0,
+    602.5
+   ]
+  }
+ ],
+ "survey": "curnamona_walk (W-lemi423 scratch), D02 rr E08",
+ "window_logical": [
+  1240,
+  900
+ ],
+ "estimator_block": "expanded"
+}

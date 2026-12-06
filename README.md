@@ -139,6 +139,7 @@ the archives in `mth5/`, the products in `tf/`, the figures in `qc/`, and
 
 ## Read more
 
+- [walkthrough.md](docs/guide/walkthrough.md): start here. From the install to a checked EDI, step by step with pictures, with a page each for LEMI-423, EDL PR6-24 and Phoenix.
 - [install.md](docs/guide/install.md): the environment and the forked libraries.
 - [commands.md](docs/guide/commands.md): the scripts, each with its usage and what it writes.
 - [products.md](docs/guide/products.md): the workspace, archives, product names, frame and declination.
