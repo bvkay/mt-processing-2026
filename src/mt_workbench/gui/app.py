@@ -470,10 +470,20 @@ class State(QObject):
         return "stack"
 
     def default_remote(self, site: str | None) -> str | None:
-        """`survey.yaml`'s declared remote for `site`, if it is a usable one."""
+        """`survey.yaml`'s declared remote for `site`, if it is a usable one.
+
+        A burst site that declares no remote of its own takes the burst
+        site of its recorded site's remote (`Survey.bursts_parent`), when
+        one is declared: a 24 kHz local needs a 24 kHz remote.
+        """
         if self.survey is None or not site:
             return None
         remote = self.survey.site(site).remote
+        parent = self.survey.bursts_parent(site)
+        if not remote and parent:
+            recorded = self.survey.site(parent).remote
+            remote = next((name for name in self.survey.site_names()
+                           if recorded and self.survey.bursts_parent(name) == recorded), None)
         if not remote:
             return None
         return remote if any(remote == n for _d, n in self.remote_choices(site)) else None

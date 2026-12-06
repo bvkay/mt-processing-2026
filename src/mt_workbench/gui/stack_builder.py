@@ -59,7 +59,7 @@ from PySide6.QtWidgets import (
 )
 
 from mt_workbench import _mantle_names, intersite, stacks
-from mt_workbench.bands import build_band_scheme
+from mt_workbench.bands import build_band_scheme, site_min_period
 from mt_workbench.ingest import variant_ready
 from mt_workbench.masks import is_stack, load_masks, masks_for_role, remote_masks
 from mt_workbench.process import ESTIMATOR_DEFAULTS, MIN_BAND_WINDOWS, TAPERS, ar_prewhitening_missing
@@ -490,7 +490,14 @@ class RunOptions(QGroupBox):
     """Settings a single run may change: the engine, the band kwargs, the ingest filters, the masks and the tag.
 
     The band controls start at the survey's `processing:` block
-    (`band_defaults`) and only a control moved off it becomes a flag. The
+    (`band_defaults`) and only a control moved off it becomes a flag. For
+    a station faster than the survey (a burst site at 24 kHz in a 150 Hz
+    survey, `set_station`) the min period box shows what the run will use,
+    the site's own (`mt_workbench.bands.site_min_period`, 1/6000 s at 24
+    kHz) at `FAST_DECIMALS`, and passes `--min-period` only when it is
+    changed from that; at the survey's rate the box and its flag are as
+    they were (four decimals, the flag when the box differs from the
+    survey's value). The
     third row holds the band layout and the floor: window samples
     (`--window-samples`, the FFT window of every decimation level), min bin
     (`--min-bin`, the lowest band edge of every decimated level in FFT
@@ -540,10 +547,15 @@ class RunOptions(QGroupBox):
         "ignored for both sites."
     )
 
+    FAST_DECIMALS = 8  # the min period box for a station faster than the survey: 1/6000 s reads 0.00016667
+
     def __init__(self, state, parent=None):
         super().__init__("Run options (survey defaults; only what you change is passed)", parent)
         self.state = state
         self.defaults: dict = {}
+        self._min_station = None  # the station the min period box was last set for (`set_station`)
+        self._min_own: float | None = None  # its own shortest period when it is faster than the survey, else None
+        self._min_shown = 0.0  # the value the box was set to for it
         self._tensor = False  # True while a tensor type is chosen on the Process tab (`set_tensor`)
         self._tips: dict = {}  # the tooltips `TENSOR_TIP` stands in for meanwhile
 
@@ -627,9 +639,13 @@ class RunOptions(QGroupBox):
     def reload(self) -> None:
         """Reset to the survey's band block with aurora, filters and masks on and no tag."""
         self.defaults = band_defaults(self.state.survey)
+        station, self._min_station, self._min_own = self._min_station, None, None
+        self.min_spin.setDecimals(4)
+        self.min_spin.setMinimum(0.0001)
         for spin, key in ((self.min_spin, "min_period"), (self.max_spin, "max_period"),
                           (self.decade_spin, "periods_per_decade")):
             spin.setValue(float(self.defaults[key]))
+        self.set_station(station)
         self.notch_edit.setText(notch_text(self.defaults["notch_frequencies"]))
         self.window_spin.setValue(int(self.defaults["window"]))
         self.min_bin_spin.setValue(self._min_bin_default())
@@ -639,6 +655,43 @@ class RunOptions(QGroupBox):
         self.tag_edit.clear()
         self.engine_combo.setCurrentText(self.ENGINES[0])
         self.advanced.reset()
+
+    def set_station(self, station) -> None:
+        """Set the min period box for a new station: its own shortest period when it is faster than the survey.
+
+        A station whose rate (`Survey.sample_rate_of`) is above the
+        survey's gets `mt_workbench.bands.site_min_period`, the period
+        scripts/process_rr.py takes for it without --min-period, at
+        `FAST_DECIMALS`. Going back to a station at the survey's rate puts
+        the survey's value back at four decimals. Between two stations at
+        the survey's rate, and for the same station again, the box is left
+        as it is.
+
+        Args:
+            station (str | None): The local station.
+        """
+        if station == self._min_station:
+            return
+        self._min_station = station
+        survey, own = self.state.survey, None
+        if survey is not None and station and station in survey.site_names() and self.defaults:
+            rate = survey.sample_rate_of(station)
+            if rate > survey.sample_rate:
+                own = site_min_period(rate, survey.sample_rate, float(self.defaults["min_period"]),
+                                      float(self.defaults["periods_per_decade"]),
+                                      int(survey.processing.get("factor", 4)))
+        if own is None and self._min_own is None:
+            return
+        self._min_own = own
+        if own is None:
+            self.min_spin.setDecimals(4)
+            self.min_spin.setMinimum(0.0001)
+            self.min_spin.setValue(float(self.defaults["min_period"]))
+        else:
+            self.min_spin.setDecimals(self.FAST_DECIMALS)
+            self.min_spin.setMinimum(10.0 ** -self.FAST_DECIMALS)
+            self.min_spin.setValue(own)
+        self._min_shown = self.min_spin.value()
 
     def _min_bin_default(self) -> float:
         """Return the min bin control's default: the survey's `min_bin:`, else 0, the layout's own."""
@@ -782,7 +835,9 @@ class RunOptions(QGroupBox):
     def flags(self) -> list[str]:
         """Return process_rr.py flags for the settings changed from the defaults.
 
-        Covers --min-period, --max-period, --per-decade, --notch,
+        Covers --min-period (for a station faster than the survey, only
+        when the box is changed from the site's own, `set_station`),
+        --max-period, --per-decade, --notch,
         --window-samples, --min-bin, --no-filters, --no-masks (when the pair
         has masks), --tag, --min-band-windows and the estimator flags; with
         MANTLE chosen, `--engine mantle`, `--no-masks` whenever the pair has
@@ -795,6 +850,10 @@ class RunOptions(QGroupBox):
         for flag, spin, key in (("--min-period", self.min_spin, "min_period"),
                                 ("--max-period", self.max_spin, "max_period"),
                                 ("--per-decade", self.decade_spin, "periods_per_decade")):
+            if spin is self.min_spin and self._min_own is not None:  # a faster station: changed from its own
+                if spin.value() != self._min_shown:
+                    out += [flag, f"{spin.value():.{self.FAST_DECIMALS}g}"]
+                continue
             if abs(spin.value() - float(self.defaults.get(key, spin.value()))) > 1e-9:
                 out += [flag, f"{spin.value():g}"]
         wanted = self.notch_edit.text().strip()

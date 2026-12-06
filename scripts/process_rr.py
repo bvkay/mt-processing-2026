@@ -304,6 +304,9 @@ MANTLE_WINDOW = ("refuse", "clip")
 # the band-scheme keys this CLI can override; anything else in the survey's
 # `processing:` block (factor, notch_fraction) is passed through
 BAND_KEYS = ("min_period", "max_period", "periods_per_decade", "notch_frequencies", "window", "min_bin")
+# the decimals the Process tab's min period box held before it showed a faster site's own (queues saved then pass
+# the survey's min_period rounded to them; `resolve` reads that as no --min-period on a faster site)
+OLD_BOX_DECIMALS = 4
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -799,7 +802,11 @@ def resolve(args, started) -> dict:
     derived site at the larger of the survey's and `rate_min_period`, a
     faster site (a burst site, a 1000 Hz site in a 150 Hz survey) at the
     shortest period of the survey's layout at or above `rate_min_period`.
-    `lowest_harmonic` is
+    On a faster site, a --min-period equal to the survey's min_period at
+    `OLD_BOX_DECIMALS` decimals (what the Process tab passed before it
+    showed the site's own, still in saved queues; at 24 kHz it leaves no
+    band scheme) is read as none: the site's own is applied and a line says
+    so. `lowest_harmonic` is
     the lowest band edge of the decimated levels in FFT harmonics
     (`mt_workbench.bands.lowest_harmonic` of the band kwargs at `sample_rate`).
 
@@ -871,10 +878,20 @@ def resolve(args, started) -> dict:
                 f"process {args.local}L against {args.remote}" if remote_rate < local_rate else "")
         raise RateMismatch(f"{args.local} is at {local_rate:g} Hz and {args.remote} at {remote_rate:g} Hz; aurora "
                            f"needs one sample rate for both{hint}")
-    if args.min_period is None and local_rate != survey.sample_rate:
-        scheme_kwargs["min_period"] = site_min_period(local_rate, survey.sample_rate, scheme_kwargs["min_period"],
+    # the survey's min_period at the Process tab's old four decimals (a queue saved before the tab showed a
+    # faster site's own) on a faster site: the site's own is applied, as with no --min-period
+    survey_min = float(survey.processing.get("min_period", defaults["min_period"]))
+    old_box = (args.min_period is not None and local_rate > survey.sample_rate
+               and round(float(args.min_period), OLD_BOX_DECIMALS) == round(survey_min, OLD_BOX_DECIMALS))
+    if (args.min_period is None or old_box) and local_rate != survey.sample_rate:
+        scheme_kwargs["min_period"] = site_min_period(local_rate, survey.sample_rate, survey_min,
                                                       scheme_kwargs["periods_per_decade"],
                                                       scheme_kwargs.get("factor", 4))
+    if old_box:
+        print(f"--min-period {args.min_period:g} is the survey's min_period {survey_min:g} at the Process tab's old "
+              f"{OLD_BOX_DECIMALS} decimals; {args.local} is at {local_rate:g} Hz, faster than the survey's "
+              f"{survey.sample_rate:g} Hz, so its own shortest period {scheme_kwargs['min_period']:.8g} s is used "
+              f"(leave --min-period out for that)", flush=True)
 
     # every declared recorded site, its raw folder found or not (`recorded_site_folders`)
     raw_sites = recorded_site_folders(survey)
