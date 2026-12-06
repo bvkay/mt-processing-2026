@@ -889,11 +889,7 @@ def apply_tweaks(config, tweaks: dict | None):
             if window.num_samples / float(dec.decimation.sample_rate) > LONG_WINDOW_SECONDS:
                 window.overlap = int(round(window.num_samples * float(tweaks["overlap_pct_long"]) / 100.0))
         if "prewhiten" in tweaks and not tweaks["prewhiten"]:
-            # mt_metadata 1.0.10's validator accepts "first difference" or
-            # "other", and mth5's apply_prewhitening/apply_recoloring read an
-            # empty type as "none", so the empty type is written past the validator
-            stft.__dict__["prewhitening_type"] = ""
-            stft.recoloring = False
+            prewhitening_off(stft)
         if "min_windows" in tweaks:
             stft.min_num_stft_windows = int(tweaks["min_windows"])
         if "max_iterations" in tweaks:
@@ -904,6 +900,53 @@ def apply_tweaks(config, tweaks: dict | None):
             if key in tweaks:
                 setattr(reg, key, float(tweaks[key]))
     return config
+
+
+def prewhitening_type(stft) -> str:
+    """Return the pre-whitening type of an aurora STFT config as text, "" for none.
+
+    Args:
+        stft: A decimation level's ``stft`` (mt_metadata
+            ``ShortTimeFourierTransform``).
+
+    Returns:
+        str: "first difference", "ARMA", "other", or "" when off.
+    """
+    value = getattr(stft, "prewhitening_type", None)
+    value = getattr(value, "value", value)
+    return "" if value in (None, "none") else str(value)
+
+
+def prewhitening_off(stft) -> None:
+    """Turn an aurora STFT config's pre-whitening and recolouring off, and check that they are.
+
+    mt_metadata from 1.0.14 holds the type in ``stft.prewhitening.type``,
+    with ``prewhitening_type`` a property over it that accepts "" (none).
+    mt_metadata 1.0.10 holds it in a field whose validator refuses "", while
+    mth5's apply_prewhitening / apply_recoloring of that time read an empty
+    type as none, so there the empty type is written past the validator
+    into the instance's ``__dict__`` (on 1.0.14 and later such a write is
+    hidden by the property and does nothing, hence the plain assignment
+    first and the read back after).
+
+    Args:
+        stft: A decimation level's ``stft``, changed in place.
+
+    Raises:
+        RuntimeError: If the config still reads pre-whitening or recolouring
+            on after the change.
+    """
+    try:
+        stft.prewhitening_type = ""
+    except ValueError:  # pydantic's ValidationError is a ValueError: mt_metadata 1.0.10
+        stft.__dict__["prewhitening_type"] = ""
+    stft.recoloring = False
+    nested = getattr(getattr(stft, "prewhitening", None), "type", None)
+    nested = getattr(nested, "value", nested)
+    if prewhitening_type(stft) or nested not in (None, "", "none") or stft.recoloring:
+        raise RuntimeError(f"pre-whitening still on after turning it off: prewhitening_type "
+                           f"{prewhitening_type(stft)!r}, prewhitening.type {nested!r}, recoloring "
+                           f"{stft.recoloring!r}; this mt_metadata keeps the type elsewhere")
 
 
 def overlap_table(config) -> list[dict]:
