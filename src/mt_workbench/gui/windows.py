@@ -17,11 +17,14 @@ Phoenix receiver's 24 kHz files, every 30 s) holds 120 s of samples in a
 end of a continuous record (fewer than 10 minutes, in fewer than 10 runs)
 is left out.
 
-`window_list` walks the grid with `mt_workbench.gui.archive.run_slices`, the same
-run arithmetic the segment load uses, so a window's coverage matches what the
-load will fill. It needs the station's h5py group for the dataset lengths and
-opens the archive read-only when none is given (`tests/windows_unit.py`
-passes a fake). The module has no Qt dependency.
+`window_list` reads no file. Each run's first grid sample and its length come
+from the grid's run list (`mt_workbench.gui.archive.run_bounds`): the run's
+start and the time of its last sample, placed on the grid with the same
+arithmetic `mt_workbench.gui.archive.run_slices` uses, so a window's coverage
+matches what the segment load will fill wherever the stored run ends are
+right. A burst archive of 6000 runs is listed in well under a second where a
+walk that opened every run's dataset for every window took half a minute.
+The module has no Qt dependency.
 
 @author: ben kay (ben@auscope.org.au)
 
@@ -30,10 +33,10 @@ passes a fake). The module has no Qt dependency.
 
 from __future__ import annotations
 
-import h5py
+import numpy as np
 import pandas as pd
 
-from mt_workbench.gui.archive import Grid, run_slices
+from mt_workbench.gui.archive import Grid, run_bounds
 
 WINDOW_SAMPLES = 7_200_000  # per channel: 2 h at 1000 Hz, 4 h at 500 Hz
 MIN_HOURS = 0.5
@@ -54,28 +57,27 @@ def window_list(grid: Grid, station_group=None) -> list[tuple[pd.Timestamp, pd.T
     Windows are `window_hours(grid.sample_rate)` long from the grid start, the
     last one shorter. A window whose runs cover less than `MIN_COVERED_S` of
     it is dropped, unless samples of `MIN_BURSTS` runs or more lie in it (the
-    bursts of a burst archive).
+    bursts of a burst archive). A run's samples in a window are its span on
+    the grid by `run_bounds`, clipped to the window; no file is opened.
 
     Args:
         grid (Grid): The station's grid.
-        station_group: The station's h5py group, whose run groups hold the
-            datasets `run_slices` measures. When None, the archive is opened
-            read-only for the walk and closed again.
+        station_group: No longer needed and not read; kept so that callers
+            passing the station's h5py group still work.
 
     Returns:
         list[tuple[pd.Timestamp, pd.Timestamp]]: (start, end) UTC per window.
     """
-    if station_group is None:
-        with h5py.File(grid.path, "r") as handle:
-            return window_list(grid, handle[grid.group])
     fs = grid.sample_rate
     n_win = int(round(window_hours(fs) * 3600.0 * fs))
-    comp = grid.comps[0]
+    first, length = run_bounds(grid)
+    stop = first + length
     out = []
     for i0 in range(0, grid.n_samples, n_win):
         n = min(n_win, grid.n_samples - i0)
-        pieces = [dst.stop - dst.start for _ds, dst, _src in run_slices(grid, station_group, comp, i0, n)]
-        if sum(pieces) >= MIN_COVERED_S * fs or len(pieces) >= MIN_BURSTS:
+        pieces = np.minimum(stop, i0 + n) - np.maximum(first, i0)
+        held = pieces > 0
+        if int(pieces[held].sum()) >= MIN_COVERED_S * fs or int(held.sum()) >= MIN_BURSTS:
             out.append((grid.time_at(i0 / fs / 3600.0), grid.time_at((i0 + n) / fs / 3600.0)))
     return out
 

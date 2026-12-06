@@ -40,9 +40,11 @@ file with h5py and builds no mth5 or mt_metadata object, so it costs a few
 milliseconds where `load_grid` takes about 0.13 s; the Process and
 Cross-powers tabs' window bars read every archive's span this way.
 
-`run_slices` maps each run's samples onto the grid.
-`mt_workbench.gui.windows.window_list` walks it to find a station's windows and
-`load_segment` fills a window through it.
+`run_slices` maps each run's samples onto the grid and `load_segment` fills a
+window through it; it opens only the runs that can lie in the window.
+`run_bounds` gives each run's place and length on the grid from `Grid.runs`
+alone, which `mt_workbench.gui.windows.window_list` uses to find a station's
+windows without opening the file.
 
 @author: ben kay (ben@auscope.org.au)
 
@@ -57,6 +59,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import h5py
+import numpy as np
 import pandas as pd
 from mth5.helpers import validate_name
 from mth5.mth5 import MTH5
@@ -306,11 +309,42 @@ def read_span(mth5_path: str | Path, survey_name: str, station: str) -> tuple[pd
     return t0, t0 + pd.Timedelta(seconds=n / sample_rate)
 
 
+def run_bounds(grid: Grid) -> tuple[np.ndarray, np.ndarray]:
+    """Return each run's first grid sample and its length, from `grid.runs` alone.
+
+    A run starts at grid sample `round((start - t0) * fs)` and holds
+    `round((end - start) * fs) + 1` samples, `end` being the time of its last
+    sample. No file is read, so the length is the dataset's own only when the
+    stored run end is right.
+
+    Args:
+        grid (Grid): The station's grid.
+
+    Returns:
+        tuple[np.ndarray, np.ndarray]: (first grid sample, number of samples)
+        per run, int64, in the order of `grid.runs`.
+    """
+    fs = grid.sample_rate
+    first = [int(round((start - grid.t0).total_seconds() * fs)) for _id, start, _end in grid.runs]
+    length = [int(round((end - start).total_seconds() * fs)) + 1 for _id, start, end in grid.runs]
+    return np.array(first, dtype=np.int64), np.array(length, dtype=np.int64)
+
+
 def run_slices(grid: Grid, station_group, comp: str, i_win: int, n_win: int):
     """Yield the part of each run that overlaps a window of the grid.
 
     A run starts at grid sample `round((start - t0) * fs)`; its overlap with
-    the window is clipped to both.
+    the window is clipped to both, the run's length being its dataset's.
+
+    Only the runs that can lie in the window are opened: a run is passed
+    over, its dataset never looked up, when it starts at or after the
+    window's end, or when its last sample by `grid.runs` (`run_bounds`) lies
+    more than one second of samples before the window's start. A burst
+    archive of thousands of runs therefore opens the few dozen of a window,
+    not all of them. What is yielded equals what a walk that opens every
+    run yields for every archive whose datasets end no more than one second
+    after the stored run ends; a run whose dataset reaches further into the
+    window than that is missed.
 
     Args:
         grid (Grid): The station's grid.
@@ -321,12 +355,14 @@ def run_slices(grid: Grid, station_group, comp: str, i_win: int, n_win: int):
 
     Yields:
         tuple: (h5py dataset, slice into the window, slice into the run) for
-        each run that overlaps the window.
+        each run that overlaps the window, in the order of `grid.runs`.
     """
-    fs = grid.sample_rate
-    for run_id, run_start, _ in grid.runs:
+    first, length = run_bounds(grid)
+    near = (first < i_win + n_win) & (first + length - 1 >= i_win - grid.sample_rate)
+    for k in np.flatnonzero(near):
+        run_id = grid.runs[k][0]
+        i0 = int(first[k])
         dataset = station_group[run_id][comp]
-        i0 = int(round((run_start - grid.t0).total_seconds() * fs))
         a = max(i_win, i0)
         b = min(i_win + n_win, i0 + dataset.shape[0])
         if b > a:
