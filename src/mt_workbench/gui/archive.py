@@ -2,8 +2,11 @@
 """
 MTH5 archive geometry for display
 
-`load_grid` opens an archive read-only, reads the station's run metadata and
-closes the file before it returns. It reads no samples. The resulting `Grid`
+`load_grid` opens an archive read-only, reads the station's run periods from
+the HDF5 attributes and the first run's channel metadata, and closes the file
+before it returns. It reads no samples and does not build the station's
+metadata, whose Run object per run takes seconds for a burst archive of
+thousands of runs. The resulting `Grid`
 holds the sample grid, the runs, the scalar channel gains and the station's
 HDF5 group path. The Time Series tab's tree uses it to list a station's
 windows (`mt_workbench.gui.windows`), and `mt_workbench.gui.segment.load_segment` uses it
@@ -63,8 +66,9 @@ import numpy as np
 import pandas as pd
 from mth5.helpers import validate_name
 from mth5.mth5 import MTH5
+from mth5.utils.exceptions import MTH5Error
 
-from mt_workbench.timefreq import _real_runs, _real_runs_h5, _scalar_gain
+from mt_workbench.timefreq import _real_runs_h5, _scalar_gain
 from mt_workbench.gui import channels
 
 
@@ -139,23 +143,51 @@ def _open(mth5_path: Path) -> MTH5:
     return handle
 
 
+def _station_h5(handle: MTH5, station: str, survey: str) -> h5py.Group:
+    """Return a station's h5py group through an open MTH5, without reading its metadata.
+
+    `MTH5.get_station` builds the station's metadata, with a Run object for
+    every run it lists: about 5 s for a burst archive of 6000 runs. The group
+    is reached here by the path `get_station` looks up (`MTH5._make_h5_path`:
+    both names made group names with `mth5.helpers.validate_name`) under the
+    file's /Experiment group. A file of another version than 0.2.0 is read
+    through `get_station`.
+
+    Raises:
+        MTH5Error: If the archive holds no such station under `survey`, as
+            `get_station` raises.
+    """
+    if handle.file_version != "0.2.0":
+        return handle.get_station(station, survey=survey).hdf5_group
+    root = handle.experiment_group.hdf5_group
+    try:
+        return root[f"Surveys/{validate_name(survey)}/Stations/{validate_name(station)}"]
+    except KeyError:
+        raise MTH5Error(f"Could not find station {station}") from None
+
+
 def _grid(handle: MTH5, station: str, survey: str, comps):
     """Read the grid geometry of a station from an open MTH5.
+
+    The runs, the first run's channels and the last run's length are read
+    from the station's HDF5 group (`_station_h5`), the sample rate from the
+    first run's first channel's metadata (`MTH5.get_channel`); the station's
+    metadata is not built.
 
     Returns:
         tuple: (runs, channels to draw, sample rate, t0, number of samples,
         HDF5 group path).
 
     Raises:
+        MTH5Error: If the archive holds no such station under `survey`.
         ValueError: If the station has no runs with data, or none of the
             requested channels are in the archive.
     """
-    station_group = handle.get_station(station, survey=survey)
-    runs = _real_runs(station_group)
+    group = _station_h5(handle, station, survey)
+    runs = _real_runs_h5(group)
     if not runs:
         raise ValueError(f"{station}: no runs with data")
-    available = station_group.get_run(runs[0][0]).groups_list
-    comps = channels.display(available, comps)
+    comps = channels.display(list(group[runs[0][0]]), comps)
     if not comps:
         raise ValueError(f"{station}: none of the requested channels are in the archive")
     sample_rate = float(
@@ -163,9 +195,9 @@ def _grid(handle: MTH5, station: str, survey: str, comps):
     )
     t0 = runs[0][1]
     last_id, last_start, _ = runs[-1]
-    n_last = handle.get_channel(station, last_id, comps[0], survey).hdf5_dataset.shape[0]
+    n_last = group[last_id][comps[0]].shape[0]
     n = int(round((last_start - t0).total_seconds() * sample_rate)) + n_last
-    return runs, comps, sample_rate, t0, n, station_group.hdf5_group.name
+    return runs, comps, sample_rate, t0, n, group.name
 
 
 # kept Grids: (resolved path, survey, station, channel choice) -> (stamp, Grid)
