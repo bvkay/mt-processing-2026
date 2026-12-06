@@ -78,6 +78,13 @@ prints, per site, the columns mt-io reads from the first file (the B423
 record's Bx By Bz Ex Ey, stored as hx hy hz ex ey) next to the declared set,
 and warns when a declared channel is not among them.
 
+A Phoenix site folder that holds burst files (`.td_24k`,
+`mt_workbench.instruments.PHOENIX_BURSTS`) also gets its burst site, the
+entry ``<site>H`` with `bursts_of: <site>` and the sample rate of the first
+burst file's header, written after the site's entry
+(`Survey.missing_burst_sites`). A re-run adds the burst site of a site
+that has an entry and none yet.
+
 For an Orange Box site the facts are the box named by the logger report
 (``HFM<n>-RPT.TXT``, "High Frequency Magnetometer Number <n>", box 2 for
 number 0, written as serial "hfm2"), the span from the first header to the
@@ -710,6 +717,33 @@ def print_sites(sites: dict, facts: dict, recorder: dict, own: dict, channels: l
             print(f"  WARNING {exc}")
 
 
+def with_bursts(sites: dict, bursts: dict) -> dict:
+    """Return the entries with each burst site placed after its recorded site; one whose site is not here goes last.
+
+    Args:
+        sites (dict): The entries being written.
+        bursts (dict): {burst site: entry} from `Survey.missing_burst_sites`.
+
+    Returns:
+        dict: The entries in their order of writing.
+    """
+    out = {}
+    for site, entry in sites.items():
+        out[site] = entry
+        out.update({name: b for name, b in bursts.items() if b["bursts_of"] == site})
+    out.update({name: b for name, b in bursts.items() if name not in out})
+    return out
+
+
+def print_bursts(bursts: dict, notes: list[str]) -> None:
+    """Print the burst sites added and the Phoenix sites with burst files left without one."""
+    if bursts:
+        print(f"added {len(bursts)} burst site(s): " + ", ".join(
+            f"{name} (bursts_of {b['bursts_of']}, {b['sample_rate']:g} Hz)" for name, b in bursts.items()))
+    for note in notes:
+        print(f"  WARNING {note}")
+
+
 def print_skipped(data_root: Path, found: dict, workspace: Path) -> None:
     """Print the folders under data_root that are not sites: no file of a recorder mt-workbench reads.
 
@@ -855,17 +889,21 @@ def add_sites(args, data_root: Path, out: Path) -> int:
     for site, values in asked.items():  # a site with an entry that the table gives a position it did not have
         if {"latitude", "longitude"} & set(values):
             values.update(fill_declination({**held[site], **values}))
+    # a Phoenix site folder with burst files and no burst site, new or with an entry already: its <site>H
+    bursts, burst_notes = survey.missing_burst_sites(found)
     try:
-        result = survey_file.edit(out, add=sites, sites=asked)
+        result = survey_file.edit(out, add=with_bursts(sites, bursts), sites=asked)
     except survey_file.SurveyFileRefused as exc:
         print(f"ERROR {exc}")
         return 2
 
-    added, changed = list(result.made["add"]), list(result.made["sites"])
+    added = [name for name in result.made["add"] if name not in bursts]
+    changed = list(result.made["sites"])
     left = f"left as they are: {len(entries) - len(changed)} site(s) with an entry"
     print_sites(sites, facts, recorder, own, channels, survey.sample_rate)
     print(f"added {len(added)} site(s): {', '.join(added)}; {left}" if added else
-          "nothing to add: every site folder has an entry")
+          "nothing to add: every site folder has an entry" + (", but not every burst site" if bursts else ""))
+    print_bursts(bursts, burst_notes)
     if added:
         print(declination_line(sites, out))
     if changed:
@@ -1010,6 +1048,8 @@ def main(argv=None) -> int:
                   (f" (command line said {args.timezone})" if args.timezone else ""))
             timezone = zone
     add_declinations(sites)
+    # each Phoenix site folder with burst files gets its burst site <site>H after it (bursts_of, the files' rate)
+    bursts, burst_notes = probe.missing_burst_sites(found)
 
     head = HEAD.format(
         name=scalar(args.name), instrument=instrument,
@@ -1044,7 +1084,7 @@ def main(argv=None) -> int:
     # the entries go in as every later edit writes them: one key per line, a list in flow style, and no
     # value that equals defaults:
     try:
-        text, _made, _summary = survey_file.plan(head + "sites:\n", add=sites)
+        text, _made, _summary = survey_file.plan(head + "sites:\n", add=with_bursts(sites, bursts))
     except survey_file.SurveyFileRefused as exc:
         print(f"ERROR {exc}; nothing written")
         return 2
@@ -1079,6 +1119,7 @@ def main(argv=None) -> int:
         print(f"  {site}: recorder.ini sets channel_n_high_gain=1 for {' '.join(flags)}: informational; "
               f"electric_gain {electric_gain:g} is declared from the field notes, not read from recorder.ini")
     print_sites(sites, facts, recorder, own, channels, sample_rate)
+    print_bursts(bursts, burst_notes)
     print(declination_line(sites, out))
     print("next: set the dipole lengths and azimuths (degrees from magnetic north) of the sites that differ from "
           "the usual values, on the GUI's Metadata tab or with --site-table; with legacy EDIs, run "

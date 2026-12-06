@@ -1501,6 +1501,65 @@ class Survey:
         """
         return self.bursts_parent(site) or site
 
+    def missing_burst_sites(self, found: dict[str, Path], read_rate: bool = True) -> tuple[dict, list[str]]:
+        """Return the burst sites to declare beside the Phoenix sites whose folders hold burst files.
+
+        A Phoenix site folder (`instrument_of`) with a `.td_24k` file
+        (`mt_workbench.instruments.phoenix_burst_file`) and no entry whose
+        `bursts_of:` names it gets ``<site>H``: ``bursts_of: <site>`` and the
+        sample rate of its first burst file's header. A site whose
+        ``<site>H`` name is taken by another entry or folder, or whose burst
+        file is unreadable or at another rate than `BURST_RATE`, gets a note
+        instead.
+
+        Args:
+            found (dict[str, Path]): Site name to folder (`site_dirs`), the
+                folders with no entry included.
+            read_rate (bool): Read each burst file's header for its rate;
+                False lists the names only (with `BURST_RATE` as the rate) and
+                opens no file.
+
+        Returns:
+            tuple[dict, list[str]]: ({burst site: {"bursts_of": site,
+            "sample_rate": rate}}, in the order of `found`; one note per site
+            left out).
+        """
+        from .instruments import phoenix_burst_file, phoenix_header
+
+        declared = {str(entry.get("bursts_of")) for entry in self._sites.values()
+                    if isinstance(entry, dict) and entry.get("bursts_of")}
+        names = {str(name) for name in self._sites} | set(found)
+        out, notes = {}, []
+        for site, folder in found.items():
+            if site in declared or self.bursts_parent(site) or self.parent_of(site):
+                continue
+            try:
+                if self.instrument_of(site) != "phoenix":
+                    continue
+            except ValueError:
+                continue
+            burst = phoenix_burst_file(folder)
+            if burst is None:
+                continue
+            name = f"{site}H"
+            if name in names:
+                notes.append(f"{site}: holds burst files, but {name} is already a site that is not its bursts: "
+                             f"declare the burst site by hand (bursts_of: {site})")
+                continue
+            rate = BURST_RATE
+            if read_rate:
+                try:
+                    rate = float(phoenix_header(burst)["sample_rate"])
+                except (OSError, ValueError) as exc:
+                    notes.append(f"{site}: burst file {burst.name} unreadable ({exc}): no burst site declared")
+                    continue
+                if rate != BURST_RATE:
+                    notes.append(f"{site}: burst file {burst.name} is at {rate:g} Hz, not the {BURST_RATE:g} Hz a "
+                                 f"burst site takes: no burst site declared")
+                    continue
+            out[name] = {"bursts_of": site, "sample_rate": rate}
+        return out, notes
+
     def sample_rate_of(self, site: str) -> float:
         """Return the sample rate of a site's archive in Hz.
 

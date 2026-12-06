@@ -12,6 +12,10 @@ on a LEMI-423, stacked with no gap on one x axis in minutes since the
 window's start (tick labels on the bottom image only), with the view locked
 to the window and the period range (`qc_plots.lock_view`).
 
+On a burst site's window each column is one burst's own spectrum
+(`mt_workbench.timefreq.burst_spectrogram`), drawn at the burst's middle
+across to the next, and the title counts the bursts.
+
 The controls are the colour scale (robust 2-98 %, the
 figure's default; wide; tight; full) and "relative to median", which shows
 each period's dB relative to its median over the window, so a noisy stretch
@@ -145,4 +149,6 @@ class SpectrogramTab(QWidget):
             image.set(t_s / 60.0, periods, db, percentile_levels(db, scale), qc.duration_s / 60.0)
         list(self.images.values())[-1].plot.setLabel("bottom", time_label(qc.t0))
         mode = "dB relative to each period's median" if relative else "power density, dB"
-        self.title_label.setText(f"{window_title(qc)}  -  {mode}, colour scale {scale}")
+        bursts = getattr(qc, "bursts", 0)
+        each = f", one column per burst ({bursts} bursts)" if bursts else ""
+        self.title_label.setText(f"{window_title(qc)}  -  {mode}{each}, colour scale {scale}")

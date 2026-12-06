@@ -1124,6 +1124,141 @@ def psd_ladder(
     return stages
 
 
+# ---------------------------------------------------------------- bursts
+
+BURST_MIN_SAMPLES = 256  # a stretch of samples between gaps shorter than this is not taken for a burst
+BURST_MIN_BINS = 50  # a burst PSD stage is kept while its band up to Nyquist holds this many bins
+
+
+def burst_pieces(gaps: list[tuple[int, int]], n: int,
+                 min_samples: int = BURST_MIN_SAMPLES) -> list[tuple[int, int]]:
+    """Return the bursts of a gated record: the stretches between gaps of the most common length.
+
+    A burst archive holds one run per burst, so on the window's grid the
+    bursts are the stretches no gap covers. A burst cut by the window's
+    edge is shorter than the others and is left out, so every burst taken
+    has the same length and the same frequency bins.
+
+    Args:
+        gaps (list of tuple): [start, stop) sample ranges with no data.
+        n (int): Number of samples on the grid.
+        min_samples (int): Fewest samples a burst holds.
+
+    Returns:
+        list of tuple: [start, stop) of each burst, in time order.
+    """
+    pieces = [(a, b) for a, b in _complement(gaps, n) if b - a >= min_samples]
+    if not pieces:
+        return []
+    lengths = pd.Series([b - a for a, b in pieces])
+    keep = int(lengths.value_counts().idxmax())
+    return [(a, b) for a, b in pieces if b - a == keep]
+
+
+def burst_spectra(x: np.ndarray, pieces: list[tuple[int, int]], fs: float) -> tuple[np.ndarray, np.ndarray]:
+    """Return the one-sided power density of each burst of a channel, transformed whole.
+
+    Each burst is linearly detrended, tapered with a Hann window of its own
+    length and transformed in one FFT, with the density scaling of
+    `scipy.signal.welch(..., scaling="density")`; nothing is filled across
+    the gaps between bursts.
+
+    Args:
+        x (np.ndarray): The channel on the window's grid.
+        pieces (list of tuple): The bursts (`burst_pieces`), all one length.
+        fs (float): Sample rate in Hz.
+
+    Returns:
+        tuple: (frequencies in Hz, density shaped (bursts, frequencies)).
+    """
+    from scipy.signal import detrend
+
+    n = pieces[0][1] - pieces[0][0]
+    window = get_window("hann", n)
+    scale = 1.0 / (fs * float((window**2).sum()))
+    out = np.empty((len(pieces), n // 2 + 1))
+    for k, (a, b) in enumerate(pieces):
+        spectrum = np.fft.rfft(detrend(np.asarray(x[a:b], dtype="float64"), type="linear") * window)
+        out[k] = np.abs(spectrum) ** 2 * scale
+    out[:, 1:(n + 1) // 2] *= 2.0  # one-sided: every bin but DC (and Nyquist for an even n) counted twice
+    return np.fft.rfftfreq(n, 1.0 / fs), out
+
+
+def burst_spectrogram(x: np.ndarray, pieces: list[tuple[int, int]], fs: float,
+                      per_decade: int = PER_DECADE) -> tuple[np.ndarray, np.ndarray]:
+    """Return one column per burst: each burst's own spectrum (`burst_spectra`) averaged into log-period bins.
+
+    The bins run from the Nyquist period to the burst's length, `per_decade`
+    to a decade as the cascade's; a bin holding no harmonic is dropped.
+
+    Args:
+        x (np.ndarray): The channel on the window's grid.
+        pieces (list of tuple): The bursts (`burst_pieces`), all one length.
+        fs (float): Sample rate in Hz.
+        per_decade (int): Bins per decade of period.
+
+    Returns:
+        tuple: (bin centre periods in s, density shaped (bursts, periods)).
+    """
+    n = pieces[0][1] - pieces[0][0]
+    _freqs, density = burst_spectra(x, pieces, fs)
+    # the top edge a hair past the burst's length, so its own first harmonic (n / fs) falls inside the last bin
+    idx, ok, counts, centres = _log_bins(n, fs, 2.0 / fs, n / fs * (1.0 + 1e-9), per_decade)
+    image = _bin_average(density[:, 1:], idx, ok, counts)
+    keep = counts > 0
+    return centres[keep], image[:, keep]
+
+
+def burst_psd(arrays: dict[str, np.ndarray], gaps: list[tuple[int, int]], fs0: float, channels,
+              factor: int = PSD_FACTOR, n_stages: int = PSD_STAGES,
+              min_bins: int = BURST_MIN_BINS) -> tuple[list, int]:
+    """Return the PSD of a burst window: the mean of its bursts' own spectra, as `psd_ladder` stages.
+
+    The record of a burst window is mostly gap (2 s of samples every 30 s
+    at a Phoenix receiver's 24 kHz); `psd_ladder` would zero the gaps and
+    give the spectrum of the gated record, its power diluted and its lines
+    smeared into the gating comb. Here each burst is transformed whole
+    (`burst_spectra`) and the bursts' densities are averaged, at the
+    resolution of one burst (0.5 Hz for 2 s). The arrays are not changed.
+
+    The mean is returned as stages at `fs0`, `fs0 / factor`, ... each
+    holding the frequencies up to its Nyquist frequency, so the Spectra tab
+    draws it decade by decade as it draws a ladder; a stage is kept while
+    its band holds `min_bins` bins.
+
+    Args:
+        arrays (dict): Channel to samples on the window's grid.
+        gaps (list of tuple): [start, stop) sample ranges with no data.
+        fs0 (float): Sample rate in Hz.
+        channels (iterable of str): Channels to use.
+        factor (int): Ratio between the stages' rates.
+        n_stages (int): Most stages.
+        min_bins (int): Fewest bins a stage holds.
+
+    Returns:
+        tuple: ([(fs, freqs, {channel: psd}), ...], the number of bursts
+        averaged); ([], 0) when the window holds no burst.
+    """
+    channels = list(channels)
+    first = next(iter(arrays.values())) if arrays else None
+    pieces = burst_pieces(gaps, 0 if first is None else first.size)
+    if not pieces or not channels:
+        return [], 0
+    mean, freqs = {}, None
+    for c in channels:
+        freqs, density = burst_spectra(arrays[c], pieces, fs0)
+        mean[c] = density.mean(axis=0)
+    df = freqs[1] - freqs[0]
+    stages = []
+    for level in range(n_stages):
+        fs = float(fs0) / factor**level
+        if fs / 2.0 < min_bins * df:
+            break
+        keep = freqs <= fs / 2.0
+        stages.append((fs, freqs[keep], {c: mean[c][keep] for c in channels}))
+    return stages, len(pieces)
+
+
 def power_db(power: np.ndarray) -> np.ndarray:
     """Return 10 log10 of a power density, NaN where it is zero or missing."""
     with np.errstate(divide="ignore", invalid="ignore"):

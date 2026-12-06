@@ -23,6 +23,12 @@ faint orange ones 50 Hz and its harmonics up to Nyquist, labelled once on
 the top panel. The view starts at the extent of the data and cannot be
 zoomed or panned out past it.
 
+On a burst site's window (2 s bursts every 30 s at 24 kHz) the curves are
+the mean of the bursts' own spectra (`mt_workbench.timefreq.burst_psd`,
+each burst detrended, tapered and transformed whole, nothing filled across
+the gaps), drawn decade by decade in the same way, and the title says how
+many bursts it averages.
+
 The whole-record figure 05 comes from `scripts/psd_qc.py`.
 
 @author: ben kay (ben@auscope.org.au)
@@ -141,5 +147,10 @@ class SpectraTab(QWidget):
             self.plots[key].setTitle(title, color=theme.TEXT)
             curves = [(comp, legend_name(comp, qc)) for comp in comps]
             draw_psd(self.plots[key], qc.psd_stages, curves, labelled=(k == 0))
+        if getattr(qc, "bursts", 0):
+            seconds = 1.0 / float(qc.psd_stages[0][1][1]) if qc.psd_stages else 0.0
+            self.title_label.setText(f"{window_title(qc)}  -  mean of {qc.bursts} bursts' own spectra ({seconds:g} s "
+                                     f"each, detrended, Hann, no fill across the gaps)")
+            return
         rates = ", ".join(f"{fs:g}" for fs, _f, _p in qc.psd_stages)
         self.title_label.setText(f"{window_title(qc)}  -  PSD stages at {rates} Hz")
