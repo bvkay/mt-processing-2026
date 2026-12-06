@@ -942,12 +942,23 @@ SETTINGS_KEYS = ("band_scheme", "lowest_harmonic", "tweaks", "masks", "window", 
 
 
 def compare_settings(bench: dict, ref: dict) -> dict:
-    """Compare the recorded settings of two sidecars and the names of the archives they processed."""
+    """Compare the recorded settings of two sidecars and the names of the archives they processed.
+
+    ``tweaks`` are compared with `mt_workbench.process.ESTIMATOR_DEFAULTS`
+    filled in on both sides, so a tweak at its default value (one added
+    after the reference sidecar was written, such as
+    ``prewhiten_ar_order: 0``) is no difference.
+    """
+    from mt_workbench.process import ESTIMATOR_DEFAULTS
+
     diffs = []
     for key in SETTINGS_KEYS:
         if key not in ref:
             continue
-        a, b = (json.dumps(x.get(key), sort_keys=True, default=str) for x in (bench, ref))
+        a, b = (x.get(key) for x in (bench, ref))
+        if key == "tweaks":
+            a, b = ({**ESTIMATOR_DEFAULTS, **(v or {})} for v in (a, b))
+        a, b = (json.dumps(v, sort_keys=True, default=str) for v in (a, b))
         if a != b:
             diffs.append(key)
     for key in ("local_archive", "remote_archive"):
