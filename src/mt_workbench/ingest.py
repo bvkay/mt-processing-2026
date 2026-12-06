@@ -1624,8 +1624,12 @@ def _rot_h(run, site: SiteConfig) -> str | None:
     hz and the electrics are not touched. The turn mixes the samples of two
     inputs, which is exact only when one response calibrates both: the two
     chains' complex responses must agree to `_ROT_H_CHAIN_TOLERANCE` at
-    `_ROT_H_FREQS` below the Nyquist (a fluxgate pair on one logger; a
-    LEMI-423's per-input linear coefficients differ and are refused). The
+    `_ROT_H_FREQS` below the Nyquist (a fluxgate pair on one logger), or
+    each chain must be one flat real gain (an Orange Box, whose hy gain is
+    the negative of its hx gain): the turn is then made in physical units,
+    each channel's counts divided by its own gain, turned, and multiplied
+    back by the same gain, as `_h_tilt` does. Chains that differ and are
+    not both flat real gains are refused (`_turn_h`). The
     samples become float64; the chains, azimuths (0 and 90 deg, now true)
     and every other attr stay. Each of hx's and hy's metadata comments, and
     the station's ``provenance.comments``, gets the line "rot_h: <value>
@@ -1669,17 +1673,35 @@ def _turn_h(run, site: SiteConfig, value: float) -> tuple[float, float]:
     freqs = _ROT_H_FREQS[_ROT_H_FREQS < 0.5 * float(run.sample_rate)]
     rx, ry = _chain_response(run, "hx", freqs), _chain_response(run, "hy", freqs)
     worst = float(np.max(np.abs(rx - ry) / np.maximum(np.abs(ry), 1e-300)))
-    if worst > _ROT_H_CHAIN_TOLERANCE:
-        names = {c: [f["applied_filter"]["name"] for f in run.dataset[c].attrs.get("filters") or []]
-                 for c in ("hx", "hy")}
-        raise ValueError(f"{site.name}: rot_h mixes the samples of hx and hy, and their filter chains differ "
-                         f"(hx {names['hx']}, hy {names['hy']}: responses {worst:.2e} apart): the turn needs one "
-                         f"response for both inputs")
-    gain = float(np.real(rx[0])) if freqs.size else 1.0
+    c, s = np.cos(np.radians(value)), np.sin(np.radians(value))
     x = np.asarray(run.dataset["hx"].data, dtype="float64")
     y = np.asarray(run.dataset["hy"].data, dtype="float64")
+    if worst > _ROT_H_CHAIN_TOLERANCE:
+        # two chains: exact only when each is one flat real gain (an Orange Box, whose hy gain is the negative of
+        # its hx gain); then the turn is made in physical units, each channel through its own gain, as `_h_tilt`
+        gains = []
+        for comp, resp in (("hx", rx), ("hy", ry)):
+            g = resp[0] if freqs.size else 1.0 + 0j
+            flat = float(np.max(np.abs(resp - g)) / max(abs(g), 1e-300)) if freqs.size else 0.0
+            if not np.isfinite(g) or g == 0 or abs(g.imag) > _ROT_H_CHAIN_TOLERANCE * abs(g) or \
+                    flat > _ROT_H_CHAIN_TOLERANCE:
+                names = {k: [f["applied_filter"]["name"] for f in run.dataset[k].attrs.get("filters") or []]
+                         for k in ("hx", "hy")}
+                raise ValueError(f"{site.name}: rot_h mixes the samples of hx and hy, and their filter chains differ "
+                                 f"(hx {names['hx']}, hy {names['hy']}: responses {worst:.2e} apart) without each "
+                                 f"being one flat real gain ({comp}: response {g:.6g}, {flat:.2e} from flat): the "
+                                 f"turn needs one response for both inputs, or two coefficient chains")
+            gains.append(float(g.real))
+        gx, gy = gains
+        px, py = x / gx, y / gy
+        before = float(np.degrees(np.arctan2(np.median(py), np.median(px))))
+        tx, ty = c * px + s * py, -s * px + c * py
+        after = float(np.degrees(np.arctan2(np.median(ty), np.median(tx))))
+        # run.<comp> accessors return copies, so run.dataset is modified directly
+        run.dataset["hx"].data, run.dataset["hy"].data = tx * gx, ty * gy
+        return round(before, 2) + 0.0, round(after, 2) + 0.0
+    gain = float(np.real(rx[0])) if freqs.size else 1.0
     before = float(np.degrees(np.arctan2(np.median(y) / gain, np.median(x) / gain)))
-    c, s = np.cos(np.radians(value)), np.sin(np.radians(value))
     # run.<comp> accessors return copies, so run.dataset is modified directly
     run.dataset["hx"].data, run.dataset["hy"].data = c * x + s * y, -s * x + c * y
     after = float(np.degrees(np.arctan2(np.median(run.dataset["hy"].data) / gain,
