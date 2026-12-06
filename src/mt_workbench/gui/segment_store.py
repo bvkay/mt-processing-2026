@@ -84,6 +84,8 @@ class SegmentWorker(QThread):
         parent (QObject | None): Qt parent.
         comps (list[str] | None): The station's declared channels; None
             loads every channel in the archive.
+        bursts (bool): The station is a burst site, whose PSD is the mean
+            of its bursts' own spectra (`compute_segment_qc`).
     """
 
     segment_loaded = Signal(object, object)  # (params, the local Segment), before the remote
@@ -93,12 +95,13 @@ class SegmentWorker(QThread):
     failed = Signal(object, str)  # (params, message)
 
     def __init__(self, params: QCParams, local_path, remote_path, survey_name: str, parent=None,
-                 comps=None):
+                 comps=None, bursts: bool = False):
         super().__init__(parent)
         self.params, self.local_path, self.remote_path, self.survey = (
             params, local_path, remote_path, survey_name,
         )
         self.comps = comps  # the station's declared channels; None: every one in the archive
+        self.bursts = bursts
 
     def run(self) -> None:
         """Load, emit, compute; a remote that does not cover the window leaves local pairs only."""
@@ -120,7 +123,7 @@ class SegmentWorker(QThread):
                     self.progress.emit(0, note + f" ({exc})")
             self.loaded.emit(p)
             qc = compute_segment_qc(
-                segment, remote, win_s=p.win_s, step_s=p.step_s, progress=self.progress.emit
+                segment, remote, win_s=p.win_s, step_s=p.step_s, progress=self.progress.emit, bursts=self.bursts
             )
             qc.note = note
         except Exception as exc:  # the window may be outside the record, the archive busy
@@ -224,7 +227,8 @@ class SegmentStore(QObject):
         declared = (survey.site(params.station).channels if params.station in self.state.configured_sites()
                     else survey.defaults.get("channels"))
         thread = SegmentWorker(
-            params, self.state.archive_path(params.station), remote_path, survey.name, self, declared
+            params, self.state.archive_path(params.station), remote_path, survey.name, self, declared,
+            bursts=bool(survey.bursts_parent(params.station)),
         )
         thread.segment_loaded.connect(self._on_segment)
         thread.loaded.connect(self._on_loaded)
