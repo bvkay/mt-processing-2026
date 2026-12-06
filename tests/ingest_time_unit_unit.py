@@ -7,8 +7,10 @@ versions keep the unit pandas gives it (``us`` for most records). The ingest
 steps that read the index as numbers (`_h_from_pieces`, `_record_window`,
 `_rot_h_parts`) must not care. The synthetic EDL sites of
 tests/ingest_h_from_edl_unit.py (A electrics only with `h_from: B` and a
-`record_window`) and tests/ingest_rot_h_parts_unit.py (one site turned
-between two parts) are ingested twice each, with every run the EDL reader
+`record_window`), tests/ingest_record_window_unit.py (one site whose
+second run lies wholly outside its `record_window`, so the station's
+provenance names that run's span) and tests/ingest_rot_h_parts_unit.py
+(one site turned between two parts) are ingested twice each, with every run the EDL reader
 returns re-indexed in ``ns`` and in ``us`` (the samples and metadata
 untouched), and the archives compared object by object with h5py.
 
@@ -29,7 +31,11 @@ Usage:
    tests/ingest_record_window_unit.py W4 (sizes 4800, 2000, 1000), or the
    rot_h_parts archive not its two parts (2800 and 2800 samples);
 3. the re-indexing did not happen: a run read through the wrapper must hold
-   the unit asked for.
+   the unit asked for;
+4. the record_window site's archive does not hold one run of 3300 samples,
+   or its station provenance (``ns`` and ``us`` ingest alike) does not name
+   the left-out run as read from 2014-12-14T00:20:00 to 00:24:59.9 UTC (a
+   unit-blind read of the ``us`` index gives a 1970 date).
 """
 
 from __future__ import annotations
@@ -50,6 +56,7 @@ import mt_workbench.ingest as ingest  # noqa: E402
 from mt_workbench.ingest import ingest_site  # noqa: E402
 from _scratch import scratch_dir  # noqa: E402
 import ingest_h_from_edl_unit as hf  # noqa: E402
+import ingest_record_window_unit as rw  # noqa: E402
 import ingest_rot_h_parts_unit as rp  # noqa: E402
 from ingest_rot_h_unit import SITE as RP_SITE, edl_survey  # noqa: E402
 
@@ -149,6 +156,24 @@ def test_h_from_record_window() -> None:
     path = compare("h_from + record_window (A borrows B's hx, hy)", make)
     sizes = run_sizes(path, "A")
     assert sizes == [4800, 2000, 1000], sizes
+
+
+def test_record_window_left_out() -> None:
+    root = SCRATCH / "window"
+    rw.write_site(root)
+    own = {"record_window": [rw.iso(120), rw.iso(450)]}  # the run of 00:20-00:25 lies wholly outside
+
+    def make(tag):
+        return ingest_site(rw.survey(root, own), rw.SITE, out_path=root / "work" / f"W_{tag}.h5", overwrite=True)
+
+    ns = compare("record_window, one run left out", make)
+    want = (f"record_window: the run read {rw.iso(1200).replace('Z', '+00:00')} .. "
+            f"2014-12-14T00:24:59.900000+00:00 left out, wholly outside the window")
+    for path in (ns, root / "work" / "W_us.h5"):
+        runs, prov = rw.runs_of(path)
+        assert [r["ex"].size for r in runs] == [3300], [r["ex"].size for r in runs]
+        assert want in prov, (path.name, want, prov[-400:])
+    print(f"  the provenance of both archives reads {want!r}")
 
 
 def test_rot_h_parts() -> None:

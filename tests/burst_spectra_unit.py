@@ -6,8 +6,11 @@ A synthetic 10-minute window at 2400 Hz holds 20 bursts of 2 s every 30 s
 (the gaps zeroed and listed, as `load_segment` gives a burst archive's
 window). Every burst of hx and ex is white noise of standard deviation 1
 (one-sided density 2 / fs) plus a 50 Hz line and its third harmonic, 150
-Hz, of amplitude 1; a remote segment holds the same bursts of r_hx
-noise. The PSD is what the Spectra tab draws: `compute_segment_qc(...,
+Hz, of amplitude 1; a remote segment holds the same bursts of r_hx noise
+less five (`REMOTE_LEFT_OUT`: zeroed and listed in the remote's gaps), so
+the remote's spectrum is right only when cut with the remote's own gaps
+(cut with the local's, five zeroed bursts pull its white level about 25 %
+low). The PSD is what the Spectra tab draws: `compute_segment_qc(...,
 bursts=True)`, or, on code without that argument, `compute_segment_qc` as
 it was (the spectrum of the gated record).
 
@@ -48,14 +51,19 @@ from mt_workbench.gui.segment import Segment, compute_segment_qc  # noqa: E402
 
 FS = 2400.0
 WINDOW_S, BURST_S, EVERY_S, OFFSET_S = 600, 2.0, 30.0, 0.5
+REMOTE_LEFT_OUT = (3, 7, 11, 15, 18)  # the remote's bursts missing from its window
 T0 = pd.Timestamp("2020-12-06 03:56:13+00:00")
 
 
-def burst_segment(station: str, comps: list[str], seed: int, lines: bool) -> Segment:
-    """Return a window of 20 bursts of white noise (and the two lines when `lines`), gaps zeroed and listed."""
+def burst_segment(station: str, comps: list[str], seed: int, lines: bool, left_out: tuple = ()) -> Segment:
+    """Return a window of 20 bursts of white noise (and the two lines when `lines`), gaps zeroed and listed.
+
+    The bursts numbered in `left_out` are missing: their samples are zero
+    and lie in the gaps.
+    """
     rng = np.random.default_rng(seed)
     n = int(WINDOW_S * FS)
-    starts = [int((OFFSET_S + k * EVERY_S) * FS) for k in range(int(WINDOW_S // EVERY_S))]
+    starts = [int((OFFSET_S + k * EVERY_S) * FS) for k in range(int(WINDOW_S // EVERY_S)) if k not in left_out]
     length = int(BURST_S * FS)
     covered = [(a, a + length) for a in starts]
     gaps, cursor = [], 0
@@ -94,7 +102,7 @@ def main() -> int:
             failed.append(name)
 
     local = burst_segment("B01H", ["hx", "hy", "ex", "ey"], 1, True)
-    remote = burst_segment("R01H", ["hx", "hy"], 2, False)
+    remote = burst_segment("R01H", ["hx", "hy"], 2, False, left_out=REMOTE_LEFT_OUT)
     copies = {c: a.copy() for c, a in local.arrays.items()}
     new_code = "bursts" in inspect.signature(compute_segment_qc).parameters
     print(f"  compute_segment_qc {'with' if new_code else 'WITHOUT'} the bursts argument")

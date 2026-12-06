@@ -19,7 +19,8 @@ Usage:
 **This test fails if**
   - 2 h of bursts (240 runs of 48000 samples every 30 s at 24 kHz) do not
     give the four 0.5 h windows from the first burst, each holding 60
-    bursts, or 9 bursts alone (4.5 min) give a window;
+    bursts, or 9 bursts alone (4.5 min) give a window, or exactly
+    `MIN_BURSTS` (10) bursts alone (5 min) do not give exactly one;
   - the window list of any of these continuous records differs from the
     10-minute rule's: one run of 41.268 h at 1000 Hz; two 2 h runs with a
     4 h gap; a second run starting 5.9 h and 5.8 h in (6 and 12 minutes in
@@ -39,7 +40,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "src"), str(REPO / "tests")]
 
 from mt_workbench.gui.archive import run_slices  # noqa: E402
-from mt_workbench.gui.windows import window_hours, window_list  # noqa: E402
+from mt_workbench.gui.windows import MIN_BURSTS, window_hours, window_list  # noqa: E402
 from windows_unit import T0, fake_grid  # noqa: E402
 
 BURST_N, BURST_EVERY_S, FS_BURST = 48_000, 30.0, 24_000.0
@@ -94,6 +95,9 @@ def main() -> int:
     grid, station = fake_grid(FS_BURST, bursts(9))
     windows = window_list(grid, station)
     check("9 bursts alone give no window", windows == [], f"{len(windows)} window(s)")
+    grid, station = fake_grid(FS_BURST, bursts(10))
+    windows = window_list(grid, station)
+    check(f"10 bursts alone (MIN_BURSTS {MIN_BURSTS}) give one window", len(windows) == 1, f"{len(windows)} window(s)")
     for name, (fs, runs) in CONTINUOUS.items():
         grid, station = fake_grid(fs, runs)
         new, old = window_list(grid, station), old_list(grid, station)
