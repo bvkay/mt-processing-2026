@@ -5,7 +5,8 @@ Entry point for ``python -m mt_workbench [survey.yaml]``
 ``python -m mt_workbench``, ``python -m mt_workbench.gui`` and the ``mt-workbench`` console
 script all run `main`. The optional argument is a survey config, for example
 ``surveys/curnamona_cube/survey.yaml``. Without it the window opens empty and
-the survey is chosen from the File menu or the Metadata tab. The theme in
+the survey is chosen from the File menu or the Metadata tab. ``--stacks``
+shows the Stacks tab, hidden otherwise unless ``MT_WORKBENCH_STACKS=1``. The theme in
 `mt_workbench.gui.theme` (dark grey surface, channel colours) is applied to the
 application before the window is built.
 
@@ -44,6 +45,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("survey_yaml", nargs="?", default=None,
                         help="a survey's survey.yaml (default: open with no survey)")
+    parser.add_argument("--stacks", action="store_true",
+                        help="show the Stacks tab (hidden by default; also shown by MT_WORKBENCH_STACKS=1)")
     args = parser.parse_args(argv[1:])
     survey_yaml = args.survey_yaml
     if survey_yaml is not None and not Path(survey_yaml).is_file():
@@ -51,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(argv[:1])
     theme.apply(app)
-    window = MainWindow(survey_yaml=survey_yaml)
+    window = MainWindow(survey_yaml=survey_yaml, show_stacks=True if args.stacks else None)
     window.show()
     return app.exec()
 

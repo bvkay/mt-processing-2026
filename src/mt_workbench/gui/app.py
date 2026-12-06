@@ -65,6 +65,11 @@ hands its work to the Process tab: Build archive queues through
 reloads the Process tab's recipe picker, and the picker's "edit in Stacks
 tab..." calls `edit_recipe`.
 
+The Stacks tab is built and wired in every window but its tab is hidden
+unless the window is asked for it (`MainWindow(show_stacks=True)`, the
+``--stacks`` option of ``python -m mt_workbench``, or the environment variable
+``MT_WORKBENCH_STACKS=1``); `edit_recipe` shows it before switching to it.
+
 @author: ben kay (ben@auscope.org.au)
 
 :license: MIT
@@ -72,6 +77,7 @@ tab..." calls `edit_recipe`.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -93,6 +99,24 @@ from mt_workbench.gui.reader import ArchiveLock
 from mt_workbench.gui.segment_store import SegmentStore
 from mt_workbench.gui.site_map import fetch_basemap_if_missing, workspace_unreachable
 from mt_workbench.gui.window_bar import SpanCache
+
+# the environment variable that shows the Stacks tab when set to "1" (`stacks_wanted`)
+STACKS_ENV = "MT_WORKBENCH_STACKS"
+
+
+def stacks_wanted(show_stacks: bool | None = None) -> bool:
+    """Return whether the window shows its Stacks tab.
+
+    Args:
+        show_stacks (bool | None): The caller's choice; None defers to the
+            environment variable `STACKS_ENV` ("1" shows the tab).
+
+    Returns:
+        bool: True to show the tab.
+    """
+    if show_stacks is not None:
+        return bool(show_stacks)
+    return os.environ.get(STACKS_ENV, "").strip() == "1"
 
 # src/mt_workbench/gui/app.py -> repo root
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -481,9 +505,12 @@ class MainWindow(QMainWindow):
     Args:
         survey_yaml (str | Path | None): Survey to open on start.
         parent (QWidget | None): Qt parent.
+        show_stacks (bool | None): Show the Stacks tab; None defers to
+            `STACKS_ENV` (`stacks_wanted`). Hidden, the tab is still built
+            and wired to the Process tab.
     """
 
-    def __init__(self, survey_yaml: str | Path | None = None, parent=None):
+    def __init__(self, survey_yaml: str | Path | None = None, parent=None, show_stacks: bool | None = None):
         super().__init__(parent)
         # imported here so `app.py` stays importable from a tab module
         from mt_workbench.gui.tabs.coherence import CoherenceTab
@@ -527,6 +554,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.process_tab, "Process")
         self.tabs.addTab(self.edis_tab, "View EDIs")
         self.tabs.addTab(self.tensors_tab, "View tensors")
+        self.tabs.setTabVisible(self.tabs.indexOf(self.stacks_tab), stacks_wanted(show_stacks))
 
         self.metadata_tab.open_requested.connect(self.choose_survey)
         self.timeseries_tab.processing_window_selected.connect(self.use_processing_window)
@@ -680,12 +708,13 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(note)
 
     def edit_recipe(self, name: str) -> None:
-        """Open a stack recipe on the Stacks tab (the Process picker's "edit in Stacks tab...").
+        """Open a stack recipe on the Stacks tab (the Process picker's "edit in Stacks tab..."), showing the tab.
 
         Args:
             name (str): The recipe; "" for a new one.
         """
         self.stacks_tab.select_recipe(name)
+        self.tabs.setTabVisible(self.tabs.indexOf(self.stacks_tab), True)
         self.tabs.setCurrentWidget(self.stacks_tab)
 
     def show_edi(self, path: Path) -> None:
