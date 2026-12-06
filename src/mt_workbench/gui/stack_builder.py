@@ -605,7 +605,8 @@ class RunOptions(QGroupBox):
             "On (default): each site is processed from its filtered variant (<site>_f<hash>.h5), "
             "built on demand from its raw archive. Off adds --no-filters: both sites are processed "
             "from their raw <site>.h5 outright, so a run can be compared with and without their "
-            "declared filters."
+            "declared filters. A burst site (<site>H) has only the filters declared under its own "
+            "name, none of its recorded site's: without them it is read raw either way."
         )
         self.filters_label = QLabel("", self)
         self.filters_label.setWordWrap(True)
@@ -768,7 +769,9 @@ class RunOptions(QGroupBox):
         Each list is applied on demand into a filtered variant of the site's
         raw archive (`mt_workbench.ingest.processing_archive`) when a run uses
         filters (`filters_check`, on by default). The line also says whether
-        each variant is ready or will be built first.
+        each variant is ready or will be built first. A burst site has only
+        the filters declared under its own name (`Survey._burst_site`);
+        without them the line says it is read from its raw archive.
 
         Args:
             station (str | None): Local station.
@@ -783,7 +786,8 @@ class RunOptions(QGroupBox):
             declared = survey.site(site).filters or []
             names = ", ".join(sorted({k for entry in declared for k in entry})) or "none"
             if not declared:
-                return names
+                burst_of = survey.bursts_parent(site)
+                return f"{names} (raw archive: a burst site takes none of {burst_of}'s filters)" if burst_of else names
             state = "filtered archive ready" if variant_ready(survey, site) else \
                 "filtered archive will be built first, from the raw archive"
             return f"{names} ({state})"

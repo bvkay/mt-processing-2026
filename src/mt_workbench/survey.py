@@ -24,7 +24,9 @@ magnetics. A Phoenix site's 24 kHz bursts
 are ingested as a site of their own, ``<site>H``, whose entry names the
 recorded site (`bursts_of:`, `Survey.bursts_parent`) and carries
 `sample_rate: 24000`; every other setting is the recorded site's but
-`clock_offset_s`, which is 0.0 unless its own entry declares one. A site
+`clock_offset_s`, which is 0.0 unless its own entry declares one, and its
+filters, which are only those filters.yaml declares under its own name
+(none by default). A site
 that recorded electrics only may name a neighbour whose hx and hy its
 archive takes (`h_from:`, checked by `Survey.site`). A fluxgate site may
 declare the azimuth its horizontal pair is turned by onto magnetic north at
@@ -93,7 +95,8 @@ def distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 # the values of survey.yaml's layout_north (`SiteConfig.layout_north`), as in mt_workbench.products.LAYOUT_FRAMES
 LAYOUT_NORTH = ("magnetic", "geographic")
 # the keys a burst site's own entry may hold (`SiteConfig.bursts_of`); every other setting is its
-# recorded site's, but `clock_offset_s`, which is the burst site's own (`Survey._burst_site`)
+# recorded site's, but `clock_offset_s`, which is the burst site's own, and the filters, which are its own
+# filters.yaml entry alone (`Survey._burst_site`)
 BURST_SITE_KEYS = ("bursts_of", "sample_rate", "remote", "notes", "clock_offset_s")
 # the rate of a Phoenix receiver's burst files (.td_24k), the only rate a burst site may declare
 BURST_RATE = 24000.0
@@ -634,7 +637,8 @@ class SiteConfig:
             its own.
         filters (list of dict or None): Declared time-domain filters applied
             at ingest, in order (see mt_workbench.noise), from
-            <survey>/filters.yaml.
+            <survey>/filters.yaml. A burst site has only the entry under
+            its own name, never its recorded site's.
         timing (str or None): Logger clock status from the field timing
             sheets ("Correct", "Behind", "No data"); None when the site is
             not listed.
@@ -769,7 +773,8 @@ class SiteConfig:
             Its entry holds only `BURST_SITE_KEYS`, with `sample_rate`
             24000; `Survey.site` gives it the recorded site's settings
             under its own name, with its own `clock_offset_s` (0.0 unless
-            declared).
+            declared) and `filters` (its own filters.yaml entry; none
+            unless declared there).
         logger_pid (str or None): The DOI of the site's data logger in the
             AuScope instrument registry (PIDINST,
             https://pidinst.data.auscope.org.au/), written bare,
@@ -1595,7 +1600,8 @@ class Survey:
         them, docs/workbench_issues.md 92) is read in the stored names
         (`mt_workbench.instruments.LEMI424_RENAME`). A burst site (`bursts_of:`) gets its
         recorded site's settings under its own name, with its own
-        `sample_rate`, `remote`, `notes` and `clock_offset_s` (`_burst_site`).
+        `sample_rate`, `remote`, `notes` and `clock_offset_s`, and only the
+        filters its own filters.yaml entry declares (`_burst_site`).
 
         Args:
             name (str): Site name.
@@ -1747,7 +1753,12 @@ class Survey:
         trail GPS by the delay of the receiver's decimation filter
         (Kalkaroo: -0.1148 s on every 150 Hz site). Copied, it would move
         the bursts off GPS time by that delay. It is 0.0 unless the burst
-        site's own entry declares one.
+        site's own entry declares one. Its filters are not the recorded
+        site's either: a mains or notch filter declared for the continuous
+        stream would make every 2 s burst a run of its own filtered
+        variant. They are the filters.yaml entry under the burst site's
+        own name (what the Filter Data tab writes for a burst window), and
+        none without one.
 
         Args:
             name (str): The burst site.
@@ -1755,7 +1766,9 @@ class Survey:
         Returns:
             SiteConfig: The recorded site's settings with ``name``,
             ``bursts_of``, ``sample_rate``, the entry's ``remote`` and
-            ``notes``, and its ``clock_offset_s`` (0.0 when not declared).
+            ``notes``, its ``clock_offset_s`` (0.0 when not declared) and
+            its own ``filters`` (None when filters.yaml has no entry for
+            it).
 
         Raises:
             ValueError: If the entry holds another key, its `sample_rate`
@@ -1784,7 +1797,7 @@ class Survey:
         settings = {f.name: getattr(recorded, f.name) for f in fields(SiteConfig)}
         settings.update(name=name, bursts_of=parent, sample_rate=BURST_RATE,
                         remote=own.get("remote"), notes=own.get("notes", recorded.notes),
-                        clock_offset_s=own.get("clock_offset_s", 0.0))
+                        clock_offset_s=own.get("clock_offset_s", 0.0), filters=self._filters.get(name))
         return SiteConfig(**settings)
 
     def _check_h_from(self, config: SiteConfig, merged: dict) -> None:

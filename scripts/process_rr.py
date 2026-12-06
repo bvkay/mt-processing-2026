@@ -23,6 +23,9 @@ it is missing. The archive processed from is chosen by
 (`<site>_f<hash>.h5`, built from the raw archive when it is missing or its
 recorded hash does not match the current `filters.yaml`), or the raw archive
 with `--no-filters`, which shows whether a filter was worth declaring.
+A burst site (`bursts_of:`) has only the filters `filters.yaml` declares
+under its own name, never its recorded site's: without them it is read
+from its raw archive, as the local and as the remote.
 A Phoenix archive built without the H polarity stage is
 named in a warning (`mt_workbench.phoenix.warn_without_h_polarity`) and
 processed as it is.
@@ -549,19 +552,24 @@ def archive_status(survey: Survey, site: str, raw_sites: dict, use_filters: bool
         "none declared" when the site's `filters.yaml` entry is empty;
         otherwise `variant_path` and "ready" (the raw archive exists and
         `variant_ready`) or "to build (<hash>)". A derived site gets its
-        archive, `variant` None and "derived_from" its parent. None for
-        another site not in `raw_sites`, such as a stacked remote without a
-        raw archive, which `resolve` handles separately.
+        archive, `variant` None and "derived_from" its parent. A burst site
+        is ingested from its recorded site's folder and has the filters
+        declared under its own name alone (`Survey._burst_site`), so it is
+        reported as a recorded site is, with that folder. None for another
+        site not in `raw_sites`, such as a stacked remote without a raw
+        archive, which `resolve` handles separately.
     """
     parent = survey.parent_of(site)
     if parent:
         return {"raw": default_archive_path(survey, site), "raw_missing": None, "variant": None,
                 "derived_from": parent,
                 "variant_state": f"none (derived from {parent}: its archive is used as it is)"}
-    if site not in raw_sites:
+    burst_of = survey.bursts_parent(site)
+    if site not in raw_sites and not burst_of:
         return None
+    recorded = burst_of or site
     raw = default_archive_path(survey, site)
-    folder = Path(raw_sites[site])
+    folder = Path(raw_sites.get(recorded, survey.data_root / recorded))
     missing = (None if raw.exists() else f"missing: ingested from {folder} first" if folder.is_dir()
                else f"missing, and no raw folder at {folder} to ingest from")
     declared = survey.site(site).filters or []
@@ -763,9 +771,11 @@ def resolve(args, started) -> dict:
     every declared recorded site at ``data_root/<site>`` whether its
     folder is there or not. `virtual_remote` is True for a remote with
     no raw folder of its own and an archive in the workspace: a stack, an
-    observatory, a derived or burst site, an undeclared archive. A
-    declared recorded site is never virtual (workbench issue 32), so its
-    filters apply and are recorded whichever root holds the raw folders.
+    observatory, a derived site, a burst site that declares no filters of
+    its own (read raw, as it is), an undeclared archive. A declared
+    recorded site is never virtual (workbench issue 32), so its filters
+    apply and are recorded whichever root holds the raw folders; nor is a
+    burst site whose own filters.yaml entry applies.
 
     `local_archive`/`remote_archive` are each site's raw archive path
     (`default_archive_path`), so `--dry-run` builds nothing;
@@ -909,10 +919,13 @@ def resolve(args, started) -> dict:
     # and a burst site have no raw folder of their own: the archive is used as
     # it is, with or without filters, since it is a product rather than a
     # `processing_archive` variant. A declared recorded site is in `raw_sites`
-    # whether its folder is mounted or not, so it is never virtual
+    # whether its folder is mounted or not, so it is never virtual. Nor is a
+    # burst site that declares filters under its own name, with filters used:
+    # they apply to it as to any site (`Survey._burst_site`)
     remote_parent = survey.parent_of(args.remote)
     stacked = survey.workspace / "mth5" / f"{args.remote}.h5"
-    virtual = bool(remote_parent) or (args.remote not in raw_sites and stacked.exists())
+    own_filters = bool(survey.bursts_parent(args.remote)) and use_filters and bool(survey.site(args.remote).filters)
+    virtual = bool(remote_parent) or (args.remote not in raw_sites and stacked.exists() and not own_filters)
     remote_h5 = stacked if virtual else default_archive_path(survey, args.remote)
     # a site without an entry, or two sites that share no time, end here, so the dry run says so too
     spans = check_pair(survey, args.local, args.remote, local_h5, remote_h5, virtual, raw_sites)
@@ -1389,12 +1402,13 @@ def _declared_filters(survey, site: str, raw_sites) -> list | None:
     """Return a site's declared `filters.yaml` entries.
 
     Returns:
-        list | None: The entries, or None for a site not in `raw_sites`
-        (`recorded_site_folders`): a stack, an observatory, a derived or
-        burst site, which has no raw folder and so no declaration of its
-        own.
+        list | None: The entries; for a burst site those under its own
+        name (`Survey._burst_site`: never its recorded site's), [] when
+        it has none. None for another site not in `raw_sites`
+        (`recorded_site_folders`): a stack, an observatory or a derived
+        site, which has no raw folder and so no declaration of its own.
     """
-    if site not in raw_sites:
+    if site not in raw_sites and not survey.bursts_parent(site):
         return None
     return survey.site(site).filters or []
 
@@ -1662,8 +1676,8 @@ def _print_archive_status(label: str, status: dict | None) -> None:
     raw archive does not exist and its raw folder is there, "(missing, and
     no raw folder at <folder> to ingest from)" when neither is, or
     "(no raw folder)" when `archive_status` returned None, which now means
-    a virtual remote only: a stack, an observatory, a burst site or an
-    undeclared archive (workbench issue 32).
+    a virtual remote only: a stack, an observatory, a burst site without
+    filters of its own or an undeclared archive (workbench issue 32).
     """
     if status is None:
         print(f"{label} archive: (no raw folder)")

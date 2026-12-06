@@ -98,6 +98,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `phoenix_archive_unit.py`: the stamp correction read from a Phoenix archive. *external*
 - `phoenix_h_polarity_check_unit.py`: the warning for an archive without the H polarity stage. *external*
 - `burst_station_metadata_unit.py`: station metadata of a burst site with many runs.
+- `burst_filters_unit.py`: a burst site has only the filters declared under its own name: settings, Build MTH5 plan, process_rr resolution, Run options line. *window*
 - `mtu5a_unit.py`: the MTU-5A reader on synthetic files. *external*
 - `orangebox_unit.py`: the Orange Box reader of mt-io. *external*
 - `orangebox_ingest_unit.py`: Orange Box detection and ingest on synthetic files.

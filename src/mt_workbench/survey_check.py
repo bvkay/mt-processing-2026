@@ -14,7 +14,8 @@ A site is checked by its kind. A recorded site has every check. A derived
 site (`derived_from:`) and an observatory are made from an archive and
 have no row on a field sheet, so only their own entry, declination, notes
 and `remote:` are checked. A burst site (`bursts_of:`) takes its recorded
-site's settings, so only its own entry and its `remote:` are checked. A
+site's settings (but its filters, which are its own filters.yaml entry
+alone), so only its own entry and its `remote:` are checked. A
 site folder with no entry is listed, and its name checked. A Phoenix site
 whose folder holds burst files (`.td_24k`, found by name only) and that no
 burst site names is noted, with the Add sites that declares it.

@@ -30,7 +30,10 @@ names the neighbour whose raw hx and hy the archive takes; the neighbour's
 own archive is not needed. A burst site (`bursts_of: <site>`, a Phoenix
 receiver's 24 kHz bursts) has no folder of its own: it is ingested from
 its recorded site's folder, which the "ingesting" line names, with "the
-bursts of <site> (bursts_of)" at its end. The raw step records the DC level of each channel and run in
+bursts of <site> (bursts_of)" at its end. Its variant step takes only the
+filters declared under its own name in filters.yaml, never its recorded
+site's: without them it prints "variant: none (no declared filters)" and
+the raw archive is all that is built. The raw step records the DC level of each channel and run in
 the run comments (`mt_workbench.ingest.ingest_site`, `mt_workbench.dclevel`); after the
 "archive:" line the script reads them back (`mt_workbench.dclevel.recorded_levels`)
 and prints one line per flagged channel run, "<site> <run> <channel>:
