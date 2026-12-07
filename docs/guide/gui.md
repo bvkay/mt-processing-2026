@@ -99,19 +99,23 @@ remote chosen there sees the same field). Whole-record figures come from
 
 On a burst window, Spectra draws the mean of the bursts' own spectra (the
 title says "mean of 60 bursts' own spectra ...") and Spectrogram one
-column per burst.
+column per burst. Coherence draws no panels there and says why in one
+line: a burst window is mostly gap.
 
 ## Filter Data
 
 Build a site's filter list (Add, Remove, Move up, Move down), compare raw
 and filtered on the loaded window, then "Save filters.yaml". Filters go
 into a filtered copy of the archive, built when a run needs it; the raw
-archive stays as recorded. The filter kinds: [products.md](products.md).
+archive stays as recorded. A copy of more than 100 runs logs a progress
+line every 10 s ("<site>: filtered copy, run <k> of <n>, <s> s"). The
+filter kinds: [products.md](products.md).
 
 A burst site takes none of its recorded site's filters: its list is the one
-saved with one of its own windows shown, empty by default. "Copy to
-sites..." lists the burst sites too: do not tick them for a recorded site's
-list.
+saved with one of its own windows shown, empty by default, and the preview
+of a burst window draws the bursts' own spectra. "Save filters.yaml" under
+a burst site asks first (No by default). "Copy to sites..." marks the
+burst sites "(burst site)" and "Select all" leaves them out.
 
 ## Cross-powers
 
@@ -126,7 +130,8 @@ local of a pair ([commands.md](commands.md), under `process_rr.py`).
 The tab is hidden unless the window is started with
 `python -m mt_workbench --stacks surveys/<survey>/survey.yaml` or with the
 environment variable `MT_WORKBENCH_STACKS=1`; "edit in Stacks tab..." on the
-Process tab shows it.
+Process tab shows it. Hidden, the tab does no work: it reads no archive
+until it is first shown.
 
 Declare a stack recipe (sites, field, window, method) over a chart of every
 site's runs, "Check" its members on the loaded window, and "Save recipe"
@@ -142,10 +147,11 @@ Choose the Processing type, the station, the remote reference and the
 window, press "Add to queue", then "Run queue": adding and running are two
 steps. The station box lists every raw folder and every declared site with
 an archive ("A01  (archive)": no raw folder found, processed from its
-archive); an observatory is a remote only. A burst site is listed once its
-archive is built, as "E7_repeatH  (bursts of E7_repeat, 24000 Hz)"; with no
-remote of its own, the remote is preset to the burst site of its recorded
-site's remote, which also needs its archive.
+archive); an observatory is a remote only. A burst site is listed as soon
+as its archive is built, as "E7_repeatH  (bursts of E7_repeat, 24000 Hz)",
+and is offered only remotes at its own rate; with no remote of its own,
+the remote is preset to the burst site of its recorded site's remote,
+which also needs its archive.
 
 | Processing type | "Add to queue" runs |
 |---|---|

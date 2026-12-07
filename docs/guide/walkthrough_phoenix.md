@@ -108,9 +108,9 @@ Command line: `python scripts/survey_set.py surveys/<name>/survey.yaml E7_repeat
 2. Spectra: Schumann peaks at 8, 14 and 20 Hz and a narrow 50 Hz line on By and Ex.
 3. Coherence with RR_201201: Bx-rBx and By-rBy 0.8-0.95.
 4. Filter Data: "Add" > "50 Hz + harmonics" (mains 50, harmonics 9, q 30, passes 2) removed the
-   line; "Save filters.yaml". The run builds a filtered copy first (2 s here). In "Copy to
-   sites..." leave the burst sites unticked: filters saved under a burst site's name make its
-   archive be filtered one burst at a time, which takes hours.
+   line; "Save filters.yaml". The run builds a filtered copy first (2 s here). "Copy to
+   sites..." marks the burst sites "(burst site)" and "Select all" leaves them out: a burst
+   site's filters are set on its own window ([The 24 kHz bursts](#the-24-khz-bursts)).
 
 ## Cross-powers and Process ([steps 13-14](walkthrough.md#13-cross-powers-and-masks))
 
@@ -167,16 +167,17 @@ RR_201201H? ...").
 
 **Build.** On Time Series select E7_repeatH and press "Build MTH5". It writes the raw archive of
 the whole deployment, one run per burst: 2194 runs, 1.8 GB, 1.4 min. No filtered
-copy follows. The remote's burst site is offered on Process only once its archive exists, and
-RR_201201H's 137 h of bursts make over 6 GB: build only the pair's first 2 h (times in UTC;
-240 bursts, 0.1 GB, 10 s).
+copy follows. Process lists E7_repeatH as soon as it is built. The remote's burst site needs
+its archive too, and RR_201201H's 137 h of bursts make over 6 GB: build only the pair's first
+2 h (times in UTC; 240 bursts, 0.1 GB, 10 s).
 
 Command line: `python scripts/ingest_site.py surveys/<name>/survey.yaml RR_201201H --start 2020-12-06T03:56 --end 2020-12-06T05:56`
 
 **Look.** Open E7_repeatH in the Sites tree (37 windows of 0.5 h) and click a window: the bursts
 are drawn where they are, nothing between them. Spectra draws the mean of the bursts' own
 spectra. Spectrogram draws one column per burst; its Window and Step boxes do nothing there.
-Coherence and the Filter Data preview are not made for bursts: use them on the 150 Hz site.
+Coherence draws no panels on a burst window and says why in one line ("E7_repeatH is a burst
+site: its window is mostly gap, so no band coherence is drawn. ..."): look at it on E7_repeat.
 
 ![E7_repeatH on Time Series](figures/walkthrough/phoenix/30_bursts_timeseries.png)
 
@@ -190,13 +191,21 @@ Coherence and the Filter Data preview are not made for bursts: use them on the 1
 1. The title: the mean of 60 bursts' own spectra.
 2. Schumann peak near 8 Hz: natural signal.
 
+**Filters.** A burst site's filters are its own; the walk saved none. Add them on Filter Data
+with one of E7_repeatH's windows shown (the preview draws the bursts' own spectra) and press
+"Save filters.yaml": it asks first ("... Save the filters under E7_repeatH?", No by default).
+The first run that uses them builds a filtered copy of E7_repeatH's archive: COPY_VALUE min,
+COPY_VALUE GB, about the size of the raw archive. E7_repeat's filters and masks still do not
+apply to E7_repeatH.
+
 **Process.** Choose Station to process "E7_repeatH  (bursts of E7_repeat, 24000 Hz)". The window
-fills the rest: Remote reference RR_201201H (the bursts of E7_repeat's remote), the 2 h the two
-share, and Min period 0.00016667 s (1/6000 s, the burst site's own). Touch nothing else. The Run
-options line reads "E7_repeatH declares: none (raw archive: a burst site takes none of
-E7_repeat's filters) | ...". The lamp may read "remote covers 100 % of the window - adjust it":
-the remote's last burst ends seconds before the window does; leave it. Press Add to queue
-(Options "defaults"), then Run queue.
+fills the rest: Remote reference RR_201201H (the bursts of E7_repeat's remote; the box offers
+only sites at 24000 Hz), the 2 h the two share, and Min period 0.00016667 s (1/6000 s, the burst
+site's own). Touch nothing else. The Run options line reads "E7_repeatH declares: none (raw
+archive: a burst site takes none of E7_repeat's filters) | ...". The lamp reads "remote's bursts
+cover the whole window to within one burst spacing (30 s; overlap 2.0 h)": the remote's last
+burst ends seconds before the window does. Press Add to queue (Options "defaults"), then Run
+queue.
 
 ![The burst pair queued](figures/walkthrough/phoenix/32_bursts_process.png)
 
@@ -210,8 +219,9 @@ the remote's last burst ends seconds before the window does; leave it. Press Add
 Command line: `python scripts/process_rr.py surveys/<name>/survey.yaml E7_repeatH RR_201201H "2020-12-06 03:56" "2020-12-06 05:56"`
 
 **The EDI.** The run takes 5 min and writes `E7_repeatH_rr-RR_201201H_<yyyymmdd-hhmm>.edi`:
-30 periods, 0.00019 s to 0.15 s. Its log repeats "Extrapolating frequencies larger (11812.5 Hz)
-than table frequencies (10240.0 Hz)": the shortest band lies above the end of the coil table.
+30 periods, 0.00019 s to 0.15 s. Its log gives "Extrapolating frequencies larger (11812.5 Hz)
+than table frequencies (10240.0 Hz)." once, and at its end "... repeated 4799 more times": the
+shortest band lies above the end of the coil table.
 The quadrant line reads "not judged" (2 periods in 0.1-10 s). On View EDIs tick the burst EDI
 and the 150 Hz EDI together: at the 7 periods both hold, 0.038-0.15 s, they agreed within
 2.6 % in |Z| and 1.3 deg in phase.
@@ -228,9 +238,10 @@ and the 150 Hz EDI together: at the 7 periods both hold, 0.038-0.15 s, they agre
 Cautions:
 
 - A burst lasts 2 s, so the longest burst periods (0.1-0.15 s) rest on 13-20 cycles. On another
-  Phoenix survey, with strong mains, the burst EDI missed the 150 Hz EDI at 0.096-0.15 s by up
-  to 1.1 decades in rho and 51 deg in phase in one mode per site. Use the burst curve only as
-  far as it meets the 150 Hz EDI.
+  Phoenix survey (3 Dec 2026, earlier libraries) the burst EDI missed the 150 Hz EDI at
+  0.096-0.15 s by up to 1.1 decades in rho and 51 deg in phase in one mode per site, a miss made
+  in the processing of the 2 s runs, not in the data. Use the burst curve only as far as it
+  meets the 150 Hz EDI.
 - E7_repeat's masks and filters do not reach E7_repeatH: the coils' start, masked on
   E7_repeat, lies in the burst window.
 - The few shortest periods (0.3-0.6 ms) scatter, with large error bars.
@@ -254,4 +265,3 @@ Cautions:
 - `--min-period 0.0269` added by the Process tab to the 150 Hz pair (not to the burst pair).
 - Build MTH5 pressed on RR_201201H: the whole 137 h of bursts, over 6 GB. A stopped build
   leaves its part-built archive under the archive's name.
-- A filter copied onto a burst site with "Copy to sites...".

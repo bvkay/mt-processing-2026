@@ -17,12 +17,14 @@ the folder `work` beside `survey.yaml`.
 `mth5/<site>.h5` is the raw recording, with no filter applied. A site's
 noise filters are a list under its name in `filters.yaml`, beside
 `survey.yaml` (see `surveys/burra/filters.yaml`). Such a site is processed
-from a filtered variant, `mth5/<site>_f<hash>.h5`, built from the raw
-archive on first use and rebuilt when the list changes or the raw archive
-(or that of a `replace` donor) has been rebuilt. One variant is kept per
-site. `--no-filters` on a processing script reads the raw archive. A raw
-archive ingested with a coil response file that has since changed is
-refused until the site is re-ingested.
+from a filtered variant, `mth5/<site>_f<hash>.h5`: the raw archive's runs
+with the filters applied to their samples and named in each run's
+comments. It is built from the raw archive on first use, in minutes for a
+burst site of thousands of bursts, and rebuilt when the list changes or
+the raw archive (or that of a `replace` donor) has been rebuilt. One
+variant is kept per site. `--no-filters` on a processing script reads the
+raw archive. A raw archive ingested with a coil response file that has
+since changed is refused until the site is re-ingested.
 
 | kind | what it does |
 |---|---|

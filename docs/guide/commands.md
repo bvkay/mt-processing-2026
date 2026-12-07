@@ -194,7 +194,8 @@ scripts/process_rr.py <survey.yaml> <local> <remote> [start] [end] [--dry-run] [
 The remote is a site, a stack or an observatory. A missing archive is
 ingested first, and a site that declares filters is read from its filtered
 variant unless `--no-filters`. `--dry-run` prints what the run resolves to
-and writes nothing.
+and writes nothing. A warning logged again with the same text is shown
+once, and once more at the end with "... repeated N more times".
 
 **The processing window.** `start` and `end` (UTC, as `"2021-06-29 12:55"`)
 limit what the estimate reads, to keep out a stretch where a channel had

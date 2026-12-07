@@ -23,6 +23,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 
 - `gui_smoke.py`: every tab, on the Curnamona survey; screenshots in `surveys/curnamona_cube/work/qc`. *window*, *external*
 - `stacks_tab_hidden_unit.py`: the Stacks tab hidden by default and the other ten tabs in order; shown at index 7 with `--stacks`, `MT_WORKBENCH_STACKS=1` or "edit in Stacks tab...". *window*
+- `stacks_dormant_unit.py`: the hidden Stacks tab reads no archive and computes nothing; the Process tab's "Build stack" and "Queue intersite" queue the same lines as with the tab shown. *window*
 - `gui_missing_workspace_unit.py`: a survey whose workspace folder does not exist. *window*
 - `frozen_column_sort_unit.py`: Metadata tab: the fixed site column's sort arrow follows the table, with no `addMetaMethod` message from PySide. *window*
 - `gui_new_survey_flow_unit.py`: Metadata tab: New survey form, Save, Add sites, Check, the swap boxes, the rebuild a Save starts (one run for real), Rebuild archive, the fixed site column. *window*
@@ -30,6 +31,11 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `timeseries_draw_unit.py`: Time Series tab and Filter Data preview: only the samples that hold data handed to the plots, every panel drawn, the pixels of a 200-sample view against every sample drawn, View All (also with Log X or the FFT on), zoom limits, the processing window, `goto_time`, the y range, the dtypes and bytes of the preview curves, gaps out of order, a window that is all gap. *window*
 - `process_tab_unit.py`: Process tab: masks switch, engine, band controls. *window*, *external*
 - `process_station_list_unit.py`: Process tab: the station list. *window*, *external*
+- `process_lists_follow_archive_unit.py`: Process tab: the station and remote lists follow an archive built, rebuilt or deleted in the session, the choices kept while offered. *window*
+- `remote_choices_rate_unit.py`: Process and Coherence tabs: a burst site offered only remotes at its own rate, a recorded or derived site no burst site. *window*
+- `burst_lamp_unit.py`: Process tab: the lamp of a burst pair whose remote's bursts fall short of the window by less than one burst spacing, and of continuous pairs as before. *window*
+- `coherence_burst_note_unit.py`: Coherence tab on a burst window: one line in place of empty panels. *window*
+- `burst_filters_save_unit.py`: Filter Data tab: the question before saving filters under a burst site (No by default), "Select all" in "Copy to sites..." leaving burst sites out, the preview's burst spectra. *window*
 - `process_type_unit.py`: Process tab: processing type, the queued tensor command. *window*
 - `process_burst_options_unit.py`: Process tab on a burst station: the Min period box (0.00016667 s, no `--min-period` unless changed), the remote preset, `process_rr.py`'s shortest period for a burst pair; continuous pairs' flags unchanged. *window*
 - `mantle_engine_choice_unit.py`: Process tab: the engine `mantle` greyed out where MANTLE is not installed, and chosen as before where it is. *window*
@@ -73,6 +79,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `b423_cut_file_unit.py`: a LEMI-423 file cut short ends its run.
 - `b423_rate_callers_unit.py`: the same cut-file rule in `psd_qc.py` and `profile_run.py`.
 - `variant_held_open_unit.py`: a variant rebuilt while another program holds it open.
+- `variant_fast_unit.py`: a burst site's filtered copy written with h5py against the mth5 route's, object by object; 2000 bursts under 60 s; progress lines.
 - `decimate_unit.py`: `decimate_site.py` and the derived 1 Hz site.
 - `dc_level_unit.py`: `dc_level_check.py`: open inputs and saturated channels.
 - `ingest_clock_offset_unit.py`: `clock_offset_s`: the time axes moved by the offset.
@@ -141,6 +148,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 
 - `process_rr_cli_unit.py`: `process_rr.py`: dry run, flags, sidecar, the three products. *external*
 - `process_rr_pair_check_unit.py`: `process_rr.py --dry-run`: a missing archive, no common time.
+- `process_rr_warn_once_unit.py`: `process_rr.py` shows a repeated warning once, with its count at the end; other messages unchanged.
 - `process_rr_overlap_sidecar_unit.py`: the overlap per level in the sidecar; leaves two tagged products in that workspace. *external*
 - `derived_sites_rr_unit.py`: derived 1 Hz sites in remote-reference runs and stacks.
 - `survey_id_cut_unit.py`: a survey name over 30 characters.
@@ -176,6 +184,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `stacks_unit.py`: `stacks.yaml` recipes: saving, validation, members.
 - `stack_recipe_cli_unit.py`: `process_intersite.py --stack`, `build_stack.py --recipe` (`--quick`: without five other tests). *external*
 - `availability_model_unit.py`: Stacks tab: availability rows.
+- `overlap_ns_unit.py`: the time two run lists share, against a double loop; two burst sites of 6000 runs in under 2 s.
 - `summary_runs_unit.py`: Stacks tab: run lists from the archive's stored channel summary, and the walk of the run groups where it cannot be trusted.
 - `availability_chart_unit.py`: Stacks tab: availability chart. *window*
 - `availability_pass_unit.py`: Stacks tab: the chart works its rows out once, after the last batch of reads. *window*
@@ -249,5 +258,5 @@ found, the fork checks are reported as skipped, as `mth5_fork_unit.py` is
 on an install from GitHub.
 
 - `mth5_fork_unit.py`: the mth5, mt-metadata and mt-timeseries forks.
-- `aurora_fork_unit.py`: the aurora fork against stored stock results.
+- `aurora_fork_unit.py`: the aurora fork against stored stock results; its clone is compared only at the commit the installed aurora was built from.
 - `mtio_fork_unit.py`: the mt-io fork on synthetic files.
