@@ -42,6 +42,7 @@ last) from the HDF5 attributes `load_grid` builds the grid from: the runs'
 file with h5py and builds no mth5 or mt_metadata object, so it costs a few
 milliseconds where `load_grid` takes about 0.13 s; the Process and
 Cross-powers tabs' window bars read every archive's span this way.
+`read_span_runs` gives the same span with the runs it is read from.
 
 `run_slices` maps each run's samples onto the grid and `load_segment` fills a
 window through it; it opens only the runs that can lie in the window.
@@ -322,6 +323,30 @@ def read_span(mth5_path: str | Path, survey_name: str, station: str) -> tuple[pd
             (`load_grid` raises `MTH5Error` there).
         ValueError: If the station has no runs with data.
     """
+    t0, end, _runs = read_span_runs(mth5_path, survey_name, station)
+    return t0, end
+
+
+def read_span_runs(mth5_path: str | Path, survey_name: str, station: str):
+    """Return `read_span`'s span with the runs it is read from, in one opening of the file.
+
+    The Process tab's window bar reads a burst site's runs this way, to
+    judge a window by the spacing of the remote's bursts.
+
+    Args:
+        mth5_path (str | Path): The MTH5 file, opened read-only.
+        survey_name (str): Survey name inside the MTH5.
+        station (str): Station name.
+
+    Returns:
+        tuple: (first sample, one past the last sample, runs), the runs as
+        `mt_workbench.timefreq._real_runs_h5` gives them: (id, start, end),
+        earliest first.
+
+    Raises:
+        KeyError: As `read_span`.
+        ValueError: As `read_span`.
+    """
     survey_key, station_key = validate_name(survey_name), validate_name(station)
     with h5py.File(Path(mth5_path), "r") as handle:
         surveys = handle["Experiment/Surveys"]
@@ -338,7 +363,7 @@ def read_span(mth5_path: str | Path, survey_name: str, station: str) -> tuple[pd
         n_last = group[last_id][comp].shape[0]
     t0 = runs[0][1]
     n = int(round((last_start - t0).total_seconds() * sample_rate)) + n_last
-    return t0, t0 + pd.Timedelta(seconds=n / sample_rate)
+    return t0, t0 + pd.Timedelta(seconds=n / sample_rate), runs
 
 
 def run_bounds(grid: Grid) -> tuple[np.ndarray, np.ndarray]:
