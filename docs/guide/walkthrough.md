@@ -13,7 +13,7 @@ remote-reference run and the phase check. What differs for one recorder is on it
 Example data: the Kalkaroo MT survey (NCI), collection <https://doi.org/10.25914/thq3-r534>;
 its raw time series (MTU-8A, MTU-5C, LEMI-423) <https://doi.org/10.25914/8cwh-7t72>.
 Every step was walked on 3 Dec 2026 on an install made from GitHub as below, and the Phoenix
-route, its bursts included, again on WALK_DATE on an install of this version. The shots show
+route, its bursts included, again on 7 Dec 2026 on an install of this version. The shots show
 the folder paths of the machine they were taken on; yours differ. The numbers in a shot are
 listed under it.
 

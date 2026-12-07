@@ -3,7 +3,7 @@
 What differs for Phoenix receivers. Follow the [shared page](walkthrough.md) and read the
 matching step here. Walked on 3 Dec 2026 with Kalkaroo E7_repeat (MTU-5C, receiver 10240,
 18.3 h, local) against RR_201201 (MTU-8A, receiver 10139, magnetics only, 137 h, remote,
-15.4 km away), both at 150 Hz, and again on WALK_DATE on an install of this version, with
+15.4 km away), both at 150 Hz, and again on 7 Dec 2026 on an install of this version, with
 their 24 kHz bursts. Data: the Kalkaroo raw time series,
 https://doi.org/10.25914/8cwh-7t72.
 
@@ -91,8 +91,8 @@ Command line: `python scripts/survey_set.py surveys/<name>/survey.yaml E7_repeat
 
 | Site | Receiver | Files | Runs | Archive | Time |
 |---|---|---|---|---|---|
-| E7_repeat | MTU-5C (RMT03-D) | 732 | 1 | 158 MB | 12-19 s |
-| RR_201201 | MTU-8A (RMT05) | 2736 | 1 | 591 MB | 33-62 s |
+| E7_repeat | MTU-5C (RMT03-D) | 732 | 1 | 158 MB | 7-19 s |
+| RR_201201 | MTU-8A (RMT05) | 2736 | 1 | 591 MB | 14-62 s |
 
 1. Stamps of file version 2 are 1 s behind GPS: 1.0 s is added and noted in the run.
 2. The 150 Hz stream is 0.1148 s behind the bursts. It cancels in a Phoenix-Phoenix pair; when
@@ -166,10 +166,10 @@ For a survey made before this version, press Add sites ("Add 2 burst site(s): E7
 RR_201201H? ...").
 
 **Build.** On Time Series select E7_repeatH and press "Build MTH5". It writes the raw archive of
-the whole deployment, one run per burst: 2194 runs, WALK_VALUE GB, WALK_VALUE min. No filtered
+the whole deployment, one run per burst: 2194 runs, 1.8 GB, 1.4 min. No filtered
 copy follows. The remote's burst site is offered on Process only once its archive exists, and
 RR_201201H's 137 h of bursts make over 6 GB: build only the pair's first 2 h (times in UTC;
-240 bursts, WALK_VALUE GB, WALK_VALUE s).
+240 bursts, 0.1 GB, 10 s).
 
 Command line: `python scripts/ingest_site.py surveys/<name>/survey.yaml RR_201201H --start 2020-12-06T03:56 --end 2020-12-06T05:56`
 
@@ -209,7 +209,7 @@ the remote's last burst ends seconds before the window does; leave it. Press Add
 
 Command line: `python scripts/process_rr.py surveys/<name>/survey.yaml E7_repeatH RR_201201H "2020-12-06 03:56" "2020-12-06 05:56"`
 
-**The EDI.** The run takes WALK_VALUE min and writes `E7_repeatH_rr-RR_201201H_<yyyymmdd-hhmm>.edi`:
+**The EDI.** The run takes 5 min and writes `E7_repeatH_rr-RR_201201H_<yyyymmdd-hhmm>.edi`:
 30 periods, 0.00019 s to 0.15 s. Its log repeats "Extrapolating frequencies larger (11812.5 Hz)
 than table frequencies (10240.0 Hz)": the shortest band lies above the end of the coil table.
 The quadrant line reads "not judged" (2 periods in 0.1-10 s). On View EDIs tick the burst EDI
