@@ -1081,6 +1081,7 @@ def apply_filters_arrays(
     donors: dict | None = None,
     workers: int = 1,
     chunk_workers: int = 1,
+    quiet: bool = False,
 ) -> tuple[dict[str, np.ndarray], list[str]]:
     """Apply the declared filter list, in order, to plain arrays.
 
@@ -1105,6 +1106,10 @@ def apply_filters_arrays(
             single-pass result; 2 h of B10's four channels on 1 to 20
             threads); it is not a proof for every BLAS build. `notch` is
             not chunked.
+        quiet (bool): Leave out the log line ``"<tag>: applied <line>"``
+            per filter; the provenance lines returned are the same.
+            `build_variant` passes True for every run after the first of a
+            copy that logs progress lines in place of a line per run.
 
     Returns:
         tuple: ``(filtered, provenance)``. `filtered` has every key of
@@ -1248,7 +1253,8 @@ def apply_filters_arrays(
                 line = f"flip: sign reversed on {chans}"
             else:
                 raise ValueError(f"{tag}: unknown filter kind {kind!r} (know: {', '.join(KINDS)})")
-            logger.info(f"{tag}: applied {line}")
+            if not quiet:
+                logger.info(f"{tag}: applied {line}")
             lines.append(line)
     finally:
         for executor in (pool, chunks):

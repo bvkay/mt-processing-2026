@@ -1112,7 +1112,8 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
                         donors[donor] = {c: _donor_channel_h5(survey, donor, c, t0, n, fs, site_name, opened)
                                          for c in needed}
                 out, lines = apply_filters_arrays(arrays, fs, filters, tag=site_name, donors=donors,
-                                                  workers=workers, chunk_workers=chunk_workers)
+                                                  workers=workers, chunk_workers=chunk_workers,
+                                                  quiet=progress.quiet(k))
                 run_out = group_out.create_group(run_id)
                 _copy_attrs(run_in, run_out)
                 _sort_recorded_channels(run_out)
@@ -1176,7 +1177,8 @@ def _write_variant_mth5(survey: Survey, site_name: str, raw_path: Path, tmp_path
                                                            run.sample_rate, site_name) for c in needed}
                 arrays = {c: run.dataset[c].data for c in comps}
                 out, lines = apply_filters_arrays(arrays, run.sample_rate, filters, tag=site_name,
-                                                  donors=donors, workers=workers, chunk_workers=chunk_workers)
+                                                  donors=donors, workers=workers, chunk_workers=chunk_workers,
+                                                  quiet=progress.quiet(k))
                 for comp in comps:
                     if not np.may_share_memory(out[comp], arrays[comp]):
                         run.dataset[comp].data = out[comp]
@@ -1208,6 +1210,15 @@ class _Progress:
         self.site_name, self.total, self.started = site_name, total, started
         self.last = time.perf_counter()
 
+    def quiet(self, k: int) -> bool:
+        """True when run `k` (from 1) is to be filtered without the filters' own "applied" lines.
+
+        A copy of up to `_PER_RUN_LINES` runs keeps them for every run; a
+        larger one for its first run only, so the log names each filter
+        once.
+        """
+        return self.total > _PER_RUN_LINES and k > 1
+
     def step(self, k: int, run_id: str, n_filters: int) -> None:
         """Log run `k` (from 1) of the total, `run_id`, written with `n_filters` filters."""
         if self.total <= _PER_RUN_LINES:
@@ -1238,8 +1249,9 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     (`Survey.bursts_parent`) is written with h5py (`_write_burst_variant`),
     every other site's through mth5 (`_write_variant_mth5`); the two write
     the same file. A burst archive whose runs cannot be copied channel for
-    channel is refused before anything is written. A copy of more than 100 runs logs a progress line every
-    10 s in place of a line per run. The file is written
+    channel is refused before anything is written. A copy of more than 100
+    runs logs a progress line every 10 s in place of a line per run, and
+    each filter's "applied" line for its first run only. The file is written
     under a ``.part`` name and moved into place when complete; when the
     variant it replaces is open in another program (Windows refuses the
     move), the ``.part`` file is deleted and `ArchiveHeldOpen` is raised.

@@ -53,9 +53,11 @@ Usage:
      another number of runs, or a run whose samples are not the filtered
      samples of its raw run;
   5. the job log of that build has a per-run line, lacks the progress line
-     of the last run ("filtered copy, run 2000 of 2000"), or has two
-     progress lines less than 10 s apart; or the log of a build of 30 runs
-     has other than one per-run line per run and no progress line.
+     of the last run ("filtered copy, run 2000 of 2000"), has two progress
+     lines less than 10 s apart, or has other than one "applied" line for
+     its one filter; or the log of a build of 30 runs has other than one
+     per-run line and one "applied" line per filter per run, or a progress
+     line.
 
 Where the mth5 route raises (it does on the LIVE stack for 24 kHz bursts,
 in mt_timeseries' sample rate check of `from_runts`), case 1 reports it and
@@ -537,6 +539,9 @@ def big_case() -> None:
     check(not per_run and progress and progress[-1].startswith("XH: filtered copy, run 2000 of 2000")
           and bool(np.all(gaps >= 10.0 - 1.0)),
           f"{label}: progress lines {progress}, per-run lines {len(per_run)}")
+    applied = [m for m in seen if m.startswith("XH: applied ")]
+    check(len(applied) == len(NOTCH_50) and applied[0].startswith("XH: applied notch"),
+          f"{label}: {len(applied)} 'applied' line(s) for {len(NOTCH_50)} filter(s) ({applied[:2]})")
 
     root = SCRATCH / "bursts_30_log"
     survey = make_survey(root, {"XH": COL05H})
@@ -550,7 +555,9 @@ def big_case() -> None:
         logger.remove(sink)
     per_run = [m for m in seen if "variant run" in m]
     progress = [m for m in seen if "filtered copy, run" in m]
-    check(len(per_run) == 30 and not progress, f"30 runs: {len(per_run)} per-run lines, {len(progress)} progress lines")
+    applied = [m for m in seen if m.startswith("XH: applied ")]
+    check(len(per_run) == 30 and not progress and len(applied) == 30 * len(COL05H),
+          f"30 runs: {len(per_run)} per-run lines, {len(progress)} progress lines, {len(applied)} 'applied' lines")
 
 
 def clone_runs(path: Path, site: str, total: int) -> None:
