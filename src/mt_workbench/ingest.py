@@ -952,7 +952,7 @@ def _variant_station_metadata(station_group):
     run through `RunGroup.metadata` (its channels read from their datasets)
     and adds it with mt_metadata `Station.add_run`, which recomputes the
     station's period over every run held: a cost in the square of the run
-    count (165 s for the 2194 runs of a burst site, upstream issue 85). The
+    count (upstream issue 85). The
     getter changes the attributes read only where they disagree with the
     runs: it widens the period to cover every run's, sets the run list to
     the stored list followed by the runs it lacks, and the recorded channels
@@ -965,9 +965,9 @@ def _variant_station_metadata(station_group):
     run holding its id, its period and its recorded channels, without an
     update, and the station is updated once after the last run; the period
     only widens and the run list follows the runs, so the result is the
-    same. Both forms were checked against the getter (`to_dict`) on the
-    synthetic archives of tests/variant_fast_unit.py and on two Phoenix
-    burst sites.
+    same. tests/variant_fast_unit.py compares the station each form writes
+    with the one the getter's metadata writes, with and without a station
+    record in the raw archive.
 
     Args:
         station_group: The mth5 station group of the raw archive, open for
@@ -1018,9 +1018,9 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
 
     The file is the one the mth5 route of `build_variant` writes (each run
     read with `RunGroup.to_runts` and written with `RunGroup.from_runts`),
-    which for a station of thousands of runs costs minutes a run: mth5 hands
-    every channel of every run a station metadata holding all the runs of
-    the station (upstream issue 85). Here mth5 writes what does not grow with
+    where the cost of each run grows with the number of runs in the
+    station: mth5 hands every channel of every run a station metadata
+    holding all the runs of the station (upstream issue 85). Here mth5 writes what does not grow with
     the runs: the file, the survey, the station and its auxiliary groups,
     the station's metadata (`_variant_station_metadata` in place of the
     getter, then mth5's own `metadata.update` and `write_metadata`), the
@@ -1203,7 +1203,7 @@ class _Progress:
 
     One line per run for a site of up to `_PER_RUN_LINES` runs, as before;
     above that, one line at most every `_PROGRESS_S` seconds, and one for
-    the last run ("COL06H: filtered copy, run 1200 of 5542, 85 s").
+    the last run ("XH: filtered copy, run 1200 of 5542, 85 s").
     """
 
     def __init__(self, site_name: str, total: int, started: float):

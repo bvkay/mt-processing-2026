@@ -26,9 +26,9 @@ coil is on the lower folder); one whose last run holds a short hy; and one of
 (Y), and continuous runs (C1: one run; C3: three runs with gaps), are
 written with `_write_burst_variant` called directly, since `build_variant`
 keeps the mth5 route for them; the mth5 route reads these on both stacks.
-The filters are those of the existing variant tests' fixtures and the
-owner's COL05H entry: notch, notch on hx alone, hp, mains, and replace
-from a donor site followed by a notch.
+The filters are those of the existing variant tests' fixtures and a notch
+of 15 harmonics with two extra lines (`NOTCH_LINES`): notch, notch on hx
+alone, hp, mains, and replace from a donor site followed by a notch.
 
 Usage:
     python tests/variant_fast_unit.py
@@ -59,8 +59,8 @@ Usage:
      per-run line and one "applied" line per filter per run, or a progress
      line.
 
-Where the mth5 route raises (it does on the LIVE stack for 24 kHz bursts,
-in mt_timeseries' sample rate check of `from_runts`), case 1 reports it and
+Where the mth5 route raises (it does with mt_timeseries 0.0.3 for 24 kHz
+bursts, in the sample rate check of `from_runts`), case 1 reports it and
 checks that the h5py route writes the copy.
 """
 
@@ -94,12 +94,12 @@ SCRATCH = scratch_dir("variant_fast_unit")
 SURVEY = "variant_fast"
 FS = 24000.0  # the rate a burst site declares
 N = 4800  # 0.2 s bursts, to keep the test short
-COL05H = [{"notch": {"f0": 50.0, "harmonics": 15, "q": 80.0, "passes": 1, "extra": [950.0, 1250.0]}}]
-# the filter of the 2000-run timing case: one notch, so that the time measured is the route's own and not the
-# filtering's (the COL05H list costs about 30 ms a run of 4800 samples on four threads, 60 s for 2000 runs)
+NOTCH_LINES = [{"notch": {"f0": 50.0, "harmonics": 15, "q": 80.0, "passes": 1, "extra": [950.0, 1250.0]}}]
+# the filter of the 2000-run timing case: one notch of one harmonic, so that the time measured is the route's own
+# rather than the filtering's, which grows with the harmonics and lines of a notch
 NOTCH_50 = [{"notch": {"f0": 50.0, "harmonics": 1, "q": 30.0, "passes": 1}}]
 CASES = {
-    "notch": COL05H,
+    "notch": NOTCH_LINES,
     "notch_hx": [{"notch": {"f0": 50.0, "harmonics": 9, "q": 30.0, "passes": 2, "channels": ["hx"]}}],
     "hp": [{"hp": {"cutoff_hz": 1.0, "order": 4}}],
     "mains": [{"mains": {"f0": 50.0}}],
@@ -433,7 +433,7 @@ def burst_case(label: str, filters: list, runs: list, station_record: bool = Tru
         write_archive(mth5 / "DH.h5", "DH", donor_runs)
     try:
         reference = present_route(survey, "XH", root / "present" / "XH.h5")
-    except TypeError as exc:  # mt_timeseries' sample rate check in from_runts, on the LIVE stack at 24 kHz
+    except TypeError as exc:  # the sample rate check of from_runts in mt_timeseries 0.0.3, at 24 kHz
         reference = None
         print(f"NOTE {label}: the mth5 route raises on this stack ({type(exc).__name__}: {str(exc)[:90]}); "
               f"only the h5py route is checked")
@@ -483,7 +483,7 @@ def refusal_case() -> None:
     """
     label = "short_channel"
     root = SCRATCH / label
-    survey = make_survey(root, {"XH": COL05H})
+    survey = make_survey(root, {"XH": NOTCH_LINES})
     write_archive(survey.workspace / "mth5" / "XH.h5", "XH", bursts(30, short_hy_run=30))
     error, routes = None, None
     started = time.perf_counter()
@@ -544,7 +544,7 @@ def big_case() -> None:
           f"{label}: {len(applied)} 'applied' line(s) for {len(NOTCH_50)} filter(s) ({applied[:2]})")
 
     root = SCRATCH / "bursts_30_log"
-    survey = make_survey(root, {"XH": COL05H})
+    survey = make_survey(root, {"XH": NOTCH_LINES})
     write_archive(survey.workspace / "mth5" / "XH.h5", "XH", bursts(30, seed=12))
     seen.clear()
     sink = logger.add(lambda m: seen.append(m.record["message"]), level="INFO",
@@ -556,7 +556,7 @@ def big_case() -> None:
     per_run = [m for m in seen if "variant run" in m]
     progress = [m for m in seen if "filtered copy, run" in m]
     applied = [m for m in seen if m.startswith("XH: applied ")]
-    check(len(per_run) == 30 and not progress and len(applied) == 30 * len(COL05H),
+    check(len(per_run) == 30 and not progress and len(applied) == 30 * len(NOTCH_LINES),
           f"30 runs: {len(per_run)} per-run lines, {len(progress)} progress lines, {len(applied)} 'applied' lines")
 
 
@@ -586,23 +586,23 @@ def main() -> int:
     print()
     logger.remove()
     logger.add(sys.stderr, level="WARNING", filter=lambda r: r["name"].startswith("mt_workbench"))
-    burst_case("bursts_30_notch", COL05H, bursts(30))
+    burst_case("bursts_30_notch", NOTCH_LINES, bursts(30))
     for kind in ("notch_hx", "hp", "mains"):
         burst_case(f"bursts_8_{kind}", CASES[kind], bursts(8, seed=6))
     burst_case("bursts_8_replace", CASES["replace"], bursts(8, seed=7), donor_runs=bursts(8, seed=8))
-    burst_case("bursts_12_no_station_record", COL05H, bursts(12, seed=9), station_record=False)
-    burst_case("bursts_12_odd_chain", COL05H, bursts(12, seed=10), odd_run=3)
-    burst_case("bursts_8_folder_order", COL05H, bursts(8, seed=14), folder_order=True)
+    burst_case("bursts_12_no_station_record", NOTCH_LINES, bursts(12, seed=9), station_record=False)
+    burst_case("bursts_12_odd_chain", NOTCH_LINES, bursts(12, seed=10), odd_run=3)
+    burst_case("bursts_8_folder_order", NOTCH_LINES, bursts(8, seed=14), folder_order=True)
     # the same shapes at 2000 Hz on a site that is not a burst site, which the mth5 route reads on every stack
     slow = {"fs": 2000.0, "n": 4000}
-    direct_case("y_30_notch", COL05H, "Y", bursts(30, **slow))
+    direct_case("y_30_notch", NOTCH_LINES, "Y", bursts(30, **slow))
     for kind in ("notch_hx", "hp", "mains"):
         direct_case(f"y_8_{kind}", CASES[kind], "Y", bursts(8, seed=6, **slow))
     replace_dy = [{"replace": {"hx": "DY"}}] + CASES["replace"][1:]
     direct_case("y_8_replace", replace_dy, "Y", bursts(8, seed=7, **slow), donor_runs=bursts(8, seed=8, **slow))
-    direct_case("y_12_no_station_record", COL05H, "Y", bursts(12, seed=9, **slow), station_record=False)
-    direct_case("y_12_odd_chain", COL05H, "Y", bursts(12, seed=10, **slow), odd_run=3)
-    direct_case("y_8_folder_order", COL05H, "Y", bursts(8, seed=14, **slow), folder_order=True)
+    direct_case("y_12_no_station_record", NOTCH_LINES, "Y", bursts(12, seed=9, **slow), station_record=False)
+    direct_case("y_12_odd_chain", NOTCH_LINES, "Y", bursts(12, seed=10, **slow), odd_run=3)
+    direct_case("y_8_folder_order", NOTCH_LINES, "Y", bursts(8, seed=14, **slow), folder_order=True)
     for kind in ("notch", "hp"):
         direct_case(f"continuous_1_{kind}", CASES[kind], "C1", continuous(1))
         direct_case(f"continuous_3_gaps_{kind}", CASES[kind], "C3", continuous(3))
