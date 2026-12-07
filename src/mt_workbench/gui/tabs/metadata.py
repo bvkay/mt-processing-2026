@@ -451,7 +451,7 @@ class FrozenSiteColumn(QTableView):
         table.verticalHeader().sectionResized.connect(lambda row, _old, new: self.setRowHeight(row, new))
         table.verticalScrollBar().valueChanged.connect(self.verticalScrollBar().setValue)
         self.verticalScrollBar().valueChanged.connect(table.verticalScrollBar().setValue)
-        table.horizontalHeader().sortIndicatorChanged.connect(self.horizontalHeader().setSortIndicator)
+        table.horizontalHeader().sortIndicatorChanged.connect(self._follow_sort)
         self.horizontalHeader().sectionClicked.connect(self._sort)
         table.installEventFilter(self)
         table.viewport().installEventFilter(self)
@@ -484,6 +484,15 @@ class FrozenSiteColumn(QTableView):
         if under > 0:
             bar = self.table.horizontalScrollBar()
             bar.setValue(bar.value() - under)
+
+    def _follow_sort(self, column: int, order: Qt.SortOrder) -> None:
+        """Show the table's sort column and order on this view's header.
+
+        A method of the view, not the header's own `setSortIndicator`: PySide
+        cannot connect a signal to that slot of a header it did not make and
+        prints an "addMetaMethod" warning each time it is tried.
+        """
+        self.horizontalHeader().setSortIndicator(column, order)
 
     def _sort(self, _column: int) -> None:
         """Sort the table by its first column, the other way round when it is sorted by it already."""
