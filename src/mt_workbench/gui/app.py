@@ -85,6 +85,7 @@ wait on the Stacks tab.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
@@ -439,6 +440,14 @@ class State(QObject):
         Every tab that takes a remote uses this list. It has no single-station
         entry; the GUI processes remote reference only.
 
+        A burst site (`Survey.bursts_parent`) is offered only the remotes at
+        its own sample rate (`Survey.sample_rate_of`), and any other site no
+        burst site: a run of a pair at two rates is refused, and a burst
+        site's runs are read on a grid of its bursts alone. Every other
+        remote stays offered whatever its rate, as before: a recorded site
+        is still offered a derived 1 Hz site or an observatory, and the
+        refusal of that pair names the derived site to process instead.
+
         Args:
             site (str | None): The local site, left out of the list.
 
@@ -447,6 +456,13 @@ class State(QObject):
         """
         out = [(n, n) for n in sorted(self.raw_sites()) if n != site]
         out += [(f"{n}  ({self.archive_kind(n)})", n) for n in self.stacked_remotes() if n != site]
+        survey = self.survey
+        if site and survey is not None:
+            if survey.bursts_parent(site):
+                rate = survey.sample_rate_of(site)
+                out = [(d, n) for d, n in out if math.isclose(survey.sample_rate_of(n), rate, rel_tol=1e-9)]
+            else:
+                out = [(d, n) for d, n in out if not survey.bursts_parent(n)]
         return out
 
     def archive_kind(self, name: str) -> str:
