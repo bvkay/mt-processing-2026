@@ -23,8 +23,8 @@ Usage:
   - Save of a notch under E7H asks no question, asks more than one, or its
     question does not name E7H, its 20 bursts and that the filtered copy
     takes minutes, names a time per burst or a number of hours, does not
-    give the copy's size in GB as twice the archive's file size (within
-    5 %), or its default button is not No;
+    give the copy's size in GB as the archive's file size (within 5 %),
+    says "twice", "double" or "64-bit", or its default button is not No;
   - answered No, filters.yaml is written or its text changes; answered Yes,
     E7H's entry is not the notch;
   - with E7H's grid not kept, the question is not asked (it then names no
@@ -169,9 +169,11 @@ def main() -> int:
     timed = re.findall(r"\d[\d.,]*\s*(?:s|sec\w*|min\w*)\s+(?:a|per)\s+burst|\bhours?\b|\d\s*h\b", text)
     check("the question names no time per burst and no number of hours", not timed, f"{timed}")
     given = re.findall(r"\(([0-9.]+(?:e-?\d+)?) GB\)", text)
-    want = 2 * state.archive_path("E7H").stat().st_size / 1e9
-    check("the question gives the copy's size in GB, twice the archive's file size",
-          len(given) == 1 and abs(float(given[0]) - want) <= 0.05 * want, f"given {given}, twice the file {want:.3g} GB")
+    want = state.archive_path("E7H").stat().st_size / 1e9
+    check("the question gives the copy's size in GB, the archive's file size",
+          len(given) == 1 and abs(float(given[0]) - want) <= 0.05 * want, f"given {given}, the file {want:.3g} GB")
+    doubled = re.findall(r"\btwice\b|\bdouble\b|64-bit", text)
+    check("the question says neither twice nor 64-bit", not doubled, f"{doubled}")
     check("No is the default button", default == QMessageBox.No, f"{default}")
     check("answered No: nothing written", not saved and not filters_yaml.exists(),
           f"save() {saved}, filters.yaml exists {filters_yaml.exists()}")

@@ -29,7 +29,7 @@ A burst site (`Survey.bursts_parent`) asks first: Save of a non-empty list
 under its name opens one question, No by default, naming the site, the
 bursts its archive holds (when its grid is kept, `archive.kept_grid`) and
 that the first run that uses the filters builds a filtered copy of its
-archive, which takes minutes and about twice the archive's size on disk
+archive, which takes minutes and about the archive's size on disk
 (given in GB when the archive exists). "Copy to sites..." marks the burst sites and leaves them
 out of "Select all". The preview of a burst window draws, as the Spectra
 tab does, the mean of its bursts' own spectra (`filter_preview`).
@@ -367,10 +367,10 @@ class FiltersTab(QWidget):
         The question names the site, the bursts its archive holds when its
         grid is kept (`archive.kept_grid`, no file opened), and that the
         first run that uses the filters builds a filtered copy of the
-        archive, which takes minutes and about twice the archive's size on
-        disk (given in GB when the archive exists: the copy holds the
-        filtered channels as 64-bit numbers, the raw archive 32-bit ones).
-        No is the default.
+        archive, which takes minutes and about the archive's size on disk
+        (given in GB when the archive exists: the copy stores the filtered
+        channels in the raw archive's types, 32-bit for a raw channel of
+        integers). No is the default.
         """
         survey = self.state.survey
         parent = survey.bursts_parent(site) if survey is not None else None
@@ -381,13 +381,12 @@ class FiltersTab(QWidget):
         bursts = f"its {len(grid.runs)} bursts" if grid is not None else "its bursts"
         size = ""
         if archive is not None and archive.exists():
-            size = f" ({_gigabytes(2 * archive.stat().st_size)} GB)"
+            size = f" ({_gigabytes(archive.stat().st_size)} GB)"
         answer = QMessageBox.question(
             self, "Save filters for a burst site",
             f"{site} is a burst site of {parent}. Filters saved under {site} are applied to {bursts}. The first "
-            f"run that uses them builds a filtered copy of {site}'s archive, which takes minutes and about twice "
-            f"the archive's size on disk{size}: the copy holds the filtered channels as 64-bit numbers where the "
-            f"raw archive holds 32-bit ones.\n\nSave the filters under {site}?",
+            f"run that uses them builds a filtered copy of {site}'s archive, which takes minutes and about the "
+            f"archive's size on disk{size}.\n\nSave the filters under {site}?",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
         return answer == QMessageBox.Yes
