@@ -458,6 +458,8 @@ class ProcessTab(QWidget):
         self.summary.refresh()
         self._update_enabled()
         self.options.describe_filters(station, remote)
+        self.options.describe_bursts(station, remote)
+        self.options.set_station(station)
         self._describe_masks()
 
     def showEvent(self, event) -> None:

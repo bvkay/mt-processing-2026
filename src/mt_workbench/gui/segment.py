@@ -65,6 +65,9 @@ from mt_workbench.timefreq import (
     levels_plan,
     levels_to_grid,
     merge,
+    burst_pieces,
+    burst_psd,
+    burst_spectrogram,
     power_db,
     psd_ladder,
 )
@@ -273,6 +276,8 @@ class SegmentQC:
         roles (dict): Channels playing Bx, By, Ex, Ey (`channels.roles`,
             keyed hx hy ex ey).
         remote_roles (dict): The remote's coils (r_...).
+        bursts (int): On a burst window, the number of bursts averaged into
+            `psd_stages`; 0 for a continuous window.
     """
 
     station: str
@@ -301,6 +306,8 @@ class SegmentQC:
     # who plays Bx, By, Ex, Ey (`channels.roles`, keyed hx hy ex ey), and the remote's coils (r_...)
     roles: dict = field(default_factory=dict)
     remote_roles: dict = field(default_factory=dict)
+    # a burst window: the number of bursts whose own spectra `psd_stages` averages (`burst_psd`); 0 otherwise
+    bursts: int = 0
 
 def _report(progress, percent: int, message: str) -> None:
     """Call `progress(percent, message)` if a callback was given."""
@@ -338,6 +345,7 @@ def compute_segment_qc(
     win_s: float = WIN_S,
     step_s: float = STEP_S,
     progress=None,
+    bursts: bool = False,
 ) -> SegmentQC:
     """Compute a segment's coherence and power ladders, band lines and PSDs.
 
@@ -353,6 +361,15 @@ def compute_segment_qc(
     casts its input to float64 (86 MB for one channel of a 3 h segment, 520 MB
     for six).
 
+    With `bursts` (the station is a burst site: one run per burst, mostly
+    gap) the PSD is `mt_workbench.timefreq.burst_psd` instead: the mean of
+    the bursts' own spectra, the local channels' bursts from the local
+    segment's gaps and the remote's from the remote's, with no fill across
+    the gaps; `SegmentQC.bursts` counts the local bursts. Its local
+    channels' spectrograms have one column per burst, at the burst's
+    middle (`mt_workbench.timefreq.burst_spectrogram`), since every window
+    of the cascade touches a gap and is dropped.
+
     `cascade` and `psd_ladder` consume their input, so they receive copies
     and `segment` and `remote` are left unchanged: one float32 copy of every
     channel for the cascade, released level by level as it decimates, and
@@ -365,6 +382,7 @@ def compute_segment_qc(
         step_s (float): Base step in seconds.
         progress: Optional callable `progress(percent, message)`, called
             between stages.
+        bursts (bool): The station is a burst site (`burst_psd`).
 
     Returns:
         SegmentQC: The QC of the segment.
@@ -417,10 +435,17 @@ def compute_segment_qc(
         t = pow_levels[comp][0][0]
         periods, image = levels_to_grid(pow_levels[comp], t)
         spectrograms[comp] = (t, periods, power_db(image))
+    pieces = burst_pieces(segment.gaps, record.n) if bursts else []
+    if pieces:  # a burst window: one column per burst, from each burst's own spectrum (the cascade drops them all)
+        t = np.array([(a + b) / 2.0 / record.sample_rate for a, b in pieces])
+        for comp in [c for c in channels if not c.startswith("r_")]:
+            periods, image = burst_spectrogram(record.arrays[comp], pieces, record.sample_rate)
+            spectrograms[comp] = (t, periods, power_db(image))
 
     psd_stages: list = []
+    n_bursts = 0
     nperseg = _psd_nperseg(record.n)
-    for k, comp in enumerate(channels):
+    for k, comp in enumerate(channels if not bursts else []):
         _report(progress, 65 + 35 * k // len(channels), f"PSD ladder: {comp}")
         stages = psd_ladder({comp: record.arrays[comp].copy()}, record.gaps, record.sample_rate, [comp],
                             nperseg=nperseg)
@@ -428,6 +453,16 @@ def compute_segment_qc(
             if level == len(psd_stages):
                 psd_stages.append((fs, freqs, {}))
             psd_stages[level][2].update(row)
+    if bursts:
+        _report(progress, 65, "PSD: the mean of the bursts' own spectra")
+        local = [c for c in channels if not c.startswith("r_")]
+        psd_stages, n_bursts = burst_psd(record.arrays, segment.gaps, record.sample_rate, local)
+        if remote is not None and len(local) < len(channels):
+            remote_stages, _n = burst_psd(record.arrays, remote.gaps, record.sample_rate,
+                                          [c for c in channels if c.startswith("r_")])
+            for (_fs, freqs, row), (_rfs, remote_freqs, remote_row) in zip(psd_stages, remote_stages):
+                if np.array_equal(freqs, remote_freqs):  # bursts of another length are not drawn on these bins
+                    row.update(remote_row)
     _report(progress, 100, "done")
 
     return SegmentQC(
@@ -451,4 +486,5 @@ def compute_segment_qc(
         scalar_only=set(record.scalar_only),
         roles=local_roles,
         remote_roles=remote_roles,
+        bursts=n_bursts,
     )

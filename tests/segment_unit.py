@@ -159,7 +159,10 @@ def test_run_slices_places_runs() -> None:
     start2 = t0 + pd.Timedelta(milliseconds=7001)
     grid = Grid(
         path=Path("fake.h5"), station="X", survey="s", t0=t0, sample_rate=fs, n_samples=14001,
-        group="/g", runs=[("r1", t0, t0), ("r2", start2, start2)], gains={"ex": 1.0},
+        # each run's end is its last sample, as the datasets give it (run_slices passes over a run
+        # whose stored end lies more than a second before the window)
+        group="/g", runs=[("r1", t0, t0 + pd.Timedelta(milliseconds=4999)),
+                          ("r2", start2, start2 + pd.Timedelta(milliseconds=6999))], gains={"ex": 1.0},
         scalar_only=set(),
     )
     station = _FakeStation(r1={"ex": run1}, r2={"ex": run2})

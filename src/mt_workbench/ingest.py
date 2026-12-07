@@ -133,6 +133,7 @@ from .noise import apply_filters_arrays
 from .products import H_TILT_PREFIX, ROT_H_PARTS_PREFIX, ROT_H_PREFIX, apply_site_frame, parse_h_tilt, parse_rot_h_part
 from .survey import SiteConfig, Survey, distance_km
 from .timefreq import _attr_text, _real_runs, _real_runs_h5
+from .timeindex import ns_array
 
 
 def default_archive_path(survey: Survey, site_name: str, ignore_filters: bool = False) -> Path:
@@ -1849,8 +1850,7 @@ def _rot_h_parts(piece, site: SiteConfig) -> list:
     """
     from mth5.timeseries import RunTS
 
-    times = pd.DatetimeIndex(piece.dataset.coords["time"].values)
-    t = times.asi8
+    t = ns_array(piece.dataset.coords["time"].values)
     out = []
     for start, end, angle in site.rot_h_parts:
         lo, hi = pd.Timestamp(start).value, pd.Timestamp(end).value
@@ -2290,8 +2290,7 @@ def _record_window(piece, site: SiteConfig):
     from .survey import window_bounds
 
     lo, hi = window_bounds(site)
-    times = pd.DatetimeIndex(piece.dataset.coords["time"].values)
-    t = times.asi8
+    t = ns_array(piece.dataset.coords["time"].values)
     keep = np.ones(t.size, dtype=bool)
     if lo is not None:
         keep &= t >= lo.value
@@ -3805,7 +3804,7 @@ def _read_borrowed_orangebox(plan: dict, g: int, j0: int, j1: int, rate: float, 
         if abs(float(nrun.sample_rate) - float(rate)) > 1e-9 * float(rate):
             raise ValueError(f"{tag}: h_from {neighbour.name}: {run['files'][0].name} reads at "
                              f"{nrun.sample_rate:g} Hz, not {rate:g} Hz")
-        got = int(pd.DatetimeIndex(nrun.dataset.coords["time"].values[:1]).asi8[0])
+        got = int(ns_array(nrun.dataset.coords["time"].values[:1])[0])
         if got != run["recorded_ns"] or nrun.dataset.time.size != run["n"]:
             raise ValueError(f"{tag}: h_from {neighbour.name}: the run from {run['files'][0].name} reads "
                              f"{nrun.dataset.time.size} samples from {_iso(got)}, where its time base puts "
@@ -3919,7 +3918,7 @@ def _read_borrowed(plan: dict, g: int, j0: int, j1: int, rate: float, tag: str) 
     if abs(float(nrun.sample_rate) - float(rate)) > 1e-9 * float(rate):
         raise ValueError(f"{tag}: h_from {neighbour.name}: {chunk[0].name} reads at {nrun.sample_rate:g} Hz, not "
                          f"{rate:g} Hz")
-    got = int(pd.DatetimeIndex(nrun.dataset.coords["time"].values[:1]).asi8[0])
+    got = int(ns_array(nrun.dataset.coords["time"].values[:1])[0])
     want = run["recorded_ns"] + int(round(int(cum[k0]) * 1e9 / float(rate)))
     if got != want:
         raise ValueError(f"{tag}: h_from {neighbour.name}: {chunk[0].name} starts at {_iso(got)}, where its run's "
@@ -3965,7 +3964,7 @@ def _read_borrowed_edl(plan: dict, g: int, j0: int, j1: int, rate: float, tag: s
                              f"{nrun.sample_rate:g} Hz, not {rate:g} Hz")
         if run["trim"]:
             nrun = _trim_run_start(nrun, run["trim"], _overlap_note(run["group"], rate))
-        got = int(pd.DatetimeIndex(nrun.dataset.coords["time"].values[:1]).asi8[0])
+        got = int(ns_array(nrun.dataset.coords["time"].values[:1])[0])
         if got != run["recorded_ns"] or nrun.dataset.time.size != run["n"]:
             raise ValueError(f"{tag}: h_from {neighbour.name}: the run from {run['files'][0].name} reads "
                              f"{nrun.dataset.time.size} samples from {_iso(got)}, where its stamps and sample "
@@ -4076,7 +4075,7 @@ def _h_from_pieces(run, index: int, plan: dict, site: SiteConfig, rate: float):
     """
     mine, neighbour = plan["local"][index], plan["neighbour"]
     times = run.dataset.coords["time"].values
-    got = int(pd.DatetimeIndex(times[:1]).asi8[0])
+    got = int(ns_array(times[:1])[0])
     if got != mine["start_ns"] or times.size != mine["n"]:
         raise ValueError(f"{site.name}: run from {mine['files'][0].name} reads {times.size} samples from "
                          f"{_iso(got)}, where its records put {mine['n']} from {_iso(mine['start_ns'])}")
@@ -4146,7 +4145,7 @@ def _read_phoenix_run(group: tuple, site: SiteConfig, calibration_dir: Path):
     run, notes, _correction = read_continuous(rec, plan, site, calibration_dir)
     unread = unread_types(rec)
     if unread:
-        notes.append(f"phoenix_unread: {' '.join(unread)} files not read (no mt-io reader)")
+        notes.append(f"phoenix_unread: {' '.join(unread)} files not read (not ingested by mt-workbench)")
     run.run_metadata.comments.value = "; ".join(notes)
     return run
 
@@ -4890,8 +4889,8 @@ def ingest_site(
                 run.run_metadata.comments.value = _append_comment(run.run_metadata.comments, _drop_own_h(run, site))
             for piece in ([run] if plan is None else _h_from_pieces(run, index, plan, site, rate)):
                 # the declared record_window, after every other step: a run clipped, one wholly outside left out
-                read_span = (f"{_iso(int(pd.DatetimeIndex(piece.dataset.coords['time'].values[:1]).asi8[0]))} .. "
-                             f"{_iso(int(pd.DatetimeIndex(piece.dataset.coords['time'].values[-1:]).asi8[0]))}"
+                read_span = (f"{_iso(int(ns_array(piece.dataset.coords['time'].values[:1])[0]))} .. "
+                             f"{_iso(int(ns_array(piece.dataset.coords['time'].values[-1:])[0]))}"
                              if site.record_window else "")
                 piece, windowed = _record_window(piece, site)
                 if piece is None:

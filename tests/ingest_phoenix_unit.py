@@ -160,9 +160,10 @@ the reader falls back to with no metadata file) in place of the
 recording's; U4 with the correction dropped (1 s early) and applied twice
 (1 s late), for the bursts as for the continuous runs, where the burst
 station's start must then be 1 s off as well; U3 with the bursts
-read through `read_phoenix` (the installed mt-io's first burst only: 2
-runs); U5 with the coil serial taken from recmeta.json; U6 with
-mt-io's `v_to_mv` kept (off by 10^6); U7 with the dipole length taken
+read as older mt-io's `read_phoenix` reads them (each file's first burst
+only: 2 runs); U5 with the coil serial taken from recmeta.json; U6 with
+mt-io's units stage kept at gain 1000 (older mt-io's `v_to_mv`, off by
+10^6, whichever form the installed mt-io gives); U7 with the dipole length taken
 from recmeta.json; U8 with files joined whatever their starts (one run,
 run 2's samples 60 s early); U9 with the refusal of `h_scale` removed;
 U10 with the header rate check removed; U11 with mt-io's station and run
@@ -1301,7 +1302,9 @@ def main() -> None:
     print(f"  U6: {'ok' if not bad else bad}: |chain|/|rx| = L x 1e-6 (ex, ey) and |coil| x 1e-3 (hx); units "
           f"mV/km or nT -> V; calibrate quiet")
     def keep_v_to_mv(chain, name):
-        stage = next(f for f in chain if f.name == "v_to_mv").copy()
+        # mt-io's own units stage (v_to_mv or mv_to_v, as the installed mt-io gives it) at older mt-io's gain 1000
+        stage = next(f for f in chain if f.name in phoenix.MTIO_UNITS_STAGES).copy()
+        stage.gain = phoenix.MTIO_V_TO_MV_GAIN
         stage.units_in, stage.units_out = "milliVolt", "Volt"  # labels that fit the chain, gain 1000 kept
         return stage, False
 
@@ -1366,14 +1369,15 @@ def main() -> None:
           f"each equal to the sub-header walk and to mt-io's to_channel_ts()[k], first sample at stamp - 18 + 1 s, "
           f"the station from the first run's start to the last run's end")
 
+    real_read_bursts = phoenix._read_bursts
+
     def first_burst_only(path):
-        from mt_io.phoenix.read import read_phoenix
-        ch = read_phoenix(path)
-        return [(phoenix._seconds(ch.start), np.asarray(ch.ts))]
+        # what older mt-io's read_phoenix gives for a td_24k file: its first burst alone (newer mt-io reads all)
+        return real_read_bursts(path)[:1]
 
     trip = mutated(phoenix, "_read_bursts", first_burst_only, check_bursts, g5)
-    assert trip, "mutation U3 (read_phoenix, first burst only) did not trip"
-    print(f"  U3 mutation (read_phoenix: first burst only) tripped: {trip[0][:110]}")
+    assert trip, "mutation U3 (each file's first burst only) did not trip"
+    print(f"  U3 mutation (each file's first burst only) tripped: {trip[0][:110]}")
     trip0 = mutated(phoenix, "stamp_correction", lambda *a: 0.0, check_bursts, g5)
     trip2 = mutated(phoenix, "stamp_correction", lambda *a: 2 * phoenix.STAMP_CORRECTION_S, check_bursts, g5)
     assert any("-1.000 s" in t for t in trip0) and any("+1.000 s" in t for t in trip2), (trip0[:2], trip2[:2])

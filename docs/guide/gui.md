@@ -102,6 +102,11 @@ local of a pair ([commands.md](commands.md), under `process_rr.py`).
 
 ## Stacks
 
+The tab is hidden unless the window is started with
+`python -m mt_workbench --stacks surveys/<survey>/survey.yaml` or with the
+environment variable `MT_WORKBENCH_STACKS=1`; "edit in Stacks tab..." on the
+Process tab shows it.
+
 Declare a stack recipe (sites, field, window, method) over a chart of every
 site's runs, "Check" its members on the loaded window, and "Save recipe"
 to `stacks.yaml`. "Build archive" queues `build_stack.py` for a time recipe

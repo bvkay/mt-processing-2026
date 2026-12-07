@@ -98,6 +98,7 @@ from mt_workbench.crosspower import (
 )
 from mt_workbench.masks import applies, iso, load_masks, normalise, save_masks, utc
 from mt_workbench.survey import distance_km
+from mt_workbench.timeindex import ns_array
 from mt_workbench.gui import theme
 from mt_workbench.gui.archive import load_grid
 from mt_workbench.gui.availability_model import RunsCache
@@ -1216,8 +1217,8 @@ class CrossPowerTab(QWidget):
                 plot.setTitle("no chunk at this band")
             self._count()
             return
-        lo_s = np.asarray(v["starts"].asi8, dtype=float) / 1e9
-        hi_s = np.asarray(v["ends"].asi8, dtype=float) / 1e9
+        lo_s = ns_array(v["starts"]) / 1e9
+        hi_s = ns_array(v["ends"]) / 1e9
         t = 0.5 * (lo_s + hi_s)  # a chunk's spot at its centre
         ok = v["n_windows"] > 0
         zxy, zyx = v["zxy"], v["zyx"]

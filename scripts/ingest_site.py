@@ -8,8 +8,11 @@ variant, in the same way as process_rr.py. The raw archive is
 length of process_rr.py's MAX_RUN_FILES, imported from it (34 files of 90
 min, 51 h per run, unless --max-run-files), and the naming of
 `mt_workbench.ingest.default_archive_path`, so process_rr.py reuses an archive
-built here. The whole deployment goes into the raw archive; the processing
-window is chosen in process_rr.py. The site's recorder is
+built here. The whole deployment goes into the raw archive unless --start
+or --end (UTC times) bound it, for every recorder (`ingest_site`'s
+`start`, `end`): a burst site's bursts by the hour or the day rather than
+a whole deployment of several GB. The processing window is chosen in
+process_rr.py. The site's recorder is
 `Survey.instrument_of(site)` (LEMI-423, LEMI-424 or Earth Data PR6-24,
 `mt_workbench.instruments`). --max-run-files counts B423 files, caps LEMI-423 runs
 only and applies to the raw archive alone.
@@ -27,7 +30,10 @@ names the neighbour whose raw hx and hy the archive takes; the neighbour's
 own archive is not needed. A burst site (`bursts_of: <site>`, a Phoenix
 receiver's 24 kHz bursts) has no folder of its own: it is ingested from
 its recorded site's folder, which the "ingesting" line names, with "the
-bursts of <site> (bursts_of)" at its end. The raw step records the DC level of each channel and run in
+bursts of <site> (bursts_of)" at its end. Its variant step takes only the
+filters declared under its own name in filters.yaml, never its recorded
+site's: without them it prints "variant: none (no declared filters)" and
+the raw archive is all that is built. The raw step records the DC level of each channel and run in
 the run comments (`mt_workbench.ingest.ingest_site`, `mt_workbench.dclevel`); after the
 "archive:" line the script reads them back (`mt_workbench.dclevel.recorded_levels`)
 and prints one line per flagged channel run, "<site> <run> <channel>:
@@ -56,7 +62,7 @@ site's is its recorded site's, `Survey.raw_site`) and lists the
 sites it skips: declared sites without a raw folder, and raw folders missing
 from survey.yaml. In a batch each site keeps an existing raw archive
 (rebuilt with --force) and goes on to its variant step, and --raw,
---variant, --max-run-files and --force apply to every site. --parallel N
+--variant, --start, --end, --max-run-files and --force apply to every site. --parallel N
 builds N sites at once, each in a process of its own that runs this script
 for that one site, with its output written to
 ``<workspace>/logs/ingest_<site>.log``; with the default of 1 the sites are
@@ -69,9 +75,9 @@ processes and removes their partial archives.
 
 Usage:
     python scripts/ingest_site.py <survey.yaml> <site> [<site> ...]
-        [--raw | --variant] [--max-run-files N] [--force] [--parallel N]
+        [--raw | --variant] [--start TIME] [--end TIME] [--max-run-files N] [--force] [--parallel N]
     python scripts/ingest_site.py <survey.yaml> --all
-        [--raw | --variant] [--max-run-files N] [--force] [--parallel N]
+        [--raw | --variant] [--start TIME] [--end TIME] [--max-run-files N] [--force] [--parallel N]
 
 @author: ben kay (ben@auscope.org.au)
 
@@ -118,11 +124,42 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--variant", action="store_true", help="filtered variant only, from an existing raw archive")
     p.add_argument("--max-run-files", type=int, default=MAX_RUN_FILES,
                    help=f"B423 files per run at most, LEMI-423 only (default {MAX_RUN_FILES}, as process_rr.py)")
+    p.add_argument("--start", metavar="TIME",
+                   help="UTC time (e.g. 2020-12-06T03:56): the raw archive holds the samples from it on; for a "
+                        "burst site an hour or a day of its bursts instead of the whole deployment (default: the "
+                        "record's start)")
+    p.add_argument("--end", metavar="TIME",
+                   help="UTC time: the raw archive holds the samples before it (default: the record's end)")
     p.add_argument("--force", action="store_true", help="rebuild a raw archive or variant that is already current")
     p.add_argument("--parallel", type=int, default=1, metavar="N",
                    help="sites of a batch built at once, each in its own process with a log in "
                         "<workspace>/logs (default 1: one after another in this process)")
     return p
+
+
+def utc_bound(text: str | None) -> str | None:
+    """Return a --start or --end time as a naive UTC ISO text, as `ingest_site` takes it; None for none.
+
+    A time with an offset or zone is turned to UTC; one without is read as UTC.
+
+    Raises:
+        ValueError: If the text does not read as a time.
+    """
+    if text is None:
+        return None
+    import pandas as pd
+
+    when = pd.Timestamp(text)
+    if when is pd.NaT:
+        raise ValueError(f"{text!r} is not a time")
+    if when.tzinfo is not None:
+        when = when.tz_convert("UTC").tz_localize(None)
+    return when.isoformat()
+
+
+def window_flags(args: argparse.Namespace) -> list[str]:
+    """Return the --start and --end flags of a batch's child processes (the times as given)."""
+    return [f for key in ("start", "end") if getattr(args, key) for f in (f"--{key}", getattr(args, key))]
 
 
 def _identity(path: Path) -> tuple[int, int, int] | None:
@@ -218,7 +255,8 @@ def plan_site(survey: Survey, site: str, raw_sites: dict, args: argparse.Namespa
             job.variant_step = True
             job.variant = f"{variant_path(survey, site).name} built"
     if job.raw_step:
-        job.flags = (["--raw"] if args.raw else []) + ["--max-run-files", str(args.max_run_files)]
+        job.flags = ((["--raw"] if args.raw else []) + ["--max-run-files", str(args.max_run_files)]
+                     + window_flags(args))
     elif job.variant_step:
         job.flags = ["--variant"]
     else:
@@ -463,6 +501,15 @@ def main(argv=None) -> int:
         parser.error("name one or more sites, or give --all")
     if args.parallel < 1:
         parser.error("--parallel takes 1 or more")
+    try:
+        start, end = utc_bound(args.start), utc_bound(args.end)
+    except ValueError as exc:
+        parser.error(f"--start / --end: {exc}")
+    if start and end and start >= end:
+        parser.error(f"--start {args.start} is not before --end {args.end}")
+    if args.variant and (start or end):
+        parser.error("--start and --end choose what the raw archive holds; --variant builds from the raw archive "
+                     "as it is")
     survey = Survey.from_yaml(args.survey_yaml)
     if args.all or len(args.sites) > 1:
         return run_batch(survey, args)
@@ -482,11 +529,14 @@ def main(argv=None) -> int:
         h_from = survey.site(site).h_from
         borrowed = f"; hx and hy from {h_from}'s raw files (h_from)" if h_from else ""
         bursts = f"; the bursts of {raw} (bursts_of)" if raw != site else ""
+        window = (f"; from {start or 'the start'} to {end or 'the end'} UTC (--start/--end)"
+                  if start or end else "")
         print(f"ingesting {site} ({survey.instrument_of(site)}) from {raw_sites[raw]} "
-              f"(LEMI-423 runs of at most {args.max_run_files} files) -> {out}{borrowed}{bursts}", flush=True)
+              f"(LEMI-423 runs of at most {args.max_run_files} files) -> {out}{borrowed}{bursts}{window}", flush=True)
         kept = _identity(out)  # with --force, the archive this step replaces
         try:
-            path = ingest_site(survey, site, overwrite=args.force, max_run_files=args.max_run_files)
+            path = ingest_site(survey, site, start=start, end=end, overwrite=args.force,
+                               max_run_files=args.max_run_files)
         except BaseException:
             if kept is not None and _identity(out) == kept:
                 print(f"kept {out}: the build stopped before it replaced the archive", file=sys.stderr)

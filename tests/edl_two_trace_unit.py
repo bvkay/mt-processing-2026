@@ -38,7 +38,7 @@ This test fails if:
     first file, the planned 106200 and the read count;
   - T3: with mt-io's pre-525 behaviour (`read_edl_miniseed` keeping the
     trace that sorts first, `count_samples` summing both, no
-    `count_samples_and_start`) the ingest writes a run instead of refusing
+    `count_samples_and_start`, no join check of miniSEED files) the ingest writes a run instead of refusing
     it with the guard's ValueError (planned 108000, read 73800).
 
 Mutation (T4, run when MT_WORKBENCH_PRISTINE_PYTHONPATH names the src
@@ -233,11 +233,17 @@ def test_old_mtio_refused() -> None:
 
     root = SCRATCH / "t3"
     write_site(root)
-    saved = {name: getattr(pr624, name) for name in ("read_edl_miniseed", "count_samples", "count_samples_and_start")
-             if hasattr(pr624, name)}
+    names = ("read_edl_miniseed", "count_samples", "count_samples_and_start", "find_discontinuities")
+    saved = {name: getattr(pr624, name) for name in names if hasattr(pr624, name)}
     pr624.read_edl_miniseed, pr624.count_samples = _pre525(pr624)
     if hasattr(pr624, "count_samples_and_start"):
         del pr624.count_samples_and_start
+    if hasattr(pr624, "find_discontinuities"):
+        # mt-io before 525 had no join check of miniSEED files (newer mt-io dates each by its header and checks the
+        # joins, which refuses this read before the workbench's guard sees it)
+        real_breaks = pr624.find_discontinuities
+        pr624.find_discontinuities = lambda files, rate: real_breaks(
+            {c: [f for f in fs if not pr624.is_miniseed(f[0])] for c, fs in files.items()}, rate)
     try:
         ingest_site(survey(root), SITE, out_path=root / "work" / "old.h5", overwrite=True)
     except ValueError as exc:

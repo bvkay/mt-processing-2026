@@ -2,10 +2,13 @@
 """
 Unit test for the mtproc forks of mth5 and mt-metadata
 
-Tests the forks (branch `mtproc-fixes`) against stock mth5 0.6.9 and
-mt_metadata 1.0.10. The forks are the clones at MT_WORKBENCH_FORKS/mth5 (import
-name `mth5`) and MT_WORKBENCH_FORKS/mt-metadata (import name `mt_metadata`);
-MT_WORKBENCH_FORKS defaults to `_scratch.DEFAULT_FORKS`. Every check runs in a
+Tests the forks (branch `mtproc-fixes` for mth5 0.6.9 and mt_metadata 1.0.10,
+or the newer branches a second environment is built from) against the
+installed packages. The forks are the clones `_scratch.fork_clone` names: the
+source trees the installed mth5 and mt_metadata were built from, else
+MT_WORKBENCH_FORKS/mth5 (import name `mth5`) and MT_WORKBENCH_FORKS/mt-metadata
+(import name `mt_metadata`), MT_WORKBENCH_FORKS defaulting to
+`_scratch.DEFAULT_FORKS`. Every check runs in a
 fresh subprocess (`--worker`). The fork's run has PYTHONPATH=<mth5
 clone>;<mt-metadata clone>[;<mt-io clone>/src], then this process's own
 PYTHONPATH and src, ahead of site-packages. The mt-io clone is included
@@ -49,16 +52,20 @@ Usage:
    `RunGroup.from_runts` and read back with `to_runts` and `time_slice` step
    their index by neither 100,000,000 ns (the known rounding: reported as not
    fixed for the installed package, a failure for the clone) nor
-   99,993,600 +- 1 ns; or the step is right but the run's or the channel's
-   sample rate is not 10.00064, a RunTS of hx and hy at 1.5 Hz does not step
-   by 666,666,666.7 +- 1 ns at 1.5 Hz (the rounding steps by 500,000,000 ns,
+   99,993,600 ns to within one count of the index's own unit (1 ns on an ns
+   index; 1000 ns on a us index, which mt-timeseries after 0.0.3 gives where
+   pandas reads microseconds from the stamps); or the step is right but the
+   run's or the channel's sample rate is not 10.00064, a RunTS of hx and hy at
+   1.5 Hz does not step by 666,666,666.7 ns to the same measure (the rounding steps by 500,000,000 ns,
    2 Hz), or the station of the 10.00064 Hz RunTS lists other channels than
    hx and hy (the rounding comes with ["auxiliary_default"]): a partial fix.
    Without the clone only the installed package is run;
 4. no-harmonic band (issue 20): `Band(frequency_min=0.1575,
    frequency_max=0.1984).set_indices_from_frequencies(np.fft.rfftfreq(128,
-   0.1))` does not raise a ValueError naming "0.1575-0.1984 Hz" and the
-   spacing "0.078125 Hz" under the fork (stock raises a bare IndexError);
+   0.1))` does not raise a ValueError (or a subclass of it: mt_metadata
+   1.0.17 raises `BandHarmonicError`, a ValueError and an IndexError) naming
+   "0.1575-0.1984 Hz" and the spacing "0.078125 Hz" under the fork (stock
+   raises a bare IndexError);
 5. cost, when the installed packages are not the forks: on a synthetic 1 h,
    1000 Hz, five-channel float64 archive
    (144 MB), the fork's best wall time of `RunGroup.to_runts()`,
@@ -93,7 +100,10 @@ TIMED_OPS = ["to_runts", "to_runts_20min", "time_slice_20min"]
 
 def branch(path: Path) -> str:
     """Return a clone's checked-out branch, or the first 10 characters of a detached HEAD."""
-    head = path / ".git" / "HEAD"
+    git = path / ".git"
+    if git.is_file():  # a worktree: ".git" names its git directory
+        git = Path(git.read_text(encoding="utf-8").split("gitdir:", 1)[-1].strip())
+    head = git / "HEAD"
     text = head.read_text(encoding="utf-8").strip() if head.exists() else ""
     return text.rsplit("/", 1)[-1] if text.startswith("ref:") else text[:10]
 
@@ -278,11 +288,14 @@ def w_rate(tmp: str) -> dict:
         sliced = run.get_channel("hx").time_slice(start, n_samples=100)
         out = {"to_runts_step_ns": step_ns(back.dataset.time.values),
                "time_slice_step_ns": step_ns(sliced.data_array.time.values),
+               "to_runts_unit": np.datetime_data(back.dataset.time.values.dtype)[0],
+               "time_slice_unit": np.datetime_data(sliced.data_array.time.values.dtype)[0],
                "run_rate": float(back.run_metadata.sample_rate),
                "channel_rate": float(run.get_channel("hx").metadata.sample_rate)}
     finally:
         m.close_mth5()
     out.update({"step_15_ns": step_ns(run_15.dataset.time.values), "rate_15": float(run_15.sample_rate),
+                "step_15_unit": np.datetime_data(run_15.dataset.time.values.dtype)[0],
                 "channels_recorded": list(run_ts.station_metadata.channels_recorded),
                 "mt_timeseries": mt_timeseries.__file__})
     return {**_where(), **out}
@@ -298,7 +311,7 @@ def w_band() -> dict:
         band.set_indices_from_frequencies(np.fft.rfftfreq(128, 0.1))
         error = None
     except Exception as exc:
-        error = [type(exc).__name__, str(exc)]
+        error = [type(exc).__name__, str(exc), [c.__name__ for c in type(exc).__mro__]]
     return {**_where(), "error": error}
 
 
@@ -442,15 +455,20 @@ def check_rate(fork, tmp: Path) -> None:
         if is_clone:
             assert Path(got["mt_timeseries"]).is_relative_to(mtts_clone), f"3. imported {got['mt_timeseries']}"
         steps = (got["to_runts_step_ns"], got["time_slice_step_ns"])
-        seen = (f"index steps {steps[0]:,.0f} ns (to_runts) / {steps[1]:,.0f} ns (time_slice), run rate "
-                f"{got['run_rate']:.7g}; 1.5 Hz: {got['step_15_ns']:,.0f} ns, rate {got['rate_15']:.7g}; station "
-                f"channels {got['channels_recorded']}")
+        units = (got["to_runts_unit"], got["time_slice_unit"])
+        # one count of each index's own unit, in ns: a stamp cannot be nearer than that to its instant
+        one = {"ns": 1.0, "us": 1e3, "ms": 1e6, "s": 1e9}
+        seen = (f"index steps {steps[0]:,.0f} ns on a {units[0]} index (to_runts) / {steps[1]:,.0f} ns on a "
+                f"{units[1]} index (time_slice), run rate {got['run_rate']:.7g}; 1.5 Hz: {got['step_15_ns']:,.0f} ns "
+                f"on a {got['step_15_unit']} index, rate {got['rate_15']:.7g}; station channels "
+                f"{got['channels_recorded']}")
         if all(s == 1e8 for s in steps) and not is_clone:
             print(f"  3. {label}: {seen}: not fixed ({got['mt_timeseries']})")
             continue
-        assert all(abs(s - want) <= 1.0 for s in steps), f"3. {label}: {seen}; want {want:,.1f} ns"
+        assert all(abs(s - want) <= one[u] for s, u in zip(steps, units)), f"3. {label}: {seen}; want {want:,.1f} ns"
         assert got["run_rate"] == FS_ODD and got["channel_rate"] == FS_ODD, f"3. {label}: partial fix: {got}"
-        assert abs(got["step_15_ns"] - 1e9 / 1.5) <= 1.0 and got["rate_15"] == 1.5, f"3. {label}: {seen}"
+        assert abs(got["step_15_ns"] - 1e9 / 1.5) <= one[got["step_15_unit"]] and got["rate_15"] == 1.5, \
+            f"3. {label}: {seen}"
         assert got["channels_recorded"] == ["hx", "hy"], f"3. {label}: {seen}"
         print(f"  3. {label}: {seen}")
 
@@ -458,9 +476,9 @@ def check_rate(fork, tmp: Path) -> None:
 def check_band(fork) -> bool:
     """Run check 4: assert it on the fork and return whether the installed packages pass too."""
     got = run_worker(fork, "band")
-    assert got["error"] and got["error"][0] == "ValueError", f"4. fork: {got['error']}"
+    assert got["error"] and "ValueError" in got["error"][2], f"4. fork: {got['error']}"
     assert "0.1575-0.1984 Hz" in got["error"][1] and "0.078125 Hz" in got["error"][1], f"4. fork: {got['error']}"
-    line = f"Band 0.1575-0.1984 Hz on a 128-point 10 Hz window: ValueError '{got['error'][1]}'"
+    line = f"Band 0.1575-0.1984 Hz on a 128-point 10 Hz window: {got['error'][0]} (a ValueError) '{got['error'][1]}'"
     control = run_worker(None, "band")
     fixed = control["error"] == got["error"]
     line += "; installed: fixed too" if fixed else f"; installed: not fixed ({control['error']})"

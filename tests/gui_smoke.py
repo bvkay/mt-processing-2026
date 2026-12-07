@@ -821,7 +821,7 @@ REMOVED_NAMES = ("timing_button", "qc_button", "basemap_button",
                  "queue_timing_check", "queue_site_qc", "queue_basemap")
 NO_ARCHIVE_ROW = "no MTH5 yet - select the site and press Build MTH5"
 UNARCHIVED = "A02"  # a raw site with no archive: Build MTH5's site in (25)
-ESTIMATOR_FLAGS = {"--taper", "--overlap", "--no-prewhiten", "--min-windows", "--max-iterations",
+ESTIMATOR_FLAGS = {"--taper", "--overlap", "--no-prewhiten", "--prewhiten-ar", "--min-windows", "--max-iterations",
                    "--redescending-iterations", "--r0", "--u0", "--tolerance"}
 ACST_OFFSET_H = 9.5  # what `timezone: Australia/Adelaide` means in June
 HINT_TEXT = "What to look for"

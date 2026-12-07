@@ -23,6 +23,9 @@ it is missing. The archive processed from is chosen by
 (`<site>_f<hash>.h5`, built from the raw archive when it is missing or its
 recorded hash does not match the current `filters.yaml`), or the raw archive
 with `--no-filters`, which shows whether a filter was worth declaring.
+A burst site (`bursts_of:`) has only the filters `filters.yaml` declares
+under its own name, never its recorded site's: without them it is read
+from its raw archive, as the local and as the remote.
 A Phoenix archive built without the H polarity stage is
 named in a warning (`mt_workbench.phoenix.warn_without_h_polarity`) and
 processed as it is.
@@ -105,6 +108,17 @@ changes aurora's STFT or robust regression on every decimation level for
 this run only (`mt_workbench.process.process_station(tweaks=...)`, whose docstring
 gives the default in use for each). The flags given become tweaks; with none
 the run uses the defaults, and the resolution prints "tweaks: none".
+`--prewhiten-ar N` (N >= 1) pre-whitens with an AR(N) model fitted per run
+and channel in place of the first difference, and recolours each channel's
+Fourier coefficients by its own response (the AR pre-whitening of mth5
+0.6.10 and later, `mt_workbench.process.prewhitening_ar`); 0 is the first
+difference. It is refused with `--no-prewhiten`, below 0, on a library stack
+without it (`mt_workbench.process.ar_prewhitening_missing`) and with a burst
+site as local or remote (one run per burst; aurora runs are refused again
+by their run length, `mt_workbench.process.check_runs_for_ar`). The sidecar's
+`prewhitening` lists each decimation level's pre-whitening as read back from
+the config the run used (type, ar_order, ma_order, recoloring), and the
+EDI's INFO block carries a `mt_workbench.prewhitening=` line.
 
 An aurora period whose band rests on fewer than `min_band_windows` STFT
 windows is not written. A Z or T row with a zero or non-finite error at a
@@ -236,7 +250,7 @@ Usage:
         [--tag SUFFIX] [--dry-run]
         [--window-samples N] [--min-bin N]
         [--taper {boxcar,hamming,hann,dpss}] [--overlap PCT] [--overlap-long PCT] [--no-prewhiten]
-        [--min-windows N] [--min-band-windows N] [--max-iterations N] [--redescending-iterations N]
+        [--prewhiten-ar N] [--min-windows N] [--min-band-windows N] [--max-iterations N] [--redescending-iterations N]
         [--r0 X] [--u0 X] [--tolerance X]
         [--engine {aurora,mantle}] [--mantle-whiten {none,diff}] [--mantle-max-hours H]
         [--mantle-window {refuse,clip}]
@@ -278,7 +292,8 @@ from mt_workbench.masks import (
 )
 from mt_workbench.phoenix import warn_without_h_polarity
 from mt_workbench.process import (DROPPED_ATTR, ESTIMATOR_DEFAULTS, LONG_WINDOW_SECONDS, MIN_BAND_WINDOWS,  # noqa: E402
-                                  OVERLAP_ATTR, TAPERS, process_station)
+                                  OVERLAP_ATTR, PREWHITENING_ATTR, TAPERS, check_ar_order, prewhitening_text,
+                                  process_station)
 from mt_workbench.products import (apply_instruments, apply_site_frame, drop_bad_errors, frame_record,
                                    instrument_info_lines, match_coordinate_system, pid_info_lines, product_names,
                                    set_zrot_rule, write_products, zrot_rule_of)
@@ -292,6 +307,9 @@ MANTLE_WINDOW = ("refuse", "clip")
 # the band-scheme keys this CLI can override; anything else in the survey's
 # `processing:` block (factor, notch_fraction) is passed through
 BAND_KEYS = ("min_period", "max_period", "periods_per_decade", "notch_frequencies", "window", "min_bin")
+# the decimals the Process tab's min period box held before it showed a faster site's own (queues saved then pass
+# the survey's min_period rounded to them; `resolve` reads that as no --min-period on a faster site)
+OLD_BOX_DECIMALS = 4
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -346,6 +364,10 @@ def build_parser() -> argparse.ArgumentParser:
                           "processing: overlap_long:, else 75), the other levels untouched")
     adv.add_argument("--no-prewhiten", action="store_true",
                      help="skip the first-difference pre-whitening (and its recolouring)")
+    adv.add_argument("--prewhiten-ar", type=int, default=None, metavar="N",
+                     help="pre-whiten with an AR(N) model fitted per run and channel, recoloured per channel, in "
+                          "place of the first difference (in use: 0, the first difference); needs mth5 0.6.10 "
+                          "and later; refused with --no-prewhiten and for burst sites")
     adv.add_argument("--min-windows", type=int, default=None, metavar="N",
                      help="fewest STFT windows a level needs (in use: 0)")
     adv.add_argument("--min-band-windows", type=int, default=None, metavar="N",
@@ -397,6 +419,7 @@ def tweaks_from(args, survey=None) -> dict:
         "overlap_pct": args.overlap,
         "overlap_pct_long": args.overlap_long,
         "prewhiten": False if args.no_prewhiten else None,
+        "prewhiten_ar_order": getattr(args, "prewhiten_ar", None),
         "min_windows": args.min_windows,
         "max_iterations": args.max_iterations,
         "redescending_iterations": args.redescending_iterations,
@@ -529,19 +552,24 @@ def archive_status(survey: Survey, site: str, raw_sites: dict, use_filters: bool
         "none declared" when the site's `filters.yaml` entry is empty;
         otherwise `variant_path` and "ready" (the raw archive exists and
         `variant_ready`) or "to build (<hash>)". A derived site gets its
-        archive, `variant` None and "derived_from" its parent. None for
-        another site not in `raw_sites`, such as a stacked remote without a
-        raw archive, which `resolve` handles separately.
+        archive, `variant` None and "derived_from" its parent. A burst site
+        is ingested from its recorded site's folder and has the filters
+        declared under its own name alone (`Survey._burst_site`), so it is
+        reported as a recorded site is, with that folder. None for another
+        site not in `raw_sites`, such as a stacked remote without a raw
+        archive, which `resolve` handles separately.
     """
     parent = survey.parent_of(site)
     if parent:
         return {"raw": default_archive_path(survey, site), "raw_missing": None, "variant": None,
                 "derived_from": parent,
                 "variant_state": f"none (derived from {parent}: its archive is used as it is)"}
-    if site not in raw_sites:
+    burst_of = survey.bursts_parent(site)
+    if site not in raw_sites and not burst_of:
         return None
+    recorded = burst_of or site
     raw = default_archive_path(survey, site)
-    folder = Path(raw_sites[site])
+    folder = Path(raw_sites.get(recorded, survey.data_root / recorded))
     missing = (None if raw.exists() else f"missing: ingested from {folder} first" if folder.is_dir()
                else f"missing, and no raw folder at {folder} to ingest from")
     declared = survey.site(site).filters or []
@@ -743,9 +771,11 @@ def resolve(args, started) -> dict:
     every declared recorded site at ``data_root/<site>`` whether its
     folder is there or not. `virtual_remote` is True for a remote with
     no raw folder of its own and an archive in the workspace: a stack, an
-    observatory, a derived or burst site, an undeclared archive. A
-    declared recorded site is never virtual (workbench issue 32), so its
-    filters apply and are recorded whichever root holds the raw folders.
+    observatory, a derived site, a burst site that declares no filters of
+    its own (read raw, as it is), an undeclared archive. A declared
+    recorded site is never virtual (workbench issue 32), so its filters
+    apply and are recorded whichever root holds the raw folders; nor is a
+    burst site whose own filters.yaml entry applies.
 
     `local_archive`/`remote_archive` are each site's raw archive path
     (`default_archive_path`), so `--dry-run` builds nothing;
@@ -782,7 +812,14 @@ def resolve(args, started) -> dict:
     derived site at the larger of the survey's and `rate_min_period`, a
     faster site (a burst site, a 1000 Hz site in a 150 Hz survey) at the
     shortest period of the survey's layout at or above `rate_min_period`.
-    `lowest_harmonic` is
+    On a faster site, a --min-period equal to the survey's min_period at
+    `OLD_BOX_DECIMALS` decimals (what the Process tab passed before it
+    showed the site's own, still in saved queues; at 24 kHz it leaves no
+    band scheme) is read as none: the site's own is applied and a line says
+    so. That holds only where the survey's min_period is not exact at those
+    decimals (0.026944, not 0.01): the old tab passed no --min-period when
+    its box held the survey's value, so an exact value was given on purpose
+    and is kept. `lowest_harmonic` is
     the lowest band edge of the decimated levels in FFT harmonics
     (`mt_workbench.bands.lowest_harmonic` of the band kwargs at `sample_rate`).
 
@@ -827,6 +864,20 @@ def resolve(args, started) -> dict:
                                         MIN_BAND_WINDOWS) if v is not None)
     if min_band_windows < 0:
         raise SystemExit(f"--min-band-windows takes 0 or more windows; given {min_band_windows}")
+    # --prewhiten-ar: refused before anything is opened, so the dry run says so too (MANTLE refuses every
+    # aurora estimator flag below)
+    order = getattr(args, "prewhiten_ar", None)
+    if order is not None and getattr(args, "engine", "aurora") != "mantle":
+        try:
+            order = check_ar_order(order, not args.no_prewhiten)
+        except ValueError as exc:
+            raise SystemExit(f"--prewhiten-ar {order}: {exc}") from None
+        bursts = [site for site in (args.local, args.remote) if survey.bursts_parent(site)]
+        if order and bursts:
+            raise SystemExit(f"--prewhiten-ar {order}: {', '.join(bursts)} "
+                             f"{'is a burst site' if len(bursts) == 1 else 'are burst sites'} (one run per burst): the "
+                             f"AR model is fitted once per run and channel, hours per decimation level on a poor "
+                             f"sample each. Process this pair without --prewhiten-ar (the first difference)")
     # the local's own rate (a derived <site>L at 1 Hz) or the survey's; the
     # remote's must match, since aurora pairs archives of one rate
     local_rate = survey.sample_rate_of(args.local)
@@ -841,10 +892,23 @@ def resolve(args, started) -> dict:
                 f"process {args.local}L against {args.remote}" if remote_rate < local_rate else "")
         raise RateMismatch(f"{args.local} is at {local_rate:g} Hz and {args.remote} at {remote_rate:g} Hz; aurora "
                            f"needs one sample rate for both{hint}")
-    if args.min_period is None and local_rate != survey.sample_rate:
-        scheme_kwargs["min_period"] = site_min_period(local_rate, survey.sample_rate, scheme_kwargs["min_period"],
+    # the survey's min_period at the Process tab's old four decimals (a queue saved before the tab showed a
+    # faster site's own) on a faster site: the site's own is applied, as with no --min-period. Only where the
+    # survey's value is not exact at those decimals: the old box passed nothing when it held the survey's value,
+    # so an exact one (0.01, 0.005) given here was given on purpose
+    survey_min = float(survey.processing.get("min_period", defaults["min_period"]))
+    old_box = (args.min_period is not None and local_rate > survey.sample_rate
+               and abs(survey_min - round(survey_min, OLD_BOX_DECIMALS)) > 1e-9
+               and round(float(args.min_period), OLD_BOX_DECIMALS) == round(survey_min, OLD_BOX_DECIMALS))
+    if (args.min_period is None or old_box) and local_rate != survey.sample_rate:
+        scheme_kwargs["min_period"] = site_min_period(local_rate, survey.sample_rate, survey_min,
                                                       scheme_kwargs["periods_per_decade"],
                                                       scheme_kwargs.get("factor", 4))
+    if old_box:
+        print(f"--min-period {args.min_period:g} is the survey's min_period {survey_min:g} at the Process tab's old "
+              f"{OLD_BOX_DECIMALS} decimals; {args.local} is at {local_rate:g} Hz, faster than the survey's "
+              f"{survey.sample_rate:g} Hz, so its own shortest period {scheme_kwargs['min_period']:.8g} s is used "
+              f"(leave --min-period out for that)", flush=True)
 
     # every declared recorded site, its raw folder found or not (`recorded_site_folders`)
     raw_sites = recorded_site_folders(survey)
@@ -855,10 +919,13 @@ def resolve(args, started) -> dict:
     # and a burst site have no raw folder of their own: the archive is used as
     # it is, with or without filters, since it is a product rather than a
     # `processing_archive` variant. A declared recorded site is in `raw_sites`
-    # whether its folder is mounted or not, so it is never virtual
+    # whether its folder is mounted or not, so it is never virtual. Nor is a
+    # burst site that declares filters under its own name, with filters used:
+    # they apply to it as to any site (`Survey._burst_site`)
     remote_parent = survey.parent_of(args.remote)
     stacked = survey.workspace / "mth5" / f"{args.remote}.h5"
-    virtual = bool(remote_parent) or (args.remote not in raw_sites and stacked.exists())
+    own_filters = bool(survey.bursts_parent(args.remote)) and use_filters and bool(survey.site(args.remote).filters)
+    virtual = bool(remote_parent) or (args.remote not in raw_sites and stacked.exists() and not own_filters)
     remote_h5 = stacked if virtual else default_archive_path(survey, args.remote)
     # a site without an entry, or two sites that share no time, end here, so the dry run says so too
     spans = check_pair(survey, args.local, args.remote, local_h5, remote_h5, virtual, raw_sites)
@@ -1335,12 +1402,13 @@ def _declared_filters(survey, site: str, raw_sites) -> list | None:
     """Return a site's declared `filters.yaml` entries.
 
     Returns:
-        list | None: The entries, or None for a site not in `raw_sites`
-        (`recorded_site_folders`): a stack, an observatory, a derived or
-        burst site, which has no raw folder and so no declaration of its
-        own.
+        list | None: The entries; for a burst site those under its own
+        name (`Survey._burst_site`: never its recorded site's), [] when
+        it has none. None for another site not in `raw_sites`
+        (`recorded_site_folders`): a stack, an observatory or a derived
+        site, which has no raw folder and so no declaration of its own.
     """
-    if site not in raw_sites:
+    if site not in raw_sites and not survey.bursts_parent(site):
         return None
     return survey.site(site).filters or []
 
@@ -1498,6 +1566,10 @@ def build_sidecar(res: dict, args, started, finished, edi_path: Path, png_path: 
         # issue 181: the overlap each level used (25 % short, 75 % on levels over 600 s by default), which
         # tweaks.overlap_pct alone does not say; null for MANTLE (no aurora STFT)
         "overlap": overlap_record(res, args),
+        # each level's pre-whitening as read back from the config the run used (type, ar_order, ma_order,
+        # recoloring; `mt_workbench.process.prewhitening_table`), since the processing config saved with
+        # the TF keeps no AR order; null for MANTLE
+        "prewhitening": None if res.get("engine") == "mantle" else res.get("prewhitening_levels"),
         "filters": {
             local: _declared_filters(survey, local, raw_sites),
             remote: _declared_filters(survey, remote, raw_sites),
@@ -1583,6 +1655,7 @@ def edi_info_lines(sidecar: dict) -> list[str]:
     ]
     if sidecar.get("engine", "aurora") == "aurora":
         lines.append(f"mt_workbench.taper={sidecar['tweaks']['taper']}")
+        lines.append(f"mt_workbench.prewhitening={prewhitening_text(sidecar['tweaks'])}")
     else:
         lines += [f"mt_workbench.engine={sidecar['engine']}", f"mt_workbench.engine_version={sidecar['engine_version']}"]
     lines += [
@@ -1603,8 +1676,8 @@ def _print_archive_status(label: str, status: dict | None) -> None:
     raw archive does not exist and its raw folder is there, "(missing, and
     no raw folder at <folder> to ingest from)" when neither is, or
     "(no raw folder)" when `archive_status` returned None, which now means
-    a virtual remote only: a stack, an observatory, a burst site or an
-    undeclared archive (workbench issue 32).
+    a virtual remote only: a stack, an observatory, a burst site without
+    filters of its own or an undeclared archive (workbench issue 32).
     """
     if status is None:
         print(f"{label} archive: (no raw folder)")
@@ -1842,6 +1915,7 @@ def main(args) -> None:
                                  time_masks=runs[0]["masks"] or None, site=local_cfg, **station_kwargs)
             res["dropped_periods"] = list(getattr(tf, DROPPED_ATTR, []))
             res["overlap_levels"] = getattr(tf, OVERLAP_ATTR, None)
+            res["prewhitening_levels"] = getattr(tf, PREWHITENING_ATTR, None)
         else:
             # one run per distinct set of masks by output row, merged row by row (`merge_rows`)
             tfs = []
@@ -1852,6 +1926,7 @@ def main(args) -> None:
                                            time_masks=run["masks"] or None, **station_kwargs))
             res["dropped_periods"] = [p for run_tf in tfs for p in getattr(run_tf, DROPPED_ATTR, [])]
             res["overlap_levels"] = getattr(tfs[0], OVERLAP_ATTR, None)  # one config for every row's run
+            res["prewhitening_levels"] = getattr(tfs[0], PREWHITENING_ATTR, None)
             tf = merge_rows(tfs, runs)
             # a band one row's run did not keep stays NaN in that row; the period goes only when no row is left
             drop_bad_errors(tf, f"{stem} (rows merged)")

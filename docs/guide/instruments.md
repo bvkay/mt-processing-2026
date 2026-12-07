@@ -90,7 +90,11 @@ sites:
 ```
 
 - The entry may also hold `remote`, `notes` and `clock_offset_s` (0.0 unless
-  declared, since the bursts carry GPS time). Every other setting is G5's.
+  declared, since the bursts carry GPS time). Every other setting is G5's,
+  but the filters: G5H has only those `filters.yaml` declares under G5H
+  (the Filter Data tab with a G5H window shown), none of G5's. Without
+  them no filtered copy is built and a run reads G5H's raw archive, as the
+  local or the remote.
 - `scripts/ingest_site.py <survey.yaml> G5H` builds it from G5's folder, one
   run per burst. A last file that ends inside a burst loses that burst
   (upstream 73).

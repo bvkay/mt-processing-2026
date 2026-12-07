@@ -171,7 +171,8 @@ These read archives, so ingest first. Output goes to `<workspace>/qc/`.
 scripts/process_rr.py <survey.yaml> <local> <remote> [start] [end] [--dry-run] [--tag TAG] [--no-filters]
     [--no-masks | --masks] [--mask-origins LIST] [--masks-file PATH] [--mask-scope role|union]
     [--min-period S] [--max-period S] [--per-decade N] [--notch HZ,HZ] [--window-samples N] [--min-bin N]
-    [--taper hann] [--overlap PCT] [--overlap-long PCT] [--no-prewhiten] [--min-windows 0] [--min-band-windows N]
+    [--taper hann] [--overlap PCT] [--overlap-long PCT] [--no-prewhiten] [--prewhiten-ar 0] [--min-windows 0]
+    [--min-band-windows N]
     [--max-iterations 10] [--redescending-iterations 2] [--r0 1.5] [--u0 2.8] [--tolerance 0.005]
     [--engine aurora|mantle] [--mantle-whiten none|diff] [--mantle-max-hours 24] [--mantle-window refuse|clip]
 ```
@@ -209,6 +210,17 @@ uses the whole overlap of the two sites.
 function is estimated over the full band. The overlap is 25 %, and 75 % on
 levels whose window lasts over 600 s, where the errors come out about 1.8
 times too small: `overlap_long: 25` gives honest ones.
+
+**AR pre-whitening.** `--prewhiten-ar N` (N of 1 or more) pre-whitens each
+channel with an AR(N) model fitted over each run, in place of the first
+difference, and recolours each channel by its own model. It needs
+mt_metadata 1.0.14 or later, mth5 0.6.10 or later and statsmodels; without
+them, with
+`--no-prewhiten`, below 0, with a burst site, and when the fit would need
+more memory than is free (about 0.7 GiB per order per million samples of
+the longest run) it is refused with the reason. 0, the default, is the first difference. The sidecar's
+`prewhitening` lists what each decimation level used. It is an expert
+option: it has not been shown to do better than the first difference.
 
 **MANTLE.** `--engine mantle` estimates with MANTLE on the same archives
 and window, held in memory (about 1.35 GB per hour at 1000 Hz). A window

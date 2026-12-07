@@ -43,9 +43,10 @@ FileNotFoundError naming S04's missing raw folder; or process_rr's
 `resolve` takes S01 or S03 (declared, filters declared) as a virtual
 remote, gives no archive status or variant for it, or records filters
 other than its declaration, or gives any different decision under the
-three roots; or a stack (STK_X), a burst site (S03H), a derived site (S01L)
-or an observatory (OBS) as the remote is not virtual with no filter
-record; or on the Atlas survey the station list is not the raw folders
+three roots; or a stack (STK_X), a derived site (S01L) or an observatory
+(OBS) as the remote is not virtual with no filter record, or a burst site
+(S03H) as the remote is not virtual with the record [] (it declares no
+filters under its own name and takes none of S03's); or on the Atlas survey the station list is not the raw folders
 under its `data_root` with the declared, non-observatory sites that have an
 archive, a raw folder listed plain and every other site labelled by its
 kind ("(archive)", "(derived from ...", "(bursts of ..."), or lists B30 or
@@ -272,12 +273,15 @@ def check_recorded_remotes(rr, survey_yaml: Path) -> str:
                                                                   seen[(local, remote)])
         for local, remote in VIRTUAL_PAIRS:
             got = decisions(rr, survey_yaml, local, remote)
-            assert got["virtual"] is True and got["filters_remote"] is None, (data_root.name, local, remote, got)
+            # a burst site's record is its own declaration, none here: never its recorded site's (S03's notch)
+            record = [] if remote == "S03H" else None
+            assert got["virtual"] is True and got["filters_remote"] == record, (data_root.name, local, remote, got)
             assert got["remote_archive"] == f"{remote}.h5", (data_root.name, local, remote, got)
             assert seen.setdefault((local, remote), got) == got, (data_root.name, local, remote, got)
     return (f"process_rr under {root.name}/raw, {MOVED} and {UNMOUNTED}: S03 rr S01 and S01 rr S03 not virtual, "
             f"variant named, filters recorded, the same under the three roots; "
-            + ", ".join(f"{a} rr {b}" for a, b in VIRTUAL_PAIRS) + " virtual, no filter record")
+            + ", ".join(f"{a} rr {b}" for a, b in VIRTUAL_PAIRS) + " virtual, no filter record (S03H: [], "
+            "none declared under its own name)")
 
 
 def run(app, mutate: bool = False) -> list[str]:

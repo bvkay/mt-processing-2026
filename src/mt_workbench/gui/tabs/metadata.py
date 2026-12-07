@@ -58,8 +58,10 @@ with "Import site table..." from a CSV or XLSX (`mt_workbench.survey.merge_table
 a position the site holds is kept). A row of a site folder with no entry in
 survey.yaml is read-only until "Add sites" adds it: that button runs
 scripts/new_survey.py again on the survey (`metadata_edit.start_add_sites`),
-after a question that lists the folders, and is refused while the table holds
-unsaved edits. "Rebuild archive" builds the selected site's archive again
+after a question that lists the folders and the burst sites it writes beside
+them (a Phoenix folder with burst files and no ``<site>H``,
+`Survey.missing_burst_sites`), and is refused while the table holds unsaved
+edits. "Rebuild archive" builds the selected site's archive again
 from its raw data (scripts/ingest_site.py <survey.yaml> <site> --force, on
 `state.runner`), after a question, for a site with an entry, a raw data
 folder and an archive, while no job runs and the table holds no unsaved edit.
@@ -449,7 +451,7 @@ class FrozenSiteColumn(QTableView):
         table.verticalHeader().sectionResized.connect(lambda row, _old, new: self.setRowHeight(row, new))
         table.verticalScrollBar().valueChanged.connect(self.verticalScrollBar().setValue)
         self.verticalScrollBar().valueChanged.connect(table.verticalScrollBar().setValue)
-        table.horizontalHeader().sortIndicatorChanged.connect(self.horizontalHeader().setSortIndicator)
+        table.horizontalHeader().sortIndicatorChanged.connect(self._follow_sort)
         self.horizontalHeader().sectionClicked.connect(self._sort)
         table.installEventFilter(self)
         table.viewport().installEventFilter(self)
@@ -482,6 +484,15 @@ class FrozenSiteColumn(QTableView):
         if under > 0:
             bar = self.table.horizontalScrollBar()
             bar.setValue(bar.value() - under)
+
+    def _follow_sort(self, column: int, order: Qt.SortOrder) -> None:
+        """Show the table's sort column and order on this view's header.
+
+        A method of the view, not the header's own `setSortIndicator`: PySide
+        cannot connect a signal to that slot of a header it did not make and
+        prints an "addMetaMethod" warning each time it is tried.
+        """
+        self.horizontalHeader().setSortIndicator(column, order)
 
     def _sort(self, _column: int) -> None:
         """Sort the table by its first column, the other way round when it is sorted by it already."""
@@ -1415,17 +1426,24 @@ class MetadataTab(QWidget):
                          f"data_root in survey.yaml, then press Add sites", BAD_COLOUR)
             return False
         folders = sorted(site for site in found if site not in entries)
-        if not folders:
+        # the burst sites new_survey.py will write beside them (names only: no file is opened here)
+        bursts = list(self.state.survey.missing_burst_sites(found, read_rate=False)[0])
+        if not folders and not bursts:
             self._status("nothing to add: every site folder has an entry")
             return False
-        shown = ", ".join(folders[:ADD_SHOWN]) + (f" and {len(folders) - ADD_SHOWN} more"
-                                                   if len(folders) > ADD_SHOWN else "")
-        if not metadata_edit.ask_yes_no(self, "Add sites", f"Add {len(folders)} site(s) that have a folder and no "
-                                                           f"entry: {shown}? Nothing else in the file changes."):
+
+        def listed(names):
+            return ", ".join(names[:ADD_SHOWN]) + (f" and {len(names) - ADD_SHOWN} more"
+                                                   if len(names) > ADD_SHOWN else "")
+
+        parts = ([f"{len(folders)} site(s) that have a folder and no entry: {listed(folders)}"] if folders else [])
+        parts += ([f"{len(bursts)} burst site(s): {listed(bursts)}"] if bursts else [])
+        if not metadata_edit.ask_yes_no(self, "Add sites", f"Add {' and '.join(parts)}? Nothing else in the file "
+                                                           f"changes."):
             return False
         if not metadata_edit.start_add_sites(self, self.state):
             return False
-        self._status(f"adding {len(folders)} site(s) ... (the log is in the console strip below)")
+        self._status(f"adding {len(folders) + len(bursts)} site(s) ... (the log is in the console strip below)")
         return True
 
     def run_check(self) -> list:
@@ -1585,6 +1603,8 @@ class MetadataTab(QWidget):
                 or not job.label.startswith(metadata_edit.ADD_SITES):
             return
         said = [line for line in job.output if line.startswith(("added ", "nothing to add"))]
+        if any(" burst site(s): " in line for line in said):  # the sites' line and the burst sites' line
+            said = ["; ".join(said)]
         self._status(said[-1] if said else "Add sites finished")
 
     def new_survey(self) -> None:

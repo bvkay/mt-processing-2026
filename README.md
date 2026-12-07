@@ -57,7 +57,7 @@ This opens the window (the GUI) on a survey file. Its tabs, left to right:
 - **Coherence**: whether the loaded window has signal, and whether the remote sees the same field.
 - **Filter Data**: try a site's filter list on the loaded window and declare it in `filters.yaml`.
 - **Cross-powers**: the impedance chunk by chunk and band by band, and the time masks of `masks.yaml`.
-- **Stacks**: declare stack recipes in `stacks.yaml` and check their members.
+- **Stacks**: declare stack recipes in `stacks.yaml` and check their members (hidden unless the window is started with `--stacks` or `MT_WORKBENCH_STACKS=1`).
 - **Process**: choose the processing type, the station, the remote and the window, and queue the scripts.
 - **View EDIs**: plot the EDI products (apparent resistivity, phase and phase tensor).
 - **View tensors**: plot the telluric tensor and magnetic tensor products.

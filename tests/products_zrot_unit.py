@@ -42,7 +42,10 @@ Usage:
     contradict the new lines), so identity is required of a fresh product and of the re-write less those lines in any byte but the FILEDATE line
     (mt_metadata stamps the write time there); and a read-back EDI re-written
     with a declination keeps a stale frame line ("no declination stored")
-    beside the new ones (a contradiction in INFO);
+    beside the new ones (a contradiction in INFO). The PROGVERS line (the
+    writing mt_metadata's version) is compared only where the installed
+    mt_metadata is the one the fixtures name (1.0.10); elsewhere a line says
+    it was left out;
 (5) `frame_record` under zero does not give zrot 0 and zrot_rule "zero", or
     `frame_note` does not say the EDI's ZROT and TROT are 0;
 (6) `instrument_info_lines` for a site of a synthetic instruments.csv (and its
@@ -180,7 +183,15 @@ def main() -> int:
           f"(3) default: ZROT {zd[:2].tolist()}.., TROT {trd[:2].tolist()}.., no rule line")
 
     # (4) byte identity on a Flinders product, and the stale frame lines
-    strip = lambda p: [x for x in p.read_text(encoding="utf-8").splitlines() if not x.strip().startswith("FILEDATE=")]
+    import mt_metadata
+
+    frozen_vers = next(x.strip() for x in FROZEN_FRESH.read_text(encoding="utf-8").splitlines()
+                       if x.strip().startswith("PROGVERS="))
+    skip = ("FILEDATE=",) if frozen_vers == f"PROGVERS={mt_metadata.__version__}" else ("FILEDATE=", "PROGVERS=")
+    if len(skip) == 2:
+        print(f"NOTE (4) PROGVERS not compared: the fixtures were written by mt_metadata {frozen_vers.split('=')[1]}, "
+              f"this python has {mt_metadata.__version__}")
+    strip = lambda p: [x for x in p.read_text(encoding="utf-8").splitlines() if not x.strip().startswith(skip)]
     fresh = tmp / "fresh.edi"
     P.write_edi(tf_d, fresh)
     la, lb = strip(FROZEN_FRESH), strip(fresh)

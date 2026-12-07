@@ -59,10 +59,10 @@ from PySide6.QtWidgets import (
 )
 
 from mt_workbench import _mantle_names, intersite, stacks
-from mt_workbench.bands import build_band_scheme
+from mt_workbench.bands import build_band_scheme, site_min_period
 from mt_workbench.ingest import variant_ready
 from mt_workbench.masks import is_stack, load_masks, masks_for_role, remote_masks
-from mt_workbench.process import ESTIMATOR_DEFAULTS, MIN_BAND_WINDOWS, TAPERS
+from mt_workbench.process import ESTIMATOR_DEFAULTS, MIN_BAND_WINDOWS, TAPERS, ar_prewhitening_missing
 from mt_workbench.gui.window_bar import UTC_FMT, WindowBar
 
 # the band kwargs a run can override, in `scripts/process_rr.py`'s order: the
@@ -490,7 +490,14 @@ class RunOptions(QGroupBox):
     """Settings a single run may change: the engine, the band kwargs, the ingest filters, the masks and the tag.
 
     The band controls start at the survey's `processing:` block
-    (`band_defaults`) and only a control moved off it becomes a flag. The
+    (`band_defaults`) and only a control moved off it becomes a flag. For
+    a station faster than the survey (a burst site at 24 kHz in a 150 Hz
+    survey, `set_station`) the min period box shows what the run will use,
+    the site's own (`mt_workbench.bands.site_min_period`, 1/6000 s at 24
+    kHz) at `FAST_DECIMALS`, and passes `--min-period` only when it is
+    changed from that; at the survey's rate the box and its flag are as
+    they were (four decimals, the flag when the box differs from the
+    survey's value). The
     third row holds the band layout and the floor: window samples
     (`--window-samples`, the FFT window of every decimation level), min bin
     (`--min-bin`, the lowest band edge of every decimated level in FFT
@@ -540,10 +547,16 @@ class RunOptions(QGroupBox):
         "ignored for both sites."
     )
 
+    FAST_DECIMALS = 8  # the min period box for a station faster than the survey: 1/6000 s reads 0.00016667
+
     def __init__(self, state, parent=None):
         super().__init__("Run options (survey defaults; only what you change is passed)", parent)
         self.state = state
         self.defaults: dict = {}
+        self._min_station = None  # the station the min period box was last set for (`set_station`)
+        self._min_own: float | None = None  # its own shortest period when it is faster than the survey, else None
+        self._min_shown = 0.0  # the value the box was set to for it
+        self._min_kept: float | None = None  # the box's value when a station at the survey's rate was left
         self._tensor = False  # True while a tensor type is chosen on the Process tab (`set_tensor`)
         self._tips: dict = {}  # the tooltips `TENSOR_TIP` stands in for meanwhile
 
@@ -592,7 +605,8 @@ class RunOptions(QGroupBox):
             "On (default): each site is processed from its filtered variant (<site>_f<hash>.h5), "
             "built on demand from its raw archive. Off adds --no-filters: both sites are processed "
             "from their raw <site>.h5 outright, so a run can be compared with and without their "
-            "declared filters."
+            "declared filters. A burst site (<site>H) has only the filters declared under its own "
+            "name, none of its recorded site's: without them it is read raw either way."
         )
         self.filters_label = QLabel("", self)
         self.filters_label.setWordWrap(True)
@@ -625,11 +639,19 @@ class RunOptions(QGroupBox):
             grid.setColumnStretch(column, 1)
 
     def reload(self) -> None:
-        """Reset to the survey's band block with aurora, filters and masks on and no tag."""
+        """Reset to the survey's band block with aurora, filters and masks on and no tag.
+
+        A min period kept by `set_station` for a station at the survey's
+        rate is forgotten.
+        """
         self.defaults = band_defaults(self.state.survey)
+        station, self._min_station, self._min_own, self._min_kept = self._min_station, None, None, None
+        self.min_spin.setDecimals(4)
+        self.min_spin.setMinimum(0.0001)
         for spin, key in ((self.min_spin, "min_period"), (self.max_spin, "max_period"),
                           (self.decade_spin, "periods_per_decade")):
             spin.setValue(float(self.defaults[key]))
+        self.set_station(station)
         self.notch_edit.setText(notch_text(self.defaults["notch_frequencies"]))
         self.window_spin.setValue(int(self.defaults["window"]))
         self.min_bin_spin.setValue(self._min_bin_default())
@@ -639,6 +661,48 @@ class RunOptions(QGroupBox):
         self.tag_edit.clear()
         self.engine_combo.setCurrentText(self.ENGINES[0])
         self.advanced.reset()
+
+    def set_station(self, station) -> None:
+        """Set the min period box for a new station: its own shortest period when it is faster than the survey.
+
+        A station whose rate (`Survey.sample_rate_of`) is above the
+        survey's gets `mt_workbench.bands.site_min_period`, the period
+        scripts/process_rr.py takes for it without --min-period, at
+        `FAST_DECIMALS`. Going back to a station at the survey's rate puts
+        back, at four decimals, the value the box held when the last such
+        station was left (a typed value survives a look at a burst
+        station), or the survey's value when there is none (`reload`
+        forgets it). Between two stations at the survey's rate, and for the
+        same station again, the box is left as it is.
+
+        Args:
+            station (str | None): The local station.
+        """
+        if station == self._min_station:
+            return
+        self._min_station = station
+        survey, own = self.state.survey, None
+        if survey is not None and station and station in survey.site_names() and self.defaults:
+            rate = survey.sample_rate_of(station)
+            if rate > survey.sample_rate:
+                own = site_min_period(rate, survey.sample_rate, float(self.defaults["min_period"]),
+                                      float(self.defaults["periods_per_decade"]),
+                                      int(survey.processing.get("factor", 4)))
+        if own is None and self._min_own is None:
+            return
+        if self._min_own is None:  # leaving a station at the survey's rate: keep what its box held
+            self._min_kept = self.min_spin.value()
+        self._min_own = own
+        if own is None:
+            kept, self._min_kept = self._min_kept, None
+            self.min_spin.setDecimals(4)
+            self.min_spin.setMinimum(0.0001)
+            self.min_spin.setValue(float(self.defaults["min_period"]) if kept is None else kept)
+        else:
+            self.min_spin.setDecimals(self.FAST_DECIMALS)
+            self.min_spin.setMinimum(10.0 ** -self.FAST_DECIMALS)
+            self.min_spin.setValue(own)
+        self._min_shown = self.min_spin.value()
 
     def _min_bin_default(self) -> float:
         """Return the min bin control's default: the survey's `min_bin:`, else 0, the layout's own."""
@@ -705,7 +769,9 @@ class RunOptions(QGroupBox):
         Each list is applied on demand into a filtered variant of the site's
         raw archive (`mt_workbench.ingest.processing_archive`) when a run uses
         filters (`filters_check`, on by default). The line also says whether
-        each variant is ready or will be built first.
+        each variant is ready or will be built first. A burst site has only
+        the filters declared under its own name (`Survey._burst_site`);
+        without them the line says it is read from its raw archive.
 
         Args:
             station (str | None): Local station.
@@ -720,7 +786,8 @@ class RunOptions(QGroupBox):
             declared = survey.site(site).filters or []
             names = ", ".join(sorted({k for entry in declared for k in entry})) or "none"
             if not declared:
-                return names
+                burst_of = survey.bursts_parent(site)
+                return f"{names} (raw archive: a burst site takes none of {burst_of}'s filters)" if burst_of else names
             state = "filtered archive ready" if variant_ready(survey, site) else \
                 "filtered archive will be built first, from the raw archive"
             return f"{names} ({state})"
@@ -729,6 +796,12 @@ class RunOptions(QGroupBox):
         if remote and remote != station and remote in (survey.site_names() + list(self.state.raw_sites())):
             text += f" | {remote} (remote) declares: {kinds(remote)}"
         self.filters_label.setText(text + " (edit on the Filter Data tab)")
+
+    def describe_bursts(self, station, remote=None) -> None:
+        """Tell the estimator block which of the pair are burst sites (`Survey.bursts_parent`), for its AR order."""
+        survey = self.state.survey
+        sites = [s for s in (station, remote) if s and survey is not None and survey.bursts_parent(s)]
+        self.advanced.set_bursts(sites)
 
     def masks_reading(self) -> None:
         """Label the masks switch '(reading masks.yaml...)' while the tab's parse runs; its state is left as it was."""
@@ -776,7 +849,9 @@ class RunOptions(QGroupBox):
     def flags(self) -> list[str]:
         """Return process_rr.py flags for the settings changed from the defaults.
 
-        Covers --min-period, --max-period, --per-decade, --notch,
+        Covers --min-period (for a station faster than the survey, only
+        when the box is changed from the site's own, `set_station`),
+        --max-period, --per-decade, --notch,
         --window-samples, --min-bin, --no-filters, --no-masks (when the pair
         has masks), --tag, --min-band-windows and the estimator flags; with
         MANTLE chosen, `--engine mantle`, `--no-masks` whenever the pair has
@@ -789,6 +864,10 @@ class RunOptions(QGroupBox):
         for flag, spin, key in (("--min-period", self.min_spin, "min_period"),
                                 ("--max-period", self.max_spin, "max_period"),
                                 ("--per-decade", self.decade_spin, "periods_per_decade")):
+            if spin is self.min_spin and self._min_own is not None:  # a faster station: changed from its own
+                if spin.value() != self._min_shown:
+                    out += [flag, f"{spin.value():.{self.FAST_DECIMALS}g}"]
+                continue
             if abs(spin.value() - float(self.defaults.get(key, spin.value()))) > 1e-9:
                 out += [flag, f"{spin.value():g}"]
         wanted = self.notch_edit.text().strip()
@@ -819,13 +898,18 @@ class EstimatorOptions(QWidget):
     Collapsed by default. Every control starts at the value a run uses when
     the flag is absent (`ESTIMATOR_DEFAULTS`, checked against a real aurora
     config by tests/process_rr_cli_unit.py), and only a control moved off
-    that value becomes a flag.
+    that value becomes a flag. The AR pre-whitening order is disabled, with
+    the reason in its tooltip, where process_rr.py would refuse it
+    (`ar_refusal`).
 
     Args:
         parent (QWidget | None): Qt parent.
     """
 
     TITLE = "Advanced (aurora estimator)"
+    AR_TIP = ("AR pre-whitening order (--prewhiten-ar). 0, the default, is the first difference. N >= 1 fits an "
+              "AR(N) model per run and channel and recolours each channel by its own response (mth5 0.6.10 and "
+              "later). An expert option: it has not been shown to do better than the first difference.")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -842,6 +926,11 @@ class EstimatorOptions(QWidget):
             "lasts over 600 s keep their 75 %; any other value applies to every level."))
         self.prewhiten_check = QCheckBox("pre-whitening (first difference)", self.block,
                                          toolTip="off adds --no-prewhiten (and no recolouring)")
+        self.ar_label = QLabel("AR prewhitening order (0 = first difference)", self.block)
+        self.ar_spin = QSpinBox(self.block, minimum=0, maximum=20, toolTip=self.AR_TIP)
+        self._ar_missing = ar_prewhitening_missing()  # the library stack cannot change while the window runs
+        self._bursts: list[str] = []
+        self.prewhiten_check.toggled.connect(lambda _on: self._update_ar())
         self.min_windows_spin = QSpinBox(self.block, minimum=0, maximum=100000,
                                          toolTip="fewest STFT windows a level needs (--min-windows)")
         self.iterations_spin = QSpinBox(self.block, minimum=1, maximum=1000,
@@ -867,6 +956,8 @@ class EstimatorOptions(QWidget):
                 grid.addWidget(QLabel(text, self.block), row, 2 * i)
                 grid.addWidget(widget, row, 2 * i + 1)
         grid.addWidget(self.prewhiten_check, 0, 6, 1, 4)
+        grid.addWidget(self.ar_label, 2, 0, 1, 3)
+        grid.addWidget(self.ar_spin, 2, 3)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.toggle)
@@ -893,17 +984,54 @@ class EstimatorOptions(QWidget):
         """Reset every control to the value a run uses without its flag."""
         self.taper_combo.setCurrentText(ESTIMATOR_DEFAULTS["taper"])
         self.prewhiten_check.setChecked(bool(ESTIMATOR_DEFAULTS["prewhiten"]))
+        self.ar_spin.setValue(int(ESTIMATOR_DEFAULTS["prewhiten_ar_order"]))
         for _flag, spin, key in self._numbers():
             value = ESTIMATOR_DEFAULTS[key]
             spin.setValue(int(value) if isinstance(spin, QSpinBox) else float(value))
+        self._update_ar()
+
+    def set_bursts(self, sites) -> None:
+        """Name the burst sites of the pair shown (`Survey.bursts_parent`): with any, the AR order is disabled."""
+        self._bursts = list(sites or [])
+        self._update_ar()
+
+    def ar_refusal(self) -> str:
+        """Return why the AR order cannot be passed now, "" when it can.
+
+        The cases process_rr.py refuses: a library stack without AR
+        pre-whitening (`mt_workbench.process.ar_prewhitening_missing`),
+        pre-whitening off, and a burst site in the pair.
+        """
+        if self._ar_missing:
+            return (f"this python's library stack cannot fit an AR model ({self._ar_missing}); start the window "
+                    f"from a python environment that has those pieces")
+        if not self.prewhiten_check.isChecked():
+            return "pre-whitening is off: tick the pre-whitening box to choose an AR order"
+        if self._bursts:
+            return (f"{', '.join(self._bursts)}: burst site, one run per burst; the AR model is fitted per run, "
+                    f"hours per level on a poor sample each")
+        return ""
+
+    def _update_ar(self) -> None:
+        """Enable the AR order unless `ar_refusal` gives a reason, which its tooltip then shows."""
+        reason = self.ar_refusal()
+        for widget in (self.ar_label, self.ar_spin):
+            widget.setEnabled(not reason)
+            widget.setToolTip(self.AR_TIP + (f"\n\nDisabled: {reason}." if reason else ""))
 
     def flags(self) -> list[str]:
-        """Return --taper, --no-prewhiten and --overlap ... --tolerance for the controls moved off their default."""
+        """Return --taper, --no-prewhiten, --prewhiten-ar and --overlap ... --tolerance for the controls moved.
+
+        Only a control moved off its default gives a flag; --prewhiten-ar
+        only while `ar_refusal` gives no reason.
+        """
         out: list[str] = []
         if self.taper_combo.currentText() != ESTIMATOR_DEFAULTS["taper"]:
             out += ["--taper", self.taper_combo.currentText()]
         if self.prewhiten_check.isChecked() != bool(ESTIMATOR_DEFAULTS["prewhiten"]):
             out.append("--no-prewhiten")
+        if self.ar_spin.value() != int(ESTIMATOR_DEFAULTS["prewhiten_ar_order"]) and not self.ar_refusal():
+            out += ["--prewhiten-ar", str(self.ar_spin.value())]
         for flag, spin, key in self._numbers():
             if abs(spin.value() - ESTIMATOR_DEFAULTS[key]) > 1e-9:
                 # "50" from a whole-number box, "2.0" (not "2") from a decimal one

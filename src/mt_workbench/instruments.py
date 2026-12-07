@@ -126,7 +126,8 @@ PHOENIX_NAME = re.compile(r"^(\d+)_([0-9A-Fa-f]{8})_(\d+)_([0-9A-Fa-f]{8})$")
 PHOENIX_RATES = {".td_150": 150.0, ".td_30": 30.0, ".td_24k": 24000.0}
 PHOENIX_CONTINUOUS = (".td_150", ".td_30")  # one stream per file, no sub-headers
 PHOENIX_BURSTS = ".td_24k"  # segments of 32-byte sub-header plus samples
-# file types the receivers write and mt-io has no reader for (not in mt_io.phoenix.read.READERS)
+# file types the receivers write that the workbench does not ingest (older mt-io has no reader for
+# them, newer mt-io reads them; the workbench's own Phoenix path reads PHOENIX_RATES only)
 PHOENIX_UNREAD = (".td_2400", ".td_96k")
 PHOENIX_HEADER_BYTES = 128
 PHOENIX_SUBHEADER_BYTES = 32
@@ -315,6 +316,25 @@ def detect_instrument(site_dir: str | Path, prefer: str = "lemi423") -> str | No
                 return found
             seen.add(found)
     return next((i for i in (prefer, *INSTRUMENTS) if i in seen), None)
+
+
+def phoenix_burst_file(site_dir: str | Path) -> Path | None:
+    """Return the first Phoenix burst file (`PHOENIX_BURSTS`) found under a site folder.
+
+    Only names are read (`is_record`), so a folder is listed and no file is
+    opened. The walk stops at the first burst file.
+
+    Args:
+        site_dir (str or Path): The site's folder.
+
+    Returns:
+        Path or None: A burst file, or None when the folder holds none.
+    """
+    for dirpath, _dirnames, filenames in os.walk(site_dir):
+        for name in sorted(filenames):
+            if name.lower().endswith(PHOENIX_BURSTS) and is_record(Path(dirpath) / name, "phoenix"):
+                return Path(dirpath) / name
+    return None
 
 
 def _orange_head(path: Path) -> dict | None:

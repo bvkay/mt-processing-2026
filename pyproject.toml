@@ -10,15 +10,16 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = [
-    # The stack comes from the mtproc-fixes branches of the forks: they carry the
-    # fixes logged in docs/upstream_issues.md (docs/guide/install.md), and mt-workbench patches
-    # none of these packages at runtime. A local clone of a fork installs with
+    # The stack comes from the workbench-next branches of the forks: the upstream pull
+    # requests for mth5, mt-io, mt-timeseries and mt-metadata merged per library, with the
+    # fixes that have no pull request yet (docs/guide/install.md). mt-workbench patches none
+    # of these packages at runtime. A local clone of a fork installs with
     # `pip install --no-deps <clone>`.
-    "aurora @ git+https://github.com/bvkay/aurora@mtproc-fixes",
-    "mth5 @ git+https://github.com/bvkay/mth5@mtproc-fixes",
-    "mt-io @ git+https://github.com/bvkay/mt-io@mtproc-fixes",
-    "mt-metadata @ git+https://github.com/bvkay/mt-metadata@mtproc-fixes",
-    "mt-timeseries @ git+https://github.com/bvkay/mt-timeseries@mtproc-fixes",
+    "aurora @ git+https://github.com/bvkay/aurora@workbench-next",
+    "mth5 @ git+https://github.com/bvkay/mth5@workbench-next",
+    "mt-io @ git+https://github.com/bvkay/mt-io@workbench-next",
+    "mt-metadata @ git+https://github.com/bvkay/mt-metadata@workbench-next",
+    "mt-timeseries @ git+https://github.com/bvkay/mt-timeseries@workbench-next",
     "matplotlib",
     "pyyaml",
     "openpyxl",

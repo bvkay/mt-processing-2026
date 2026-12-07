@@ -14,8 +14,11 @@ A site is checked by its kind. A recorded site has every check. A derived
 site (`derived_from:`) and an observatory are made from an archive and
 have no row on a field sheet, so only their own entry, declination, notes
 and `remote:` are checked. A burst site (`bursts_of:`) takes its recorded
-site's settings, so only its own entry and its `remote:` are checked. A
-site folder with no entry is listed, and its name checked.
+site's settings (but its filters, which are its own filters.yaml entry
+alone), so only its own entry and its `remote:` are checked. A
+site folder with no entry is listed, and its name checked. A Phoenix site
+whose folder holds burst files (`.td_24k`, found by name only) and that no
+burst site names is noted, with the Add sites that declares it.
 
 `usual_dipoles` counts the recorded sites that take the usual dipole
 lengths and azimuths of `defaults:`, and `usual_dipoles_text` is the line
@@ -49,6 +52,7 @@ LEVELS = {
     "span_suspect": WARN,
     "orangebox_full_scales": STOP,
     "phoenix_calibration": STOP,
+    "burst_site_missing": WARN,
     "dipoles_not_set": WARN,
     "dipoles_not_perpendicular": WARN,
     "remote_unknown": WARN,
@@ -278,6 +282,16 @@ def check_survey(survey: Survey, raw_sites: dict[str, Path] | None = None) -> li
                 add(name, "remote_unknown", f"remote {remote} is not a site of this survey: the Process tab will "
                                             f"ignore it; correct the name, or remove it with python "
                                             f"scripts/survey_set.py {_survey_yaml(survey)} {name} remote=")
+    if folders:
+        recorded = {name: folders[name] for name in names if isinstance(name, str) and name in folders}
+        try:
+            bursts, _notes = survey.missing_burst_sites(recorded, read_rate=False)
+        except (OSError, ValueError):
+            bursts = {}
+        for burst, entry in bursts.items():
+            site = entry["bursts_of"]
+            add(site, "burst_site_missing", f"its folder holds Phoenix burst files (.td_24k) and no burst site names "
+                                            f"it: press Add sites, which declares {burst} (bursts_of: {site})")
     for name in sorted(set(folders) - {str(n) for n in names}):
         if message := _name_message(name):
             add(name, "site_name", message)
