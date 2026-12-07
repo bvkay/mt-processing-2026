@@ -584,7 +584,11 @@ def variant_ready(survey: Survey, site_name: str) -> bool:
     fails). A stale record is
     logged with the reason. Every run is checked, which detects a variant
     cut short by a process killed during `os.replace`, or a file copied in
-    or edited by hand.
+    or edited by hand. The types of the samples are not judged: a variant
+    built when every filtered channel was stored as float64 keeps its name
+    (the hash of the filter list) and its record, so it reads ready as
+    before and is not rebuilt; it is replaced by a copy in the types
+    `build_variant` stores only when something else makes it stale.
 
     Args:
         survey (Survey): The survey.
@@ -952,7 +956,7 @@ def _variant_station_metadata(station_group):
     run through `RunGroup.metadata` (its channels read from their datasets)
     and adds it with mt_metadata `Station.add_run`, which recomputes the
     station's period over every run held: a cost in the square of the run
-    count (165 s for the 2194 runs of a burst site, upstream issue 85). The
+    count (upstream issue 85). The
     getter changes the attributes read only where they disagree with the
     runs: it widens the period to cover every run's, sets the run list to
     the stored list followed by the runs it lacks, and the recorded channels
@@ -965,9 +969,9 @@ def _variant_station_metadata(station_group):
     run holding its id, its period and its recorded channels, without an
     update, and the station is updated once after the last run; the period
     only widens and the run list follows the runs, so the result is the
-    same. Both forms were checked against the getter (`to_dict`) on the
-    synthetic archives of tests/variant_fast_unit.py and on two Phoenix
-    burst sites.
+    same. tests/variant_fast_unit.py compares the station each form writes
+    with the one the getter's metadata writes, with and without a station
+    record in the raw archive.
 
     Args:
         station_group: The mth5 station group of the raw archive, open for
@@ -1012,15 +1016,62 @@ def _variant_station_metadata(station_group):
     return meta
 
 
+def _stored_type(raw: np.dtype) -> np.dtype:
+    """Return the type a filtered copy stores a channel in that a filter changed, from its raw channel's type.
+
+    A floating-point raw type is kept (float32 stays float32, float64 stays
+    float64). A raw channel of any other type (integer counts) is stored as
+    float64, what the filters return: float32 holds integers exactly only
+    up to 2**24, and a recorder's counts run well beyond that.
+    """
+    raw = np.dtype(raw)
+    return raw if raw.kind == "f" else np.dtype(np.float64)
+
+
+def _filter_run(arrays: dict[str, np.ndarray], fs: float, filters: list[dict], tag: str, donors: dict,
+                workers: int, chunk_workers: int, quiet: bool) -> tuple[dict[str, np.ndarray], list[str]]:
+    """Filter one run's channels for a filtered copy, in the types the copy stores them in.
+
+    Both writers of `build_variant` call this between reading a run and
+    writing it, so they store the same samples in the same types.
+    `apply_filters_arrays` filters in float64; each channel a filter
+    changed is then cast to `_stored_type` of its raw channel's type. A
+    channel no filter changed is returned as the input array itself.
+
+    Args:
+        arrays (dict): Channel name to the raw run's samples, as stored.
+        fs (float): Sample rate in Hz.
+        filters (list of dict): The site's declared filters.
+        tag (str): Label for log lines and errors.
+        donors (dict): ``{site: {comp: array}}`` for `replace`.
+        workers (int): Threads per filter.
+        chunk_workers (int): Threads for the time chunks of `mains`.
+        quiet (bool): Leave out the filters' "applied" log lines.
+
+    Returns:
+        tuple: ``(samples, provenance)``: channel name to the samples to
+        write, and the provenance lines of `apply_filters_arrays`.
+    """
+    out, lines = apply_filters_arrays(arrays, fs, filters, tag=tag, donors=donors, workers=workers,
+                                      chunk_workers=chunk_workers, quiet=quiet)
+    stored = {}
+    for comp, raw in arrays.items():
+        if np.may_share_memory(out[comp], raw):
+            stored[comp] = raw
+        else:
+            stored[comp] = np.asarray(out[comp]).astype(_stored_type(raw.dtype), copy=False)
+    return stored, lines
+
+
 def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_path: Path, filters: list[dict],
-                         head: str, workers: int, chunk_workers: int, started: float) -> int | None:
+                         head: str, workers: int, chunk_workers: int, started: float) -> int:
     """Write a burst site's filtered copy with h5py, at the cost of the filtering.
 
     The file is the one the mth5 route of `build_variant` writes (each run
     read with `RunGroup.to_runts` and written with `RunGroup.from_runts`),
-    which for a station of thousands of runs costs minutes a run: mth5 hands
-    every channel of every run a station metadata holding all the runs of
-    the station (upstream issue 85). Here mth5 writes what does not grow with
+    where the cost of each run grows with the number of runs in the
+    station: mth5 hands every channel of every run a station metadata
+    holding all the runs of the station (upstream issue 85). Here mth5 writes what does not grow with
     the runs: the file, the survey, the station and its auxiliary groups,
     the station's metadata (`_variant_station_metadata` in place of the
     getter, then mth5's own `metadata.update` and `write_metadata`), the
@@ -1032,11 +1083,10 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
     attributes as stored, the run's recorded channels in sorted order
     (`_sort_recorded_channels`), the run's comment set to `head` and the
     filter provenance lines, and each channel's samples, filtered by
-    `apply_filters_arrays` from the stored samples at the run's stored
-    rate, in a dataset made as mth5's `add_channel` makes it (the type of
-    the filtered samples, float64 for a channel a filter changed; chunked,
-    resizable, the station's dataset options). tests/variant_fast_unit.py
-    compares the two files object by object.
+    `_filter_run` from the stored samples at the run's stored rate, in a
+    dataset made as mth5's `add_channel` makes it (the type `_filter_run`
+    gives; chunked, resizable, the station's dataset options).
+    tests/variant_fast_unit.py compares the two files object by object.
 
     Args:
         survey (Survey): The survey.
@@ -1051,12 +1101,14 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
             for the progress lines.
 
     Returns:
-        int or None: The runs written; None, with nothing written, when
-        the runs cannot be copied channel for channel (`_one_to_one`, said
-        in the log): the caller then uses `_write_variant_mth5`.
+        int: The runs written.
 
     Raises:
-        ValueError: If the raw archive has no real run.
+        ValueError: If the raw archive has no real run, or its runs cannot
+            be copied channel for channel (`_one_to_one`), before anything
+            is written: the mth5 route refuses such a run too, after the
+            runs before it, so the site's burst archive is to be ingested
+            again.
     """
     from mth5.groups import FiltersGroup
 
@@ -1072,8 +1124,11 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
             raise ValueError(f"{site_name}: {raw_path.name} has no real run to filter")
         why = _one_to_one(group_in, runs)
         if why:
-            logger.warning(f"{site_name}: {why}; the filtered copy is written through mth5, run by run")
-            return None
+            raise ValueError(
+                f"{site_name}: {raw_path.name} cannot be copied channel for channel ({why}), so no filtered copy "
+                f"is built; ingest the burst site again (`scripts/ingest_site.py <survey.yaml> {site_name} --raw "
+                f"--force`) and run again"
+            )
         m_out = MTH5(file_version="0.2.0")
         m_out.open_mth5(tmp_path, mode="w")
         try:
@@ -1106,14 +1161,14 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
                     if needed:
                         donors[donor] = {c: _donor_channel_h5(survey, donor, c, t0, n, fs, site_name, opened)
                                          for c in needed}
-                out, lines = apply_filters_arrays(arrays, fs, filters, tag=site_name, donors=donors,
-                                                  workers=workers, chunk_workers=chunk_workers)
+                out, lines = _filter_run(arrays, fs, filters, site_name, donors, workers, chunk_workers,
+                                         progress.quiet(k))
                 run_out = group_out.create_group(run_id)
                 _copy_attrs(run_in, run_out)
                 _sort_recorded_channels(run_out)
                 run_out.attrs["comments"] = head + "; then ".join(lines)
                 for comp in comps:
-                    data = arrays[comp] if np.may_share_memory(out[comp], arrays[comp]) else out[comp]
+                    data = out[comp]
                     channel = run_out.create_dataset(comp, data=data, dtype=data.dtype,
                                                      chunks=None if data.size < 1024 else True, maxshape=(None,),
                                                      **options)
@@ -1170,10 +1225,10 @@ def _write_variant_mth5(survey: Survey, site_name: str, raw_path: Path, tmp_path
                         donors[donor] = {c: _donor_channel(survey, donor, c, t0, run.dataset.time.size,
                                                            run.sample_rate, site_name) for c in needed}
                 arrays = {c: run.dataset[c].data for c in comps}
-                out, lines = apply_filters_arrays(arrays, run.sample_rate, filters, tag=site_name,
-                                                  donors=donors, workers=workers, chunk_workers=chunk_workers)
+                out, lines = _filter_run(arrays, run.sample_rate, filters, site_name, donors, workers,
+                                         chunk_workers, progress.quiet(k))
                 for comp in comps:
-                    if not np.may_share_memory(out[comp], arrays[comp]):
+                    if out[comp] is not arrays[comp]:
                         run.dataset[comp].data = out[comp]
                 run.run_metadata.comments.value = head + "; then ".join(lines)
                 run_group = station_out.add_run(run_id)
@@ -1196,12 +1251,21 @@ class _Progress:
 
     One line per run for a site of up to `_PER_RUN_LINES` runs, as before;
     above that, one line at most every `_PROGRESS_S` seconds, and one for
-    the last run ("COL06H: filtered copy, run 1200 of 5542, 85 s").
+    the last run ("XH: filtered copy, run 1200 of 5542, 85 s").
     """
 
     def __init__(self, site_name: str, total: int, started: float):
         self.site_name, self.total, self.started = site_name, total, started
         self.last = time.perf_counter()
+
+    def quiet(self, k: int) -> bool:
+        """True when run `k` (from 1) is to be filtered without the filters' own "applied" lines.
+
+        A copy of up to `_PER_RUN_LINES` runs keeps them for every run; a
+        larger one for its first run only, so the log names each filter
+        once.
+        """
+        return self.total > _PER_RUN_LINES and k > 1
 
     def step(self, k: int, run_id: str, n_filters: int) -> None:
         """Log run `k` (from 1) of the total, `run_id`, written with `n_filters` filters."""
@@ -1223,18 +1287,29 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     `workers` threads per filter, and the `mains` kind cut into time chunks
     over `chunk_workers` threads); `replace` entries read the donor's raw
     archive over the run's span (`_donor_channel`), so a donor may be any
-    instrument. The result is written to `variant_path` with the same runs,
-    the raw station's metadata, and each run's provenance lines behind a
-    leading ``filters hash <hash>; `` and the freshness record
+    instrument. The filters work in float64; the copy stores a channel a
+    filter changed in its raw channel's type when that is a floating-point
+    type (float32 stays float32, float64 stays float64) and as float64 when
+    the raw channel holds integer counts, which float32 does not hold
+    exactly beyond 2**24 (`_filter_run`, `_stored_type`), and a channel no
+    filter changed as the raw archive stores it. A copy of a float32
+    archive is so about the size of its raw archive, and one of an archive
+    of 32-bit counts up to twice it. A copy built when every filtered
+    channel was stored as float64 keeps its name and stays valid
+    (`variant_ready`). The result
+    is written to `variant_path` with the same runs, the raw station's
+    metadata, and each run's provenance lines behind a leading
+    ``filters hash <hash>; `` and the freshness record
     (`_variant_record`: the raw archive's identity, taken before it is
     read, the coil-table hash the raw archive records, and each donor's
     identity), which `variant_ready` reads back. One
     run's channel arrays are held in memory at a time. A burst site's copy
     (`Survey.bursts_parent`) is written with h5py (`_write_burst_variant`),
-    every other site's, and a burst site's whose runs cannot be copied
-    channel for channel, through mth5 (`_write_variant_mth5`); the two write
-    the same file. A copy of more than 100 runs logs a progress line every
-    10 s in place of a line per run. The file is written
+    every other site's through mth5 (`_write_variant_mth5`); the two write
+    the same file. A burst archive whose runs cannot be copied channel for
+    channel is refused before anything is written. A copy of more than 100
+    runs logs a progress line every 10 s in place of a line per run, and
+    each filter's "applied" line for its first run only. The file is written
     under a ``.part`` name and moved into place when complete; when the
     variant it replaces is open in another program (Windows refuses the
     move), the ``.part`` file is deleted and `ArchiveHeldOpen` is raised.
@@ -1258,7 +1333,9 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
             ``scripts/ingest_site.py <survey.yaml> <site> --raw``), or it
             has no real run, or it records coil tables that no longer hash
             as the site's declared tables do (`_calibration_stale`: re-ingest
-            it with ``--raw --force``).
+            it with ``--raw --force``), or it is a burst site's archive whose
+            runs cannot be copied channel for channel (`_one_to_one`:
+            re-ingest it the same way).
         FileNotFoundError: If the raw archive or a donor's is missing.
         ArchiveHeldOpen: If the existing variant of the same hash is open
             in another program; the new build is deleted.
@@ -1300,11 +1377,10 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     started = time.perf_counter()
     head = f"{_VARIANT_HASH_PREFIX}{h}; {record}; {_FILTERS_PREFIX}"
     try:
-        n_runs = None
         if survey.bursts_parent(site_name):
             n_runs = _write_burst_variant(survey, site_name, raw_path, tmp_path, filters, head, workers,
                                           chunk_workers, started)
-        if n_runs is None:
+        else:
             n_runs = _write_variant_mth5(survey, site_name, raw_path, tmp_path, filters, head, workers,
                                          chunk_workers, started)
     except BaseException:

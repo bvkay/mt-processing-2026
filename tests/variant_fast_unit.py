@@ -6,11 +6,15 @@ Unit test for the filtered copy of a burst site written with h5py (mt_workbench.
 and every other site's through mth5 (`RunGroup.to_runts`, then
 `RunGroup.from_runts`), the route of every site up to 56be79d, kept here as
 `present_route` (the loop of that commit's `build_variant`, writing to a
-given file). The two files are compared object by object with h5py alone
-(`differences`): every group and dataset, each dataset's type, shape,
-values and layout (chunks, compression, shuffle, checksum, maximum shape,
-fill value), and every attribute, an object reference compared by the path
-it points to.
+given file, with the copy's types applied as `copy_type` states them: a
+channel a filter changed is stored in its raw channel's type when that is a
+floating-point type and as float64 when the raw channel holds integers
+(counts beyond 2**24 are not exact in float32); a channel no filter changed
+as stored). The files are compared object by
+object with h5py alone (`differences`): every group and dataset, each
+dataset's type, shape, values and layout (chunks, compression, shuffle,
+checksum, maximum shape, fill value), and every attribute, an object
+reference compared by the path it points to.
 
 The archives are synthetic raw archives written through mth5 as the
 workbench ingests write them (`write_archive`), each channel with a filter
@@ -21,14 +25,18 @@ run list written once at the end as the Phoenix burst ingest does, or not
 written (as `intersite_bursts_unit.write_bursts`); a burst archive whose
 run 3 gives hx another chain; one whose runs list their channels in folder
 order (``["hy", "hx"]``, as the burst ingest lists them at a site whose hy
-coil is on the lower folder); one whose run 2 holds a short hy; and one of
+coil is on the lower folder); one whose last run holds a short hy; and one of
 2000 runs. The same shapes at 2000 Hz on a site that is not a burst site
 (Y), and continuous runs (C1: one run; C3: three runs with gaps), are
-written with `_write_burst_variant` called directly, since `build_variant`
-keeps the mth5 route for them; the mth5 route reads these on both stacks.
-The filters are those of the existing variant tests' fixtures and the
-owner's COL05H entry: notch, notch on hx alone, hp, mains, and replace
-from a donor site followed by a notch.
+written with `_write_burst_variant` called directly and by `build_variant`,
+which keeps the mth5 route for them; the mth5 route reads these on both
+stacks. Every archive above holds float32 samples, as the Phoenix ingests
+write them; one archive of 8 runs holds ex float32, ey float64, hx and hy
+int32 (`MIXED`), filtered on ex, ey and hx, at 24 kHz under XH and at
+2000 Hz under Y.
+The filters are those of the existing variant tests' fixtures and a notch
+of 15 harmonics with two extra lines (`NOTCH_LINES`): notch, notch on hx
+alone, hp, mains, and replace from a donor site followed by a notch.
 
 Usage:
     python tests/variant_fast_unit.py
@@ -42,23 +50,38 @@ Usage:
      a burst site (or `_write_burst_variant` for another site) differs
      from the one `present_route` writes in any object, dataset type,
      shape, value or layout, or attribute, other than the root's
-     ``file.access.time`` (the time each file was written);
+     ``file.access.time`` (the time each file was written); or, for a site
+     that is not a burst site, the copy `build_variant` writes through
+     mth5 differs so from the one `_write_burst_variant` writes;
   2. a burst site's copy is not written by `_write_burst_variant`, or
      another site's not by `_write_variant_mth5`;
-  3. a burst archive whose run holds channels of different lengths is not
-     handed to the mth5 route with a warning that says why, or the build
-     does not end as `present_route` ends (the same error and no copy left,
-     or the same file as in 1);
+  3. a burst archive whose last run holds channels of different lengths is
+     not refused with a ValueError naming the site, the run and what differs
+     and saying to ingest the burst site again, or the refusal goes through
+     the mth5 route, takes 5 s or more, or leaves a copy or a ``.part`` file;
   4. the copy of a burst archive of 2000 runs takes 60 s or more, or holds
      another number of runs, or a run whose samples are not the filtered
-     samples of its raw run;
+     samples of its raw run cast to float32, or the copy's file size is
+     more than 2 % from its raw archive's;
   5. the job log of that build has a per-run line, lacks the progress line
-     of the last run ("filtered copy, run 2000 of 2000"), or has two
-     progress lines less than 10 s apart; or the log of a build of 30 runs
-     has other than one per-run line per run and no progress line.
+     of the last run ("filtered copy, run 2000 of 2000"), has two progress
+     lines less than 10 s apart, or has other than one "applied" line for
+     its one filter; or the log of a build of 30 runs has other than one
+     per-run line and one "applied" line per filter per run, or a progress
+     line;
+  6. in any copy, by either writer, a channel a filter changed is not
+     stored in `copy_type` of its raw channel's type, or a channel no
+     filter changed not in its raw type: a filtered channel of a float32
+     raw archive stored as float64 fails, as does a float64 raw channel not
+     kept float64 or an int32 raw channel a filter changed not stored as
+     float64 (`MIXED`);
+  7. in the first run of the 30-run burst copy and in the one run of the
+     continuous copy (notch; both writers), a channel's samples are not
+     float32 or not, bit for bit, `apply_filters_arrays`'s float64 output
+     on the raw samples cast to float32.
 
-Where the mth5 route raises (it does on the LIVE stack for 24 kHz bursts,
-in mt_timeseries' sample rate check of `from_runts`), case 1 reports it and
+Where the mth5 route raises (it does with mt_timeseries 0.0.3 for 24 kHz
+bursts, in the sample rate check of `from_runts`), case 1 reports it and
 checks that the h5py route writes the copy.
 """
 
@@ -92,18 +115,39 @@ SCRATCH = scratch_dir("variant_fast_unit")
 SURVEY = "variant_fast"
 FS = 24000.0  # the rate a burst site declares
 N = 4800  # 0.2 s bursts, to keep the test short
-COL05H = [{"notch": {"f0": 50.0, "harmonics": 15, "q": 80.0, "passes": 1, "extra": [950.0, 1250.0]}}]
-# the filter of the 2000-run timing case: one notch, so that the time measured is the route's own and not the
-# filtering's (the COL05H list costs about 30 ms a run of 4800 samples on four threads, 60 s for 2000 runs)
+NOTCH_LINES = [{"notch": {"f0": 50.0, "harmonics": 15, "q": 80.0, "passes": 1, "extra": [950.0, 1250.0]}}]
+# the filter of the 2000-run timing case: one notch of one harmonic, so that the time measured is the route's own
+# rather than the filtering's, which grows with the harmonics and lines of a notch
 NOTCH_50 = [{"notch": {"f0": 50.0, "harmonics": 1, "q": 30.0, "passes": 1}}]
 CASES = {
-    "notch": COL05H,
+    "notch": NOTCH_LINES,
     "notch_hx": [{"notch": {"f0": 50.0, "harmonics": 9, "q": 30.0, "passes": 2, "channels": ["hx"]}}],
     "hp": [{"hp": {"cutoff_hz": 1.0, "order": 4}}],
     "mains": [{"mains": {"f0": 50.0}}],
     "replace": [{"replace": {"hx": "DH"}}, {"notch": {"f0": 5.0, "harmonics": 2, "q": 10.0, "passes": 1}}],
 }
+# the mixed archive's channel types and its filter, which leaves hy alone
+MIXED = {"ex": np.float32, "ey": np.float64, "hx": np.int32, "hy": np.int32}
+NOTCH_MIXED = [{"notch": {"f0": 50.0, "harmonics": 9, "q": 30.0, "passes": 1, "channels": ["ex", "ey", "hx"]}}]
 FAILED: list[str] = []
+
+
+def copy_type(raw) -> np.dtype:
+    """The type a copy stores a channel a filter changed in: integers become float64, other types are kept."""
+    raw = np.dtype(raw)
+    return np.dtype(np.float64) if raw.kind in "iu" else raw
+
+
+def filtered_channels(filters: list, comps) -> set:
+    """The channels the filter list changes: a `replace`'s channels, and each other filter's (all by default)."""
+    out = set()
+    for spec in filters:
+        kind, opts = next(iter(spec.items()))
+        if kind == "replace":
+            out |= set(opts or {})
+        else:
+            out |= set((opts or {}).get("channels") or comps)
+    return out & set(comps)
 
 
 def check(ok: bool, what: str) -> None:
@@ -116,7 +160,7 @@ def check(ok: bool, what: str) -> None:
 
 
 def write_archive(path: Path, site: str, runs: list, station_record: bool = True, odd_run: int | None = None,
-                  folder_order: bool = False) -> Path:
+                  folder_order: bool = False, dtypes: dict | None = None) -> Path:
     """Write a raw archive through mth5 as the workbench ingests write one.
 
     Args:
@@ -132,6 +176,8 @@ def write_archive(path: Path, site: str, runs: list, station_record: bool = True
         folder_order (bool): List each run's recorded channels out of
             order (``["ey", "ex"]``, ``["hy", "hx"]``), as the burst ingest
             lists them in the order of the receiver's channel folders.
+        dtypes (dict, optional): A channel's stored type (float32 when not
+            named); an integer channel holds the samples x 1000, rounded.
     """
     from mt_metadata.timeseries import Electric, Magnetic
     from mt_metadata.timeseries.filters import CoefficientFilter, FrequencyResponseTableFilter
@@ -181,7 +227,9 @@ def write_archive(path: Path, site: str, runs: list, station_record: bool = True
                 chain = ["coil_1", "v_to_mv"] if (k == odd_run and comp == "hx") else chains[comp[0]]
                 for stage, name in enumerate(chain, 1):
                     md.add_filter(name=name, applied=True, stage=stage)
-                run_group.add_channel(comp, md.type, np.asarray(data, dtype=np.float32), channel_metadata=md)
+                kind = np.dtype((dtypes or {}).get(comp, np.float32))
+                samples = np.round(np.asarray(data) * 1000) if kind.kind in "iu" else np.asarray(data)
+                run_group.add_channel(comp, md.type, samples.astype(kind), channel_metadata=md)
             meta = run_group.metadata
             meta.id, meta.sample_rate = run_id, fs
             meta.time_period.start, meta.time_period.end = t0.isoformat(), t1.isoformat()
@@ -246,7 +294,8 @@ def make_survey(root: Path, declared: dict) -> Survey:
 
 
 def present_route(survey: Survey, site_name: str, out_path: Path, workers: int = 4, chunk_workers: int = 4) -> Path:
-    """Write the filtered copy as `build_variant` wrote it at 56be79d (through mth5), into `out_path`."""
+    """Write the filtered copy as `build_variant` wrote it at 56be79d (through mth5), into `out_path`, each
+    channel a filter changed cast to `copy_type` of its raw type."""
     from mth5.mth5 import MTH5
 
     filters = survey.site(site_name).filters or []
@@ -284,7 +333,7 @@ def present_route(survey: Survey, site_name: str, out_path: Path, workers: int =
                                                   donors=donors, workers=workers, chunk_workers=chunk_workers)
                 for comp in comps:
                     if not np.may_share_memory(out[comp], arrays[comp]):
-                        run.dataset[comp].data = out[comp]
+                        run.dataset[comp].data = out[comp].astype(copy_type(arrays[comp].dtype))
                 run.run_metadata.comments.value = (
                     f"{_VARIANT_HASH_PREFIX}{h}; {record}; {_FILTERS_PREFIX}" + "; then ".join(lines)
                 )
@@ -393,6 +442,47 @@ def _walk(handle):
     return found
 
 
+def _runs(handle, site: str) -> dict:
+    group = handle[f"Experiment/Surveys/{SURVEY}/Stations/{site}"]
+    return {k: group[k] for k in group if k.startswith("sr")}
+
+
+def types_check(label: str, raw: Path, copy: Path, site: str, filters: list) -> None:
+    """Check clause 6 for one copy: every channel of every run in the type the rule gives."""
+    wrong, counts = [], {}
+    with h5py.File(raw, "r") as fr, h5py.File(copy, "r") as fc:
+        runs_raw, runs_copy = _runs(fr, site), _runs(fc, site)
+        for run_id, run in runs_copy.items():
+            comps = [c for c in run if isinstance(run[c], h5py.Dataset)]
+            changed = filtered_channels(filters, comps)
+            for comp in comps:
+                raw_type = runs_raw[run_id][comp].dtype
+                want = copy_type(raw_type) if comp in changed else raw_type
+                got = run[comp].dtype
+                key = f"{comp} {raw_type.name}->{got.name}"
+                counts[key] = counts.get(key, 0) + 1
+                if got != want:
+                    wrong.append(f"{run_id}/{comp}: raw {raw_type.name}, copy {got.name}, want {want.name}")
+    check(not wrong and bool(counts), f"{label}: stored types {sorted(counts)}; wrong {len(wrong)} {wrong[:3]}")
+
+
+def samples_check(label: str, raw: Path, copy: Path, site: str, filters: list) -> None:
+    """Check clause 7 for the first run of one copy: float32, and the float64 filter output cast to float32 to the bit."""
+    with h5py.File(raw, "r") as fr, h5py.File(copy, "r") as fc:
+        run_id, group_raw = next(iter(_runs(fr, site).items()))
+        group_copy = _runs(fc, site)[run_id]
+        arrays = {c: group_raw[c][()] for c in group_raw if isinstance(group_raw[c], h5py.Dataset)}
+        want, _ = apply_filters_arrays(arrays, float(group_raw.attrs["sample_rate"]), filters, tag=site)
+        bad = []
+        for comp, w in want.items():
+            got = group_copy[comp][()]
+            if w.dtype != np.float64 or got.dtype != np.float32 or \
+                    not np.array_equal(got.view(np.uint32), w.astype(np.float32).view(np.uint32)):
+                bad.append(f"{comp} ({w.dtype.name} -> {got.dtype.name})")
+    check(not bad, f"{label}: run {run_id}, every channel the float64 filter output cast to float32, bit for bit "
+                   f"({len(want)} channels; not: {bad})")
+
+
 # ------------------------------------------------------------------- cases
 
 
@@ -420,18 +510,20 @@ class Routes:
 
 
 def burst_case(label: str, filters: list, runs: list, station_record: bool = True, odd_run: int | None = None,
-               donor_runs: list | None = None, folder_order: bool = False) -> None:
-    """Clauses 1 and 2 for a burst site: `build_variant` of XH against `present_route`."""
+               donor_runs: list | None = None, folder_order: bool = False, dtypes: dict | None = None,
+               samples: bool = False) -> None:
+    """Clauses 1, 2 and 6 for a burst site: `build_variant` of XH against `present_route`; clause 7 when
+    `samples`."""
     root = SCRATCH / label
     survey = make_survey(root, {"XH": filters})
     mth5 = survey.workspace / "mth5"
-    write_archive(mth5 / "XH.h5", "XH", runs, station_record=station_record, odd_run=odd_run,
-                  folder_order=folder_order)
+    raw = write_archive(mth5 / "XH.h5", "XH", runs, station_record=station_record, odd_run=odd_run,
+                        folder_order=folder_order, dtypes=dtypes)
     if donor_runs is not None:
         write_archive(mth5 / "DH.h5", "DH", donor_runs)
     try:
         reference = present_route(survey, "XH", root / "present" / "XH.h5")
-    except TypeError as exc:  # mt_timeseries' sample rate check in from_runts, on the LIVE stack at 24 kHz
+    except TypeError as exc:  # the sample rate check of from_runts in mt_timeseries 0.0.3, at 24 kHz
         reference = None
         print(f"NOTE {label}: the mth5 route raises on this stack ({type(exc).__name__}: {str(exc)[:90]}); "
               f"only the h5py route is checked")
@@ -445,17 +537,21 @@ def burst_case(label: str, filters: list, runs: list, station_record: bool = Tru
             group = handle[f"Experiment/Surveys/{SURVEY}/Stations/XH"]
             n_runs = sum(1 for k in group if k.startswith("sr"))
         check(n_runs == len(runs), f"{label}: the h5py route wrote {n_runs} of {len(runs)} runs")
+    types_check(label, raw, built, "XH", filters)
+    if samples:
+        samples_check(label, raw, built, "XH", filters)
 
 
 def direct_case(label: str, filters: list, site: str, runs: list, station_record: bool = True,
-                odd_run: int | None = None, donor_runs: list | None = None, folder_order: bool = False) -> None:
-    """Clauses 1 and 2 for a site that is not a burst site: `_write_burst_variant` called directly against
-    `present_route`, and `build_variant` keeping the mth5 route."""
+                odd_run: int | None = None, donor_runs: list | None = None, folder_order: bool = False,
+                dtypes: dict | None = None, samples: bool = False) -> None:
+    """Clauses 1, 2 and 6 for a site that is not a burst site: `_write_burst_variant` called directly against
+    `present_route` and against `build_variant`, which keeps the mth5 route; clause 7 when `samples`."""
     root = SCRATCH / label
     survey = make_survey(root, {site: filters})
     mth5 = survey.workspace / "mth5"
     raw = write_archive(mth5 / f"{site}.h5", site, runs, station_record=station_record, odd_run=odd_run,
-                        folder_order=folder_order)
+                        folder_order=folder_order, dtypes=dtypes)
     if donor_runs is not None:
         write_archive(mth5 / "DY.h5", "DY", donor_runs)
     reference = present_route(survey, site, root / "present" / f"{site}.h5")
@@ -466,45 +562,43 @@ def direct_case(label: str, filters: list, site: str, runs: list, station_record
     ingest._write_burst_variant(survey, site, raw, direct, filters, head, 4, 4, time.perf_counter())
     compare(f"{label} (h5py writer called directly)", reference, direct)
     with Routes() as routes:
-        build_variant(survey, site)
+        built = build_variant(survey, site)
     check(routes.calls == ["mth5"], f"{label}: the copy of a site that is not a burst site is written by the mth5 "
                                     f"route ({routes.calls})")
+    compare(f"{label} (mth5 writer of build_variant against the h5py writer)", built, direct)
+    for writer, path in (("mth5 writer", built), ("h5py writer", direct)):
+        types_check(f"{label} ({writer})", raw, path, site, filters)
+        if samples:
+            samples_check(f"{label} ({writer})", raw, path, site, filters)
 
 
-def fallback_case() -> None:
-    """Clause 3: a burst run with a short channel goes through mth5, with the reason in the log.
+def refusal_case() -> None:
+    """Clause 3: a burst archive whose last run holds a short channel is refused at once.
 
-    mth5's `to_runts` refuses such a run on these stacks (its channels' sample
-    rates differ once put on one index); the build must then end as the mth5
-    route ends, with the same error, and leave no copy.
+    mth5's `to_runts` refuses such a run too (its channels' sample rates
+    differ once put on one index), after writing every run before it; the
+    build must refuse before writing anything, say why and what to do, and
+    leave no copy and no ``.part`` file.
     """
     label = "short_channel"
     root = SCRATCH / label
-    survey = make_survey(root, {"XH": COL05H})
-    write_archive(survey.workspace / "mth5" / "XH.h5", "XH", bursts(4, short_hy_run=2))
-    try:
-        reference, refused = present_route(survey, "XH", root / "present" / "XH.h5"), None
-    except Exception as exc:  # noqa: BLE001 - the outcome compared, whatever it is
-        reference, refused = None, f"{type(exc).__name__}: {exc}"
-    seen = []
-    sink = logger.add(lambda m: seen.append(m.record["message"]), level="WARNING")
-    built = error = None
+    survey = make_survey(root, {"XH": NOTCH_LINES})
+    write_archive(survey.workspace / "mth5" / "XH.h5", "XH", bursts(30, short_hy_run=30))
+    error, routes = None, None
+    started = time.perf_counter()
     try:
         with Routes() as routes:
-            built = build_variant(survey, "XH")
-    except Exception as exc:  # noqa: BLE001
-        error = f"{type(exc).__name__}: {exc}"
-    finally:
-        logger.remove(sink)
-    said = [m for m in seen if "differ in start, length or rate" in m and "through mth5" in m]
-    check(routes.calls == ["h5py", "mth5"] and len(said) == 1,
-          f"{label}: the h5py route declines and says why ({routes.calls}; {said[:1]})")
-    if reference is None:
-        left = sorted(p.name for p in (survey.workspace / "mth5").glob("XH_f*"))
-        check(error == refused and not left,
-              f"{label}: the build ends as the mth5 route does ({error!r} vs {refused!r}), copies left {left}")
-    else:
-        compare(label, reference, built)
+            build_variant(survey, "XH")
+    except Exception as exc:  # noqa: BLE001 - the outcome checked, whatever it is
+        error = exc
+    took = time.perf_counter() - started
+    text = str(error) if error is not None else ""
+    left = sorted(p.name for p in (survey.workspace / "mth5").glob("XH_f*"))
+    check(isinstance(error, ValueError) and routes.calls == ["h5py"] and took < 5.0 and not left
+          and text.startswith("XH: ") and "the channels of run sr24000_00030 differ in start, length or rate" in text
+          and "ingest the burst site again" in text,
+          f"{label}: refused in {took:.1f} s by {routes.calls} ({type(error).__name__}: {text[:160]}); "
+          f"copies or .part files left {left}")
 
 
 def big_case() -> None:
@@ -532,11 +626,15 @@ def big_case() -> None:
         for run_id in ids[::97] + [ids[-1]]:
             arrays = {c: g_raw[run_id][c][()] for c in ("ex", "ey", "hx", "hy")}
             want, _ = apply_filters_arrays(arrays, FS, NOTCH_50, tag="XH")
-            bad += sum(not np.array_equal(g_out[run_id][c][()], want[c]) for c in arrays)
-    size = built.stat().st_size / 1e6
+            bad += sum(g_out[run_id][c].dtype != np.float32
+                       or not np.array_equal(g_out[run_id][c][()], want[c].astype(np.float32)) for c in arrays)
+    size, raw_size = built.stat().st_size / 1e6, raw.stat().st_size / 1e6
     check(took < 60.0 and len(ids) == 2000 and bad == 0,
-          f"{label}: copy of 2000 runs in {took:.1f} s ({size:.0f} MB), {len(ids)} runs, {bad} sampled channels "
-          f"not the filtered raw samples")
+          f"{label}: copy of 2000 runs in {took:.1f} s, {len(ids)} runs, {bad} sampled channels not the filtered "
+          f"raw samples cast to float32")
+    check(abs(size / raw_size - 1.0) <= 0.02,
+          f"{label}: the copy is {size:.1f} MB, its raw archive {raw_size:.1f} MB ({100 * (size / raw_size - 1):+.1f} "
+          f"%; within 2 % wanted)")
     per_run = [m for m in seen if "variant run" in m]
     progress = [m for m in seen if "filtered copy, run" in m]
     seconds = [float(m.rsplit(", ", 1)[1].rstrip(" s")) for m in progress]
@@ -544,9 +642,12 @@ def big_case() -> None:
     check(not per_run and progress and progress[-1].startswith("XH: filtered copy, run 2000 of 2000")
           and bool(np.all(gaps >= 10.0 - 1.0)),
           f"{label}: progress lines {progress}, per-run lines {len(per_run)}")
+    applied = [m for m in seen if m.startswith("XH: applied ")]
+    check(len(applied) == len(NOTCH_50) and applied[0].startswith("XH: applied notch"),
+          f"{label}: {len(applied)} 'applied' line(s) for {len(NOTCH_50)} filter(s) ({applied[:2]})")
 
     root = SCRATCH / "bursts_30_log"
-    survey = make_survey(root, {"XH": COL05H})
+    survey = make_survey(root, {"XH": NOTCH_LINES})
     write_archive(survey.workspace / "mth5" / "XH.h5", "XH", bursts(30, seed=12))
     seen.clear()
     sink = logger.add(lambda m: seen.append(m.record["message"]), level="INFO",
@@ -557,7 +658,9 @@ def big_case() -> None:
         logger.remove(sink)
     per_run = [m for m in seen if "variant run" in m]
     progress = [m for m in seen if "filtered copy, run" in m]
-    check(len(per_run) == 30 and not progress, f"30 runs: {len(per_run)} per-run lines, {len(progress)} progress lines")
+    applied = [m for m in seen if m.startswith("XH: applied ")]
+    check(len(per_run) == 30 and not progress and len(applied) == 30 * len(NOTCH_LINES),
+          f"30 runs: {len(per_run)} per-run lines, {len(progress)} progress lines, {len(applied)} 'applied' lines")
 
 
 def clone_runs(path: Path, site: str, total: int) -> None:
@@ -586,27 +689,29 @@ def main() -> int:
     print()
     logger.remove()
     logger.add(sys.stderr, level="WARNING", filter=lambda r: r["name"].startswith("mt_workbench"))
-    burst_case("bursts_30_notch", COL05H, bursts(30))
+    burst_case("bursts_30_notch", NOTCH_LINES, bursts(30), samples=True)
+    burst_case("bursts_8_mixed_types", NOTCH_MIXED, bursts(8, seed=15), dtypes=MIXED)
     for kind in ("notch_hx", "hp", "mains"):
         burst_case(f"bursts_8_{kind}", CASES[kind], bursts(8, seed=6))
     burst_case("bursts_8_replace", CASES["replace"], bursts(8, seed=7), donor_runs=bursts(8, seed=8))
-    burst_case("bursts_12_no_station_record", COL05H, bursts(12, seed=9), station_record=False)
-    burst_case("bursts_12_odd_chain", COL05H, bursts(12, seed=10), odd_run=3)
-    burst_case("bursts_8_folder_order", COL05H, bursts(8, seed=14), folder_order=True)
+    burst_case("bursts_12_no_station_record", NOTCH_LINES, bursts(12, seed=9), station_record=False)
+    burst_case("bursts_12_odd_chain", NOTCH_LINES, bursts(12, seed=10), odd_run=3)
+    burst_case("bursts_8_folder_order", NOTCH_LINES, bursts(8, seed=14), folder_order=True)
     # the same shapes at 2000 Hz on a site that is not a burst site, which the mth5 route reads on every stack
     slow = {"fs": 2000.0, "n": 4000}
-    direct_case("y_30_notch", COL05H, "Y", bursts(30, **slow))
+    direct_case("y_30_notch", NOTCH_LINES, "Y", bursts(30, **slow))
     for kind in ("notch_hx", "hp", "mains"):
         direct_case(f"y_8_{kind}", CASES[kind], "Y", bursts(8, seed=6, **slow))
     replace_dy = [{"replace": {"hx": "DY"}}] + CASES["replace"][1:]
     direct_case("y_8_replace", replace_dy, "Y", bursts(8, seed=7, **slow), donor_runs=bursts(8, seed=8, **slow))
-    direct_case("y_12_no_station_record", COL05H, "Y", bursts(12, seed=9, **slow), station_record=False)
-    direct_case("y_12_odd_chain", COL05H, "Y", bursts(12, seed=10, **slow), odd_run=3)
-    direct_case("y_8_folder_order", COL05H, "Y", bursts(8, seed=14, **slow), folder_order=True)
+    direct_case("y_12_no_station_record", NOTCH_LINES, "Y", bursts(12, seed=9, **slow), station_record=False)
+    direct_case("y_12_odd_chain", NOTCH_LINES, "Y", bursts(12, seed=10, **slow), odd_run=3)
+    direct_case("y_8_folder_order", NOTCH_LINES, "Y", bursts(8, seed=14, **slow), folder_order=True)
+    direct_case("y_8_mixed_types", NOTCH_MIXED, "Y", bursts(8, seed=15, **slow), dtypes=MIXED)
     for kind in ("notch", "hp"):
-        direct_case(f"continuous_1_{kind}", CASES[kind], "C1", continuous(1))
+        direct_case(f"continuous_1_{kind}", CASES[kind], "C1", continuous(1), samples=kind == "notch")
         direct_case(f"continuous_3_gaps_{kind}", CASES[kind], "C3", continuous(3))
-    fallback_case()
+    refusal_case()
     big_case()
     print()
     print(f"{len(FAILED)} failure(s)" if FAILED else "all checks passed")

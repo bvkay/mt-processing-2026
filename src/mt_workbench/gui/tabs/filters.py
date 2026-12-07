@@ -28,9 +28,9 @@ Tests a site's filter list on a loaded window and declares it in
 A burst site (`Survey.bursts_parent`) asks first: Save of a non-empty list
 under its name opens one question, No by default, naming the site, the
 bursts its archive holds (when its grid is kept, `archive.kept_grid`) and
-that every later run that uses declared filters builds its filtered copy
-one burst at a time (37 to 49 s a burst measured on 7 Dec 2026: about 22 h
-for 2194 bursts). "Copy to sites..." marks the burst sites and leaves them
+that the first run that uses the filters builds a filtered copy of its
+archive, which takes minutes and about the archive's size on disk
+(given in GB when the archive exists). "Copy to sites..." marks the burst sites and leaves them
 out of "Select all". The preview of a burst window draws, as the Spectra
 tab does, the mean of its bursts' own spectra (`filter_preview`).
 
@@ -75,6 +75,12 @@ ARCHIVE_NOTE = "filtered archive for this list:"
 NO_WINDOW = "load a window (above, or on the Time Series tab) to preview the filters"
 DEBOUNCE_MS = 500
 ADD_ORDER = ("notch", "mains", "hp", "lp", "cp", "burst", "flip", "replace")
+
+
+def _gigabytes(n_bytes: float) -> str:
+    """Return a size in GB (10**9 bytes) as text: one decimal from 1 GB, two significant figures below."""
+    gb = n_bytes / 1e9
+    return f"{gb:.1f}" if gb >= 1.0 else f"{gb:.2g}"
 
 
 def _write_filters(path, updates: dict) -> None:
@@ -342,7 +348,8 @@ class FiltersTab(QWidget):
         """Write the site's list to `filters.yaml`, then reopen the survey so every tab sees it.
 
         Returns:
-            bool: False when no survey or site is selected.
+            bool: False when no survey or site is selected, or when the
+            question before saving under a burst site is declined.
         """
         path, site, selection = self.state.filters_yaml(), self.state.site, self.state.selection
         if path is None or not site:
@@ -358,9 +365,12 @@ class FiltersTab(QWidget):
         """Ask before declaring filters under a burst site; True to save (any other site, or an empty list).
 
         The question names the site, the bursts its archive holds when its
-        grid is kept (`archive.kept_grid`, no file opened), and that every
-        later run that uses declared filters builds its filtered copy one
-        burst at a time. No is the default.
+        grid is kept (`archive.kept_grid`, no file opened), and that the
+        first run that uses the filters builds a filtered copy of the
+        archive, which takes minutes and about the archive's size on disk
+        (given in GB when the archive exists: a burst archive holds 32-bit
+        samples, and the copy stores the filtered channels in the same
+        type). No is the default.
         """
         survey = self.state.survey
         parent = survey.bursts_parent(site) if survey is not None else None
@@ -368,12 +378,15 @@ class FiltersTab(QWidget):
             return True
         archive = self.state.archive_path(site)
         grid = kept_grid(archive, survey.name, site) if archive is not None else None
-        held = f"Its archive holds {len(grid.runs)} bursts. " if grid is not None else ""
+        bursts = f"its {len(grid.runs)} bursts" if grid is not None else "its bursts"
+        size = ""
+        if archive is not None and archive.exists():
+            size = f" ({_gigabytes(archive.stat().st_size)} GB)"
         answer = QMessageBox.question(
             self, "Save filters for a burst site",
-            f"{site} is a burst site of {parent}. {held}With filters declared under {site}, every later run "
-            f"that uses declared filters first builds a filtered copy of {site}'s archive one burst at a "
-            f"time, which takes hours for a deployment of thousands of bursts.\n\nSave the filters under {site}?",
+            f"{site} is a burst site of {parent}. Filters saved under {site} are applied to {bursts}. The first "
+            f"run that uses them builds a filtered copy of {site}'s archive, which takes minutes and about the "
+            f"archive's size on disk{size}.\n\nSave the filters under {site}?",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
         return answer == QMessageBox.Yes

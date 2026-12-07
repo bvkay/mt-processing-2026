@@ -21,8 +21,10 @@ Usage:
 
 **This test fails if**
   - Save of a notch under E7H asks no question, asks more than one, or its
-    question does not name E7H, its 20 bursts and that the filtered copy is
-    built one burst at a time, or its default button is not No;
+    question does not name E7H, its 20 bursts and that the filtered copy
+    takes minutes, names a time per burst or a number of hours, does not
+    give the copy's size in GB as the archive's file size (within 5 %),
+    says "twice", "double" or "64-bit", or its default button is not No;
   - answered No, filters.yaml is written or its text changes; answered Yes,
     E7H's entry is not the notch;
   - with E7H's grid not kept, the question is not asked (it then names no
@@ -40,6 +42,7 @@ Usage:
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 import time
@@ -160,9 +163,17 @@ def main() -> int:
     saved = tab.save()
     title, text, _buttons, default = ASKED[0] if ASKED else ("", "", None, None)
     check("Save under E7H asks one question", len(ASKED) == 1, f"{len(ASKED)} asked")
-    check("the question names E7H, its 20 bursts and the copy built one burst at a time",
-          "E7H" in text and f"{len(grid.runs)} bursts" in text and len(grid.runs) == 20
-          and "one burst at a" in text, f"{title!r}: {text!r}")
+    check("the question names E7H, its 20 bursts and that the copy takes minutes",
+          "E7H" in text and f"its {len(grid.runs)} bursts" in text and len(grid.runs) == 20
+          and "takes minutes" in text, f"{title!r}: {text!r}")
+    timed = re.findall(r"\d[\d.,]*\s*(?:s|sec\w*|min\w*)\s+(?:a|per)\s+burst|\bhours?\b|\d\s*h\b", text)
+    check("the question names no time per burst and no number of hours", not timed, f"{timed}")
+    given = re.findall(r"\(([0-9.]+(?:e-?\d+)?) GB\)", text)
+    want = state.archive_path("E7H").stat().st_size / 1e9
+    check("the question gives the copy's size in GB, the archive's file size",
+          len(given) == 1 and abs(float(given[0]) - want) <= 0.05 * want, f"given {given}, the file {want:.3g} GB")
+    doubled = re.findall(r"\btwice\b|\bdouble\b|64-bit", text)
+    check("the question says neither twice nor 64-bit", not doubled, f"{doubled}")
     check("No is the default button", default == QMessageBox.No, f"{default}")
     check("answered No: nothing written", not saved and not filters_yaml.exists(),
           f"save() {saved}, filters.yaml exists {filters_yaml.exists()}")
@@ -184,7 +195,7 @@ def main() -> int:
     before = filters_yaml.read_text(encoding="utf-8")
     saved = tab.save()
     check("E7H's grid not kept: still asked, no count named, nothing written on No",
-          len(ASKED) == 1 and "bursts. " not in ASKED[0][1] and not saved
+          len(ASKED) == 1 and "its 20 bursts" not in ASKED[0][1] and not saved
           and filters_yaml.read_text(encoding="utf-8") == before, f"{ASKED[0][1] if ASKED else None!r}")
 
     ASKED.clear()
