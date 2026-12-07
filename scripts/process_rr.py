@@ -243,6 +243,12 @@ EDI's INFO block gets one line per instrument
 each DOI as an https://doi.org/ link (`mt_workbench.products.pid_sentence`).
 With no key declared none of these is written.
 
+A warning logged again with the same text is shown once (`warn_once`): a
+2 h burst run logs mt_metadata's "Extrapolating frequencies larger ...
+than table frequencies ..." thousands of times. When the run ends each
+such text is logged once more with the number of repeats left out ("...
+repeated N more times"). Every other message is shown as before.
+
 Usage:
     python scripts/process_rr.py <survey.yaml> <local> <remote> [start] [end]
         [--min-period S] [--max-period S] [--per-decade N] [--notch "50,150"]
@@ -310,6 +316,53 @@ BAND_KEYS = ("min_period", "max_period", "periods_per_decade", "notch_frequencie
 # the decimals the Process tab's min period box held before it showed a faster site's own (queues saved then pass
 # the survey's min_period rounded to them; `resolve` reads that as no --min-period on a faster site)
 OLD_BOX_DECIMALS = 4
+# the one log handler mth5, mt_metadata and aurora each install when imported (`logger.configure`), which
+# `warn_once` puts back with its filter
+LOG_FORMAT = "<level>{time} | {level: <3} | {name} | {function} | line: {line} | {message}</level>"
+
+
+class RepeatedWarnings:
+    """A loguru filter that lets each warning text through once and counts its repeats.
+
+    A 2 h burst run logs mt_metadata's "Extrapolating frequencies larger
+    ... than table frequencies ..." thousands of times. Records of any
+    other level pass as they are, and so does every warning of a text not
+    seen yet; `report` logs each repeated text once more with its count.
+    """
+
+    def __init__(self):
+        self.counts: dict[str, int] = {}
+
+    def __call__(self, record) -> bool:
+        if record["level"].name != "WARNING":
+            return True
+        text = record["message"]
+        self.counts[text] = self.counts.get(text, 0) + 1
+        return self.counts[text] == 1
+
+    def report(self) -> None:
+        """Log every warning text that came more than once, with the number of repeats left out."""
+        for text, n in list(self.counts.items()):
+            if n > 1:
+                logger.warning(f"{text} ... repeated {n - 1} more times")
+
+
+def warn_once(sink=sys.stdout) -> RepeatedWarnings:
+    """Put back the libraries' log handler (`LOG_FORMAT`, level INFO) with a `RepeatedWarnings` filter.
+
+    Called when the script runs, after mth5, mt_metadata and aurora have
+    installed that handler on import.
+
+    Args:
+        sink: Where the handler writes; standard output, as the libraries'.
+
+    Returns:
+        RepeatedWarnings: The filter; call its `report` when the run ends.
+    """
+    once = RepeatedWarnings()
+    logger.configure(handlers=[{"sink": sink, "level": "INFO", "colorize": sink is sys.stdout,
+                                "format": LOG_FORMAT, "filter": once}])
+    return once
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2012,4 +2065,8 @@ def main(args) -> None:
 
 
 if __name__ == "__main__":
-    main(build_parser().parse_args())
+    repeated = warn_once()
+    try:
+        main(build_parser().parse_args())
+    finally:
+        repeated.report()
