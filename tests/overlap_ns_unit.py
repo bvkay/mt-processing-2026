@@ -29,7 +29,12 @@ Usage:
     starting 7 s later) it does not return the double loop's value on the
     first 300 runs of each, or does not return 6000 times 2 s for a site
     against itself, or takes 2 s or more for the two whole lists (the
-    double loop takes over ten seconds for them).
+    double loop takes over ten seconds for them);
+  - given those two burst lists as numpy int64 arrays, or as tuples of
+    numpy integers, it does not return the double loop's integer as a
+    Python int, or raises or warns (numpy integer overflow: sums of 6000
+    starts near 1.8e18 ns pass the int64 range, where the double loop's
+    differences never do).
 """
 
 from __future__ import annotations
@@ -37,7 +42,10 @@ from __future__ import annotations
 import random
 import sys
 import time
+import warnings
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -123,6 +131,20 @@ def main() -> int:
     check("6000 bursts against 6000 bursts shifted by 1 s share 1 s less a sample each",
           shifted == 6000 * (S - 41_667), f"{shifted}")
     check("two lists of 6000 runs take under 2 s (the double loop: over ten)", took < 2.0, f"{took:.3f} s for two calls")
+
+    as_arrays = (np.array(burst, dtype=np.int64), np.array(later1, dtype=np.int64))
+    as_tuples = tuple([(np.int64(s), np.int64(e)) for s, e in runs] for runs in (burst, later1))
+    for name, (a, b) in (("numpy int64 arrays", as_arrays), ("tuples of numpy integers", as_tuples)):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                got = overlap_ns(a, b)
+            except Exception as exc:  # noqa: BLE001 (any raise fails the check)
+                got = exc
+        check(f"{name}: the double loop's integer, a Python int, no warning",
+              type(got) is int and got == 6000 * (S - 41_667) and not caught,
+              f"{got!r} ({type(got).__name__}), {len(caught)} warning(s)"
+              f"{': ' + str(caught[0].message) if caught else ''}")
 
     print()
     print(f"FAIL  overlap_ns_unit: {len(failed)} check(s)" if failed else "PASS  overlap_ns_unit")

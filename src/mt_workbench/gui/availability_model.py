@@ -407,20 +407,23 @@ def overlap_ns(a, b) -> int:
     `b` that amount at its end less that amount at its start. A run that
     ends at or before its start shares nothing. Runs within one list may
     overlap each other: each pair counts on its own, as in the double loop.
+    The times are taken as Python ints: the sums of thousands of starts
+    near 1.8e18 ns pass the int64 range, where numpy integers would wrap
+    with an overflow warning at every step.
 
     The double loop took minutes on a survey of burst sites (two sites of
     6000 runs each are 36 million pairs, and `group_rows` asks for every
     site against every reference).
 
     Args:
-        a (iterable): Runs as (start_ns, end_ns).
-        b (iterable): Runs as (start_ns, end_ns).
+        a (iterable): Runs as (start_ns, end_ns), integers (Python or numpy).
+        b (iterable): Runs as (start_ns, end_ns), integers (Python or numpy).
 
     Returns:
         int: The ns shared.
     """
-    a = [(s, e) for s, e in a if e > s]
-    b = [(s, e) for s, e in b if e > s]
+    a = [(int(s), int(e)) for s, e in a if e > s]
+    b = [(int(s), int(e)) for s, e in b if e > s]
     if not a or not b:
         return 0
     starts = sorted(s for s, _e in b)
