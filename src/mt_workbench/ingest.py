@@ -584,7 +584,11 @@ def variant_ready(survey: Survey, site_name: str) -> bool:
     fails). A stale record is
     logged with the reason. Every run is checked, which detects a variant
     cut short by a process killed during `os.replace`, or a file copied in
-    or edited by hand.
+    or edited by hand. The types of the samples are not judged: a variant
+    built when every filtered channel was stored as float64 keeps its name
+    (the hash of the filter list) and its record, so it reads ready as
+    before and is not rebuilt; it is replaced by a copy in the types
+    `build_variant` stores only when something else makes it stale.
 
     Args:
         survey (Survey): The survey.
@@ -1287,7 +1291,10 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     type (float32 stays float32, float64 stays float64) and as float32 when
     the raw channel holds integers (`_filter_run`, `_stored_type`), and a
     channel no filter changed as the raw archive stores it, so a copy is
-    about the size of its raw archive. The result is written to `variant_path` with the same runs, the raw station's
+    about the size of its raw archive. A copy built when every filtered
+    channel was stored as float64 (twice the size of a float32 raw
+    archive) keeps its name and stays valid (`variant_ready`). The result
+    is written to `variant_path` with the same runs, the raw station's
     metadata, and each run's provenance lines behind a leading
     ``filters hash <hash>; `` and the freshness record
     (`_variant_record`: the raw archive's identity, taken before it is
