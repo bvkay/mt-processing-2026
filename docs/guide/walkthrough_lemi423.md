@@ -2,7 +2,9 @@
 
 What differs for a LEMI-423 with LEMI-120 coils. Follow the [shared page](walkthrough.md) and
 read the matching step here. Walked on 3 Dec 2026 with Curnamona Cube 2021, D02 (local, 42 h)
-against E08 (remote, 96 h, 148.6 km away), 1000 Hz; the shots of the shared page are this walk.
+against E08 (remote, 96 h, 148.6 km away), 1000 Hz, and again on 7 Dec 2026 on this version's
+libraries, with the same texts, windows, mask and quadrants; the shots of the shared page are
+this walk.
 The same steps apply to the Kalkaroo LEMI-423 sites of the NCI collection,
 https://doi.org/10.25914/8cwh-7t72.
 
@@ -29,7 +31,8 @@ data folder/
 | Usual azimuths Ex, Ey | 0.00, 90.00 | |
 | Electric gain (EDL), Logger clock zone (Orange Box) | empty | not used by a LEMI-423 |
 
-1. New survey took 6 s for one site; the map job after it took 3 min.
+1. New survey took 6-7 s for one site; the map job after it took 1-3 min (it depends on the
+   internet).
 2. The console line "coil response copied: sensors/l120n.rsp (the Burra LEMI-120 table): check it
    is this survey's coils" is expected (next section).
 
@@ -70,7 +73,7 @@ What New survey writes into `defaults:` and `processing:` of `survey.yaml`:
 | Site | Files | Runs | Raw | Archive | Time |
 |---|---|---|---|---|---|
 | D02 | 28 | 2 | 4.2 GB | 2.38 GB | 30 s |
-| E08 | 64 | 3 | 9.6 GB | 5.48 GB | 72 s |
+| E08 | 64 | 3 | 9.6 GB | 5.48 GB | 66-72 s |
 
 1. Plan for an archive about half the size of the B423 files.
 2. Each ingest logs "Filter type is set to frequency response table, but should be fap": harmless.
@@ -88,9 +91,9 @@ What New survey writes into `defaults:` and `processing:` of `survey.yaml`:
 
 ## Cross-powers and Process ([steps 13-14](walkthrough.md#13-cross-powers-and-masks))
 
-1. Window "whole overlap 2021-06-29 06:55 to 2021-07-01 00:11 UTC (41.3 h)"; Compute took 27 s.
+1. Window "whole overlap 2021-06-29 06:55 to 2021-07-01 00:11 UTC (41.3 h)"; Compute took 17-28 s.
 2. One mask at band 28.96 s over 16:15-17:25 UTC, "all bands" unticked.
-3. Process of the 41.3 h overlap at 1000 Hz took 3.0 min: 60 periods, 0.0056 s to 4472 s.
+3. Process of the 41.3 h overlap at 1000 Hz took 2.6-3.0 min: 60 periods, 0.0056 s to 4472 s.
 
 ## The quadrant check ([step 15](walkthrough.md#15-view-edis-and-the-phase-quadrant-check))
 

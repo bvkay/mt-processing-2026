@@ -3,7 +3,9 @@
 What differs for an EDL PR6-24 long-period site with Bartington fluxgates. Follow the
 [shared page](walkthrough.md) and read the matching step here. Walked on 3 Dec 2026 with
 Queensland AusLAMP Phase 2, Q69N (local) against Q68N (remote, 105.4 km away), 10 Hz,
-about 65 days each.
+about 65 days each. On 7 Dec 2026 this version's libraries built the same Q69N archive as the
+earlier ones, sample for sample, and the run gave the same quadrant line; the other numbers are
+from 3 Dec.
 
 ## The site folder ([step 2](walkthrough.md#2-the-field-data-on-the-drive))
 
@@ -64,8 +66,7 @@ What New survey writes:
 | `min_period`, `max_period` | 0.2 s (2 / rate), 100000 s | no notch |
 | `calibration_fn`, `h_scale` | `sensors/l120n.rsp`, `-1000.0` | LEMI-120 items, not used with `sensor_type: bartington` |
 
-No calibration file is needed for fluxgates (142.857 uV/nT in the reader). Each run still logs
-"sensor_type not given: magnetics calibrated as Bartington fluxgates": the result is right.
+No calibration file is needed for fluxgates (142.857 uV/nT in the reader).
 
 ## The site table
 

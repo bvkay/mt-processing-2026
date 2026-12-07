@@ -7,11 +7,13 @@ remote-reference run and the phase check. What differs for one recorder is on it
 - [LEMI-423](walkthrough_lemi423.md) (shots on this page: Curnamona Cube D02 with remote E08;
   the zoom and filter shots: Curnamona Cube M03, a site with strong mains hum)
 - [Earth Data PR6-24](walkthrough_edl.md) (Queensland AusLAMP Q69N with remote Q68N)
-- [Phoenix MTU-5C and MTU-8A](walkthrough_phoenix.md) (Kalkaroo E7_repeat with remote RR_201201)
+- [Phoenix MTU-5C and MTU-8A](walkthrough_phoenix.md) (Kalkaroo E7_repeat with remote RR_201201,
+  and their 24 kHz bursts)
 
 Example data: the Kalkaroo MT survey (NCI), collection <https://doi.org/10.25914/thq3-r534>;
 its raw time series (MTU-8A, MTU-5C, LEMI-423) <https://doi.org/10.25914/8cwh-7t72>.
-Every step was walked on 3 Dec 2026 on an install made from GitHub as below. The shots show
+Every step was walked on 3 Dec 2026 on an install made from GitHub as below, and the Phoenix
+route, its bursts included, again on WALK_DATE on an install of this version. The shots show
 the folder paths of the machine they were taken on; yours differ. The numbers in a shot are
 listed under it.
 
@@ -44,14 +46,14 @@ listed under it.
    ```
    Type `conda activate bbmt-2026` in every new prompt, and start from the
    `mt-processing-2026` folder: the scripts are run as `python scripts/...`.
-5. Check it: `python -m mt_workbench --help` prints `usage: python -m mt_workbench [-h] [survey_yaml]`,
+5. Check it: `python -m mt_workbench --help` prints `usage: python -m mt_workbench [-h] [--stacks] [survey_yaml]`,
    and `python tests/survey_unit.py` ends with `PASS  survey_unit (17 tests)`.
-6. Open the window: `python -m mt_workbench`. It shows eleven tabs, Metadata to View tensors,
+6. Open the window: `python -m mt_workbench`. It shows ten tabs, Metadata to View tensors,
    and the status line "no survey loaded - File > Open survey...".
 
 ![The window with no survey](figures/walkthrough/lemi423/01_window_no_survey.png)
 
-1. The tabs, Metadata to View tensors.
+1. The ten tabs, Metadata to View tensors.
 2. Open survey.yaml...: opens a survey made before.
 3. New survey...: makes a survey from a data folder (step 3).
 
@@ -95,6 +97,8 @@ What the GitHub copy does not hold:
    `surveys\<name>\survey.yaml` inside the `mt-processing-2026` folder.
 6. Press OK. The survey opens with one row per site; the console strip at the bottom shows
    what was read. A map job ("fetch_basemap (needs internet)") follows and can take minutes.
+7. Phoenix: New survey also writes a burst site `<site>H` for each site folder with 24 kHz burst
+   files ([Phoenix page](walkthrough_phoenix.md#the-24-khz-bursts)).
 
 ![The New survey dialog](figures/walkthrough/lemi423/02_new_survey_dialog.png)
 
@@ -116,6 +120,8 @@ Command line: `python scripts/new_survey.py <data folder> --name NAME --instrume
 2. Press "Add sites" and answer Yes to "Add 1 site(s) that have a folder and no entry: ...".
    Nothing else in the file changes.
 3. Save any edits of the table before Add sites.
+4. Phoenix: the question also names the burst sites it writes ("... and 1 burst site(s):
+   RR_201201H?").
 
 The site map is made once, at New survey. After Add sites it shows only the first sites:
 run `python scripts/fetch_basemap.py surveys/<name>/survey.yaml` to cover them all.
@@ -146,6 +152,8 @@ Command line: `python scripts/new_survey.py <data folder> --name NAME --out surv
 
 1. Press "Check". STOP rows (red) stop an ingest; WARN rows (yellow) are to be read first.
 2. Double-click a row to select its site. "0 STOP and 0 WARN ... ready for ingest" means go on.
+3. Phoenix: WARN `burst_site_missing` means a site's burst files have no burst site: press
+   Add sites.
 
 Command line: `python scripts/check_survey.py surveys/NAME/survey.yaml`
 
@@ -157,6 +165,9 @@ Command line: `python scripts/check_survey.py surveys/NAME/survey.yaml`
    change until it is done. Then build the remote the same way.
 3. When done the tree lists the site's windows (`2021-06-29 18:55 UTC (2.0 h)`, ...). The archive
    is `<workspace>\mth5\<site>.h5`.
+4. Phoenix: a burst site lists windows of 0.5 h, 60 bursts each. Build MTH5 builds a site's whole
+   deployment: build the remote's bursts for a few hours from the command line
+   ([Phoenix page](walkthrough_phoenix.md#the-24-khz-bursts)).
 
 ![Two archives built](figures/walkthrough/lemi423/11_timeseries_archives_built.png)
 
@@ -168,6 +179,9 @@ Command line: `python scripts/check_survey.py surveys/NAME/survey.yaml`
 Command line: `python scripts/ingest_site.py surveys/NAME/survey.yaml SITE` (or `--all`)
 
 ## Look at the data (steps 8-11)
+
+Phoenix: a window of a burst site draws its 2 s bursts and their mean spectrum
+([Phoenix page](walkthrough_phoenix.md#the-24-khz-bursts)).
 
 ### 8 Time Series
 
@@ -307,7 +321,7 @@ The same 0.2 s of M03, By and Ex shown, before and after "50 Hz + harmonics":
 ### 13 Cross-powers and masks
 
 1. Cross-powers tab: Site, Remote, Window ("whole overlap ..."), Band; press "Compute"
-   (20-30 s for 41 h at 1000 Hz).
+   (17-28 s for 41 h at 1000 Hz).
 2. Drag a box round the chunks that stand apart (low coherence, a jump in |Z| or phase).
 3. Tick "all bands" to cut that time from every band; unticked, the mask holds for the band
    shown only.
@@ -339,6 +353,9 @@ The same 0.2 s of M03, By and Ex shown, before and after "50 Hz + harmonics":
    `<site>_rr-<remote>_<yyyymmdd-hhmm>.edi`, `.xml`, `.h5`, `.json` and a `.png`. The panel
    "Products (EDIs, figures and tensor files written by these jobs)" is below the visible area:
    scroll down.
+5. Phoenix: a 150 Hz pair queues `--min-period 0.0269` with nothing changed; for a burst station
+   the window fills the burst remote and the Min period itself
+   ([Phoenix page](walkthrough_phoenix.md#the-24-khz-bursts)).
 
 ![The job queued](figures/walkthrough/lemi423/22_process_queued.png)
 
@@ -363,6 +380,8 @@ Command line: `python scripts/process_rr.py surveys/NAME/survey.yaml LOCAL REMOT
 4. A mode out of its quadrant points to the layout: a reversed line without azimuth 180 or 270,
    or swapped lines or coils ("Ex and Ey swapped", "Hx and Hy swapped" on Metadata).
    More: [commands.md](commands.md#process_rrpy).
+5. Phoenix: a burst EDI ends at 0.15 s, so its run's line reads "not judged"; lay it over the
+   150 Hz EDI instead.
 
 ![The EDI, phase -180 to 180 deg](figures/walkthrough/lemi423/26_view_edis_phase_unfolded.png)
 
@@ -392,7 +411,9 @@ Reading a response:
 
 ## After this
 
-- Stacks of several remotes: the Stacks tab, [gui.md](gui.md#stacks).
+- Stacks of several remotes: the Stacks tab, hidden until the window is started with
+  `python -m mt_workbench --stacks` (or after `set MT_WORKBENCH_STACKS=1` in the prompt);
+  [gui.md](gui.md#stacks).
 - Telluric and magnetic tensors between sites: [tensors.md](tensors.md).
 - A whole line of sites from a plan file: [campaigns.md](campaigns.md).
 - One EDI per site and the delivered frame: [commands.md](commands.md#merge-and-deliver).
