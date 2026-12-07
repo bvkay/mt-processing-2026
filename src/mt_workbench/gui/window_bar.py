@@ -10,8 +10,9 @@ start left of the bar and the end right of it, each with the local time
 (`Survey.timezone`) below. Above the bar the sync status is shown in the
 words of `status_state`, between two round lamps of the status colour. A
 burst remote covers a window when its bursts span it to within one burst
-spacing, the largest step between the starts of its runs inside the window
-(`burst_spacing`); every other remote when its span covers the window.
+spacing, the usual (median) step between the starts of its runs inside the
+window (`burst_spacing`); every other remote when its span covers the
+window.
 
 The window arithmetic is an interval intersection. Spans come from
 `site_span`: `mt_workbench.gui.archive.read_span` (the HDF5 attributes
@@ -540,9 +541,11 @@ class WindowBar(QWidget):
     def burst_spacing(self, window) -> float | None:
         """Return the burst spacing of a burst remote in `window`, in s, or None.
 
-        The largest step between the starts of consecutive runs that start
-        inside the window, from the starts kept with the remote's span
-        (`SpanCache.starts`). None for a remote that is not a burst site,
+        The usual (median) step between the starts of consecutive runs
+        that start inside the window, from the starts kept with the
+        remote's span (`SpanCache.starts`). The median, not the largest
+        step: a hole in the bursts inside the window must not widen what
+        counts as covered. None for a remote that is not a burst site,
         whose starts are not kept, or with fewer than two runs starting
         inside the window.
 
@@ -556,7 +559,7 @@ class WindowBar(QWidget):
         if starts is None:
             return None
         inside = starts[(starts >= window[0].value) & (starts <= window[1].value)]
-        return float(np.diff(inside).max()) / 1e9 if inside.size >= 2 else None
+        return float(np.median(np.diff(inside))) / 1e9 if inside.size >= 2 else None
 
     def _set_status(self) -> None:
         """Paint the status for the current window."""

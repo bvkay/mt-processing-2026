@@ -2,8 +2,8 @@
 """
 Unit test for the Process tab's sync lamp on a burst pair and on a continuous pair (run headless)
 
-A scratch Phoenix survey at 150 Hz declares the recorded sites E7, RR, R2
-and R3 and their burst sites E7H, RRH, R2H and R3H (24 kHz). Their archives
+A scratch Phoenix survey at 150 Hz declares the recorded sites E7, RR, R2,
+R3 and R4 and their burst sites E7H, RRH, R2H, R3H and R4H (24 kHz). Their archives
 are written here with h5py in the layout `read_span` reads (run groups with
 their period, hx and hy datasets of the run's length, allocated but never
 written): every burst archive holds 2 s bursts every 30 s; E7 and RR hold
@@ -18,6 +18,10 @@ the status line and both lamps).
   - R2H: its bursts stop ten minutes before the window's end.
   - R3H: its last burst inside the window is missing, so its record ends
     55 s before the window's end, more than one burst spacing.
+  - R4H: its bursts have a 40 minute hole inside the window and stop 31
+    minutes before its end. The spacing is the usual step between bursts
+    (30 s), not the largest one: the hole must not widen what counts as
+    covered.
   - E7 / RR: a continuous pair; four windows (inside RR's run, across its
     start, after its end, exactly its run) are compared with the lamp as it
     was at 56be79d (`old_status_state`, its body kept below).
@@ -34,6 +38,8 @@ Usage:
     the window - adjust it", the old lamp's text;
   - E7H / R3H is not lit in the warning colour (the rule is one burst
     spacing, not any shortfall);
+  - E7H / R4H is not lit in the warning colour with the old lamp's text
+    (a hole inside the window would then hide a remote that stops early);
   - for E7 / RR, any of the four windows gives another colour or text than
     the old lamp, or the colour painted is not the colour returned.
 """
@@ -120,10 +126,13 @@ def make_survey() -> Path:
     write_archive(mth5 / "RRH.h5", "RRH", FS_BURST, bursts("03:56:03", "05:55:33"), BURST_N)
     write_archive(mth5 / "R2H.h5", "R2H", FS_BURST, bursts("03:56:03", "05:45:33"), BURST_N)
     write_archive(mth5 / "R3H.h5", "R3H", FS_BURST, bursts("03:56:03", "05:55:03"), BURST_N)
+    write_archive(mth5 / "R4H.h5", "R4H", FS_BURST, bursts("03:56:03", "04:40:03") + bursts("05:20:03", "05:25:03"),
+                  BURST_N)
     write_archive(mth5 / "E7.h5", "E7", 150.0, [pd.Timestamp(f"{DAY} 01:00", tz="UTC")], 150 * 7 * 3600)
     write_archive(mth5 / "RR.h5", "RR", 150.0, [pd.Timestamp(f"{DAY} 03:00", tz="UTC")], int(150 * 3.5 * 3600))
-    sites = {name: {} for name in ("E7", "RR", "R2", "R3")}
-    sites.update({f"{name}H": {"bursts_of": name, "sample_rate": FS_BURST} for name in ("E7", "RR", "R2", "R3")})
+    sites = {name: {} for name in ("E7", "RR", "R2", "R3", "R4")}
+    sites.update({f"{name}H": {"bursts_of": name, "sample_rate": FS_BURST}
+                  for name in ("E7", "RR", "R2", "R3", "R4")})
     config = {"name": SURVEY, "instrument": "phoenix", "sample_rate": 150, "data_root": str(root / "raw"),
               "workspace": str(root / "work"), "sites": sites}
     (root / "survey.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
@@ -172,6 +181,9 @@ def main() -> int:
     colour, text, painted = show(app, bar, "E7H", "R3H", WINDOW)
     check("E7H / R3H (record ends 55 s before the end, more than one spacing): warned",
           colour == WARN_COLOUR and painted, f"{colour} {text!r}")
+    colour, text, painted = show(app, bar, "E7H", "R4H", WINDOW)
+    check("E7H / R4H (a 40 min hole in the bursts, and they end 31 min early): warned",
+          colour == WARN_COLOUR and painted and (colour, text) == old_status_state(bar), f"{colour} {text!r}")
 
     for window in (WINDOW, (f"{DAY} 02:00", f"{DAY} 05:00"), (f"{DAY} 06:40", f"{DAY} 07:00"),
                    (f"{DAY} 03:00", f"{DAY} 06:30")):
