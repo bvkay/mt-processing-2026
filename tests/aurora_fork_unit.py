@@ -43,8 +43,13 @@ when its `aurora/__init__.py` carries `+mtproc`, run with
 PYTHONPATH=<clone> ahead of site-packages. With neither, checks 0 and 4 alone run
 and the fork checks are reported as skipped. When the installed aurora is
 the fork and a clone of it exists too, one estimate is also made with the
-clone and compared with the installed fork's, for information (a clone
-ahead of what is installed may differ).
+clone and compared with the installed fork's, for information, but only
+when the clone is at the commit the installed aurora was built from (the
+`commit_id` of the installed distribution's `direct_url.json`, written by
+an install from a git URL); a clone on another commit or branch, or an
+install from a folder, which records no commit, skips that one comparison
+and the commit of each is printed. An editable install is its own clone
+and is compared with nothing.
 
 Usage:
     python tests/aurora_fork_unit.py                  # the checks below
@@ -138,6 +143,31 @@ BURST_S = (1800.0, 3200.0)  # the white Ex burst, s after T0: crosspower_unit's 
 SPAN_S = 7300.0  # the field runs from T0 - 100 s: 2 h of L plus margins
 L_RUNS_S = [(0.0, 3500.0), (3600.0, 7100.0)]  # s after T0, a 100 s gap as in crosspower_unit
 OUTPUTS = ["ex", "ey"]
+
+
+def installed_commit() -> str | None:
+    """Return the commit the installed aurora was built from, as its direct_url.json records it, or None.
+
+    Only an install from a git URL records one (`vcs_info.commit_id`); an
+    install from a folder does not.
+    """
+    from importlib import metadata
+
+    try:
+        text = metadata.distribution("aurora").read_text("direct_url.json")
+    except metadata.PackageNotFoundError:
+        return None
+    return ((json.loads(text) if text else {}).get("vcs_info") or {}).get("commit_id")
+
+
+def clone_commit(path: Path) -> str | None:
+    """Return the commit a clone is at (`git rev-parse HEAD`), or None when git cannot tell."""
+    try:
+        done = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
 
 
 def clone_is_fork(path: Path) -> bool:
@@ -589,8 +619,14 @@ def main() -> int:
         path, where = None, f"installed aurora {installed} ({aurora.__file__})"
         if clone is not None and clone_is_fork(clone) and not Path(aurora.__file__).resolve().is_relative_to(
                 clone.resolve()):
-            clone_too = clone
-            where += f"; the clone at {clone} is the fork too, one estimate compared"
+            built, at = installed_commit(), clone_commit(clone)
+            if built is not None and built == at:
+                clone_too = clone
+                where += f"; the clone at {clone} is at {at}, the commit installed: one estimate compared"
+            else:
+                where += (f"; the clone at {clone} is at {at or 'a commit git cannot tell'}, the installed aurora "
+                          f"was built from {built or 'a commit its direct_url.json does not record'}: the "
+                          f"clone's estimate is not compared")
     elif clone is not None and clone_is_fork(clone):
         path, where = clone, f"the clone at {clone} (installed: aurora {installed})"
     else:
