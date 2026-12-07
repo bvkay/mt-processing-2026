@@ -776,6 +776,34 @@ def _donor_channel(survey: Survey, donor_site: str, comp: str, t0, n: int, fs: f
         m.close_mth5()
 
 
+# a filtered copy of more runs than this logs a progress line every _PROGRESS_S seconds, not one per run
+_PER_RUN_LINES = 100
+_PROGRESS_S = 10.0
+
+
+class _Progress:
+    """The job log's lines while a filtered copy is written.
+
+    One line per run for a site of up to `_PER_RUN_LINES` runs, as before;
+    above that, one line at most every `_PROGRESS_S` seconds, and one for
+    the last run ("COL06H: filtered copy, run 1200 of 5542, 85 s").
+    """
+
+    def __init__(self, site_name: str, total: int, started: float):
+        self.site_name, self.total, self.started = site_name, total, started
+        self.last = time.perf_counter()
+
+    def step(self, k: int, run_id: str, n_filters: int) -> None:
+        """Log run `k` (from 1) of the total, `run_id`, written with `n_filters` filters."""
+        if self.total <= _PER_RUN_LINES:
+            logger.info(f"{self.site_name}: variant run {run_id} <- {n_filters} filter(s)")
+            return
+        now = time.perf_counter()
+        if now - self.last >= _PROGRESS_S or k == self.total:
+            self.last = now
+            logger.info(f"{self.site_name}: filtered copy, run {k} of {self.total}, {now - self.started:.0f} s")
+
+
 def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_workers: int | None = None) -> Path:
     """Build or replace a site's filtered variant from its raw archive.
 
@@ -791,7 +819,9 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     (`_variant_record`: the raw archive's identity, taken before it is
     read, the coil-table hash the raw archive records, and each donor's
     identity), which `variant_ready` reads back. One
-    run's channel arrays are held in memory at a time. The file is written
+    run's channel arrays are held in memory at a time. A copy of more than
+    100 runs logs a progress line every 10 s in place of a line per run. The
+    file is written
     under a ``.part`` name and moved into place when complete; when the
     variant it replaces is open in another program (Windows refuses the
     move), the ``.part`` file is deleted and `ArchiveHeldOpen` is raised.
@@ -872,7 +902,8 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
             station_out = m_out.add_station(site_name, survey=survey.name)
             station_out.metadata.update(station_in.metadata)
             station_out.write_metadata()
-            for run_id, t0, _t1 in runs:
+            progress = _Progress(site_name, len(runs), started)
+            for k, (run_id, t0, _t1) in enumerate(runs, 1):
                 run = station_in.get_run(run_id).to_runts()
                 comps = list(run.dataset.data_vars)
                 donors = {}
@@ -893,7 +924,7 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
                 )
                 run_group = station_out.add_run(run_id)
                 run_group.from_runts(run)
-                logger.info(f"{site_name}: variant run {run_id} <- {len(lines)} filter(s)")
+                progress.step(k, run_id, len(lines))
         finally:
             m_out.close_mth5()
     except BaseException:
