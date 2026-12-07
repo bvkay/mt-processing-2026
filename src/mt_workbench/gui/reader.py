@@ -19,7 +19,8 @@ at that moment: the segment store's worker, the Time Series tree's window
 reads, the Filter Data window chooser and preview, a Cross-powers compute
 or window read, the Stacks tab's member check, the Process tab's command
 line of a tensor run. A background reader fills a view the user is not
-waiting on: the availability chart's batches and the window bars' span
+waiting on: the availability chart's batches, the Process tab's recipe
+picker's run reads (`stack_builder.RunsReader`) and the window bars' span
 reads. A foreground reader that finds the lock held calls `wait_for`: the
 lock notes it, and when a background reader holds the lock it emits
 `give_up`, on which the chart's batch stops at its next archive. The

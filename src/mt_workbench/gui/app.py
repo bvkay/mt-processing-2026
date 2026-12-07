@@ -37,8 +37,9 @@ that builds it, carry on.
 * `spans`: the `mt_workbench.gui.window_bar.SpanCache` of archive spans the
   Process and Cross-powers tabs' window bars share.
 * `runs_cache`: the `mt_workbench.gui.availability_model.RunsCache` of each
-  archive's runs, which the Stacks tab's availability chart reads in and the
-  Process tab's recipe picker judges a base recipe's members from.
+  archive's runs, which the Stacks tab's availability chart and the Process
+  tab's recipe picker read in, and the picker judges a base recipe's members
+  from.
 * `archive_records`: the `mt_workbench.gui.archive_records.ArchiveRecords`
   of each archive's dc levels and swaps, which the Metadata tab's table
   shows; kept, like `spans` and `runs_cache`, across a survey being opened
@@ -69,6 +70,13 @@ The Stacks tab is built and wired in every window but its tab is hidden
 unless the window is asked for it (`MainWindow(show_stacks=True)`, the
 ``--stacks`` option of ``python -m mt_workbench``, or the environment variable
 ``MT_WORKBENCH_STACKS=1``); `edit_recipe` shows it before switching to it.
+Hidden, the tab is dormant (`StacksTab(active=False)`): `reload_tabs` skips
+it, and its chart reads no archive, computes no row and starts no thread.
+`show_stacks_tab` (called by `edit_recipe`) shows it and, the first time,
+reloads it for the open survey; from then on it works as in a window asked
+for it. The Process tab's recipe picker reads the runs it judges a base
+recipe from itself (`stack_builder.StackBuilder`), so its commands do not
+wait on the Stacks tab.
 
 @author: ben kay (ben@auscope.org.au)
 
@@ -517,7 +525,8 @@ class MainWindow(QMainWindow):
         parent (QWidget | None): Qt parent.
         show_stacks (bool | None): Show the Stacks tab; None defers to
             `STACKS_ENV` (`stacks_wanted`). Hidden, the tab is still built
-            and wired to the Process tab.
+            and wired to the Process tab, and dormant until
+            `show_stacks_tab`.
     """
 
     def __init__(self, survey_yaml: str | Path | None = None, parent=None, show_stacks: bool | None = None):
@@ -551,7 +560,8 @@ class MainWindow(QMainWindow):
         self.edis_tab = EdiTab(self.state, self)
         self.tensors_tab = TensorTab(self.state, self)
         self.crosspower_tab = CrossPowerTab(self.state, self)
-        self.stacks_tab = StacksTab(self.state, self)
+        stacks_shown = stacks_wanted(show_stacks)
+        self.stacks_tab = StacksTab(self.state, self, active=stacks_shown)  # hidden, it does no work
         # tab order: QC tabs, then filters, then processing, then EDIs, then the inter-site tensors
         self.tabs.addTab(self.metadata_tab, "Metadata")
         self.tabs.addTab(self.timeseries_tab, "Time Series")
@@ -564,7 +574,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.process_tab, "Process")
         self.tabs.addTab(self.edis_tab, "View EDIs")
         self.tabs.addTab(self.tensors_tab, "View tensors")
-        self.tabs.setTabVisible(self.tabs.indexOf(self.stacks_tab), stacks_wanted(show_stacks))
+        self.tabs.setTabVisible(self.tabs.indexOf(self.stacks_tab), stacks_shown)
 
         self.metadata_tab.open_requested.connect(self.choose_survey)
         self.timeseries_tab.processing_window_selected.connect(self.use_processing_window)
@@ -572,7 +582,7 @@ class MainWindow(QMainWindow):
         self.stacks_tab.build_requested.connect(self.process_tab.queue_stack)
         self.stacks_tab.use_in_process_requested.connect(self.use_recipe)
         self.stacks_tab.recipe_saved.connect(lambda _name: self.process_tab.stack_builder.reload())
-        # the chart's reads fill State.runs_cache, from which the picker judges a base recipe's members
+        # the chart's reads land in State.runs_cache, from which the picker judges a base recipe's members
         self.stacks_tab.chart.rows_changed.connect(self.process_tab.stack_builder.refresh)
         self.process_tab.stack_builder.edit_requested.connect(self.edit_recipe)
         self.state.survey_changed.connect(self.reload_tabs)
@@ -695,11 +705,12 @@ class MainWindow(QMainWindow):
             self.workspace_notice = None
 
     def reload_tabs(self) -> None:
-        """Call `reload()` on every tab."""
+        """Call `reload()` on every tab; a dormant Stacks tab is reloaded when first shown instead."""
         for tab in (self.metadata_tab, self.timeseries_tab, self.spectra_tab, self.spectrogram_tab,
                     self.coherence_tab, self.filters_tab, self.process_tab, self.crosspower_tab, self.stacks_tab,
                     self.edis_tab, self.tensors_tab):
-            tab.reload()
+            if tab is not self.stacks_tab or tab.active:
+                tab.reload()
 
     def use_processing_window(self, start: str, end: str) -> None:
         """Set the window chosen on the Time Series tab on the Process tab and show it."""
@@ -723,9 +734,14 @@ class MainWindow(QMainWindow):
         Args:
             name (str): The recipe; "" for a new one.
         """
+        self.show_stacks_tab()  # loaded first, so the recipe chosen here is not reset by the load
         self.stacks_tab.select_recipe(name)
-        self.tabs.setTabVisible(self.tabs.indexOf(self.stacks_tab), True)
         self.tabs.setCurrentWidget(self.stacks_tab)
+
+    def show_stacks_tab(self) -> None:
+        """Show the Stacks tab in the tab bar and wake it: a dormant tab is reloaded for the open survey."""
+        self.tabs.setTabVisible(self.tabs.indexOf(self.stacks_tab), True)
+        self.stacks_tab.activate()
 
     def show_edi(self, path: Path) -> None:
         """Show an EDI written by a Process job on the View EDIs tab.
@@ -760,6 +776,7 @@ class MainWindow(QMainWindow):
         self.metadata_tab.stop_waiting()  # a Save's rebuild waiting for the lock is not started
         self.timeseries_tab.wait_for_read()
         self.process_tab.window_bar.wait_for_read()
+        self.process_tab.stack_builder.wait()  # the picker's run reads
         self.state.segment_store.wait()
         self.filters_tab.wait()  # the filter preview's worker and its chooser's read
         self.crosspower_tab.wait()  # a chunk-impedance compute or a window read
