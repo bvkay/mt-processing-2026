@@ -21,7 +21,7 @@ run list written once at the end as the Phoenix burst ingest does, or not
 written (as `intersite_bursts_unit.write_bursts`); a burst archive whose
 run 3 gives hx another chain; one whose runs list their channels in folder
 order (``["hy", "hx"]``, as the burst ingest lists them at a site whose hy
-coil is on the lower folder); one whose run 2 holds a short hy; and one of
+coil is on the lower folder); one whose last run holds a short hy; and one of
 2000 runs. The same shapes at 2000 Hz on a site that is not a burst site
 (Y), and continuous runs (C1: one run; C3: three runs with gaps), are
 written with `_write_burst_variant` called directly, since `build_variant`
@@ -45,10 +45,10 @@ Usage:
      ``file.access.time`` (the time each file was written);
   2. a burst site's copy is not written by `_write_burst_variant`, or
      another site's not by `_write_variant_mth5`;
-  3. a burst archive whose run holds channels of different lengths is not
-     handed to the mth5 route with a warning that says why, or the build
-     does not end as `present_route` ends (the same error and no copy left,
-     or the same file as in 1);
+  3. a burst archive whose last run holds channels of different lengths is
+     not refused with a ValueError naming the site, the run and what differs
+     and saying to ingest the burst site again, or the refusal goes through
+     the mth5 route, takes 5 s or more, or leaves a copy or a ``.part`` file;
   4. the copy of a burst archive of 2000 runs takes 60 s or more, or holds
      another number of runs, or a run whose samples are not the filtered
      samples of its raw run;
@@ -471,40 +471,33 @@ def direct_case(label: str, filters: list, site: str, runs: list, station_record
                                     f"route ({routes.calls})")
 
 
-def fallback_case() -> None:
-    """Clause 3: a burst run with a short channel goes through mth5, with the reason in the log.
+def refusal_case() -> None:
+    """Clause 3: a burst archive whose last run holds a short channel is refused at once.
 
-    mth5's `to_runts` refuses such a run on these stacks (its channels' sample
-    rates differ once put on one index); the build must then end as the mth5
-    route ends, with the same error, and leave no copy.
+    mth5's `to_runts` refuses such a run too (its channels' sample rates
+    differ once put on one index), after writing every run before it; the
+    build must refuse before writing anything, say why and what to do, and
+    leave no copy and no ``.part`` file.
     """
     label = "short_channel"
     root = SCRATCH / label
     survey = make_survey(root, {"XH": COL05H})
-    write_archive(survey.workspace / "mth5" / "XH.h5", "XH", bursts(4, short_hy_run=2))
-    try:
-        reference, refused = present_route(survey, "XH", root / "present" / "XH.h5"), None
-    except Exception as exc:  # noqa: BLE001 - the outcome compared, whatever it is
-        reference, refused = None, f"{type(exc).__name__}: {exc}"
-    seen = []
-    sink = logger.add(lambda m: seen.append(m.record["message"]), level="WARNING")
-    built = error = None
+    write_archive(survey.workspace / "mth5" / "XH.h5", "XH", bursts(30, short_hy_run=30))
+    error, routes = None, None
+    started = time.perf_counter()
     try:
         with Routes() as routes:
-            built = build_variant(survey, "XH")
-    except Exception as exc:  # noqa: BLE001
-        error = f"{type(exc).__name__}: {exc}"
-    finally:
-        logger.remove(sink)
-    said = [m for m in seen if "differ in start, length or rate" in m and "through mth5" in m]
-    check(routes.calls == ["h5py", "mth5"] and len(said) == 1,
-          f"{label}: the h5py route declines and says why ({routes.calls}; {said[:1]})")
-    if reference is None:
-        left = sorted(p.name for p in (survey.workspace / "mth5").glob("XH_f*"))
-        check(error == refused and not left,
-              f"{label}: the build ends as the mth5 route does ({error!r} vs {refused!r}), copies left {left}")
-    else:
-        compare(label, reference, built)
+            build_variant(survey, "XH")
+    except Exception as exc:  # noqa: BLE001 - the outcome checked, whatever it is
+        error = exc
+    took = time.perf_counter() - started
+    text = str(error) if error is not None else ""
+    left = sorted(p.name for p in (survey.workspace / "mth5").glob("XH_f*"))
+    check(isinstance(error, ValueError) and routes.calls == ["h5py"] and took < 5.0 and not left
+          and text.startswith("XH: ") and "the channels of run sr24000_00030 differ in start, length or rate" in text
+          and "ingest the burst site again" in text,
+          f"{label}: refused in {took:.1f} s by {routes.calls} ({type(error).__name__}: {text[:160]}); "
+          f"copies or .part files left {left}")
 
 
 def big_case() -> None:
@@ -606,7 +599,7 @@ def main() -> int:
     for kind in ("notch", "hp"):
         direct_case(f"continuous_1_{kind}", CASES[kind], "C1", continuous(1))
         direct_case(f"continuous_3_gaps_{kind}", CASES[kind], "C3", continuous(3))
-    fallback_case()
+    refusal_case()
     big_case()
     print()
     print(f"{len(FAILED)} failure(s)" if FAILED else "all checks passed")

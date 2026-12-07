@@ -1013,7 +1013,7 @@ def _variant_station_metadata(station_group):
 
 
 def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_path: Path, filters: list[dict],
-                         head: str, workers: int, chunk_workers: int, started: float) -> int | None:
+                         head: str, workers: int, chunk_workers: int, started: float) -> int:
     """Write a burst site's filtered copy with h5py, at the cost of the filtering.
 
     The file is the one the mth5 route of `build_variant` writes (each run
@@ -1051,12 +1051,14 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
             for the progress lines.
 
     Returns:
-        int or None: The runs written; None, with nothing written, when
-        the runs cannot be copied channel for channel (`_one_to_one`, said
-        in the log): the caller then uses `_write_variant_mth5`.
+        int: The runs written.
 
     Raises:
-        ValueError: If the raw archive has no real run.
+        ValueError: If the raw archive has no real run, or its runs cannot
+            be copied channel for channel (`_one_to_one`), before anything
+            is written: the mth5 route refuses such a run too, after the
+            runs before it, so the site's burst archive is to be ingested
+            again.
     """
     from mth5.groups import FiltersGroup
 
@@ -1072,8 +1074,11 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
             raise ValueError(f"{site_name}: {raw_path.name} has no real run to filter")
         why = _one_to_one(group_in, runs)
         if why:
-            logger.warning(f"{site_name}: {why}; the filtered copy is written through mth5, run by run")
-            return None
+            raise ValueError(
+                f"{site_name}: {raw_path.name} cannot be copied channel for channel ({why}), so no filtered copy "
+                f"is built; ingest the burst site again (`scripts/ingest_site.py <survey.yaml> {site_name} --raw "
+                f"--force`) and run again"
+            )
         m_out = MTH5(file_version="0.2.0")
         m_out.open_mth5(tmp_path, mode="w")
         try:
@@ -1231,9 +1236,9 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     identity), which `variant_ready` reads back. One
     run's channel arrays are held in memory at a time. A burst site's copy
     (`Survey.bursts_parent`) is written with h5py (`_write_burst_variant`),
-    every other site's, and a burst site's whose runs cannot be copied
-    channel for channel, through mth5 (`_write_variant_mth5`); the two write
-    the same file. A copy of more than 100 runs logs a progress line every
+    every other site's through mth5 (`_write_variant_mth5`); the two write
+    the same file. A burst archive whose runs cannot be copied channel for
+    channel is refused before anything is written. A copy of more than 100 runs logs a progress line every
     10 s in place of a line per run. The file is written
     under a ``.part`` name and moved into place when complete; when the
     variant it replaces is open in another program (Windows refuses the
@@ -1258,7 +1263,9 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
             ``scripts/ingest_site.py <survey.yaml> <site> --raw``), or it
             has no real run, or it records coil tables that no longer hash
             as the site's declared tables do (`_calibration_stale`: re-ingest
-            it with ``--raw --force``).
+            it with ``--raw --force``), or it is a burst site's archive whose
+            runs cannot be copied channel for channel (`_one_to_one`:
+            re-ingest it the same way).
         FileNotFoundError: If the raw archive or a donor's is missing.
         ArchiveHeldOpen: If the existing variant of the same hash is open
             in another program; the new build is deleted.
@@ -1300,11 +1307,10 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     started = time.perf_counter()
     head = f"{_VARIANT_HASH_PREFIX}{h}; {record}; {_FILTERS_PREFIX}"
     try:
-        n_runs = None
         if survey.bursts_parent(site_name):
             n_runs = _write_burst_variant(survey, site_name, raw_path, tmp_path, filters, head, workers,
                                           chunk_workers, started)
-        if n_runs is None:
+        else:
             n_runs = _write_variant_mth5(survey, site_name, raw_path, tmp_path, filters, head, workers,
                                          chunk_workers, started)
     except BaseException:
