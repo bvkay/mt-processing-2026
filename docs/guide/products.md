@@ -21,7 +21,14 @@ from a filtered variant, `mth5/<site>_f<hash>.h5`: the raw archive's runs
 with the filters applied to their samples and named in each run's
 comments. It is built from the raw archive on first use, in minutes for a
 burst site of thousands of bursts, and rebuilt when the list changes or
-the raw archive (or that of a `replace` donor) has been rebuilt. One
+the raw archive (or that of a `replace` donor) has been rebuilt. A
+filtered channel is stored in the raw archive's type when that is a
+floating-point type, so the variant of a Phoenix or Orange Box archive
+(32-bit samples) is about the size of the raw archive; a channel of
+integer counts (LEMI-423, MTU-5A) is stored in 64 bits, since 32-bit
+numbers do not hold such counts exactly, and its variant is up to twice
+the raw archive. A variant built before 7 Dec 2026 holds 64-bit samples,
+keeps its name and is used as it is. One
 variant is kept per site. `--no-filters` on a processing script reads the
 raw archive. A raw archive ingested with a coil response file that has
 since changed is refused until the site is re-ingested.

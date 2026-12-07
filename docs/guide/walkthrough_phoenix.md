@@ -194,8 +194,8 @@ site: its window is mostly gap, so no band coherence is drawn. ..."): look at it
 **Filters.** A burst site's filters are its own; the walk saved none. Add them on Filter Data
 with one of E7_repeatH's windows shown (the preview draws the bursts' own spectra) and press
 "Save filters.yaml": it asks first ("... Save the filters under E7_repeatH?", No by default).
-The first run that uses them builds a filtered copy of E7_repeatH's archive: COPY_VALUE min,
-COPY_VALUE GB, about the size of the raw archive. E7_repeat's filters and masks still do not
+The first run that uses them builds a filtered copy of E7_repeatH's archive: about 2 min and
+1.8 GB, the size of the raw archive. E7_repeat's filters and masks still do not
 apply to E7_repeatH.
 
 **Process.** Choose Station to process "E7_repeatH  (bursts of E7_repeat, 24000 Hz)". The window

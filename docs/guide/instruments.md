@@ -95,7 +95,7 @@ sites:
   (the Filter Data tab with a G5H window shown), none of G5's. Without
   them no filtered copy is built and a run reads G5H's raw archive, as the
   local or the remote. With them the first run builds the copy in
-  minutes, one run per burst.
+  minutes, one run per burst, about the size of the raw archive.
 - `new_survey.py`, and "Add sites" on the Metadata tab, write this entry
   for every Phoenix site folder that holds `.td_24k` files and has no burst
   site yet, after the site's entry. Where `G5H` is taken, or a burst file

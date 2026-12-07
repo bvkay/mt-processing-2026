@@ -79,7 +79,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `b423_cut_file_unit.py`: a LEMI-423 file cut short ends its run.
 - `b423_rate_callers_unit.py`: the same cut-file rule in `psd_qc.py` and `profile_run.py`.
 - `variant_held_open_unit.py`: a variant rebuilt while another program holds it open.
-- `variant_fast_unit.py`: a burst site's filtered copy written with h5py against the mth5 route's, object by object; 2000 bursts under 60 s; progress lines.
+- `variant_fast_unit.py`: a burst site's filtered copy written with h5py against the mth5 route's, object by object; the type each filtered channel is stored in (float32 kept, integer counts as float64) and its samples; the copy's size; 2000 bursts under 60 s; progress lines.
 - `decimate_unit.py`: `decimate_site.py` and the derived 1 Hz site.
 - `dc_level_unit.py`: `dc_level_check.py`: open inputs and saturated channels.
 - `ingest_clock_offset_unit.py`: `clock_offset_s`: the time axes moved by the offset.
