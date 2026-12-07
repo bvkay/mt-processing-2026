@@ -1012,6 +1012,52 @@ def _variant_station_metadata(station_group):
     return meta
 
 
+def _stored_type(raw: np.dtype) -> np.dtype:
+    """Return the type a filtered copy stores a channel in that a filter changed, from its raw channel's type.
+
+    A floating-point raw type is kept (float32 stays float32, float64 stays
+    float64); a raw channel of any other type (integer counts) is stored as
+    float32.
+    """
+    raw = np.dtype(raw)
+    return raw if raw.kind == "f" else np.dtype(np.float32)
+
+
+def _filter_run(arrays: dict[str, np.ndarray], fs: float, filters: list[dict], tag: str, donors: dict,
+                workers: int, chunk_workers: int, quiet: bool) -> tuple[dict[str, np.ndarray], list[str]]:
+    """Filter one run's channels for a filtered copy, in the types the copy stores them in.
+
+    Both writers of `build_variant` call this between reading a run and
+    writing it, so they store the same samples in the same types.
+    `apply_filters_arrays` filters in float64; each channel a filter
+    changed is then cast to `_stored_type` of its raw channel's type. A
+    channel no filter changed is returned as the input array itself.
+
+    Args:
+        arrays (dict): Channel name to the raw run's samples, as stored.
+        fs (float): Sample rate in Hz.
+        filters (list of dict): The site's declared filters.
+        tag (str): Label for log lines and errors.
+        donors (dict): ``{site: {comp: array}}`` for `replace`.
+        workers (int): Threads per filter.
+        chunk_workers (int): Threads for the time chunks of `mains`.
+        quiet (bool): Leave out the filters' "applied" log lines.
+
+    Returns:
+        tuple: ``(samples, provenance)``: channel name to the samples to
+        write, and the provenance lines of `apply_filters_arrays`.
+    """
+    out, lines = apply_filters_arrays(arrays, fs, filters, tag=tag, donors=donors, workers=workers,
+                                      chunk_workers=chunk_workers, quiet=quiet)
+    stored = {}
+    for comp, raw in arrays.items():
+        if np.may_share_memory(out[comp], raw):
+            stored[comp] = raw
+        else:
+            stored[comp] = np.asarray(out[comp]).astype(_stored_type(raw.dtype), copy=False)
+    return stored, lines
+
+
 def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_path: Path, filters: list[dict],
                          head: str, workers: int, chunk_workers: int, started: float) -> int:
     """Write a burst site's filtered copy with h5py, at the cost of the filtering.
@@ -1032,11 +1078,10 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
     attributes as stored, the run's recorded channels in sorted order
     (`_sort_recorded_channels`), the run's comment set to `head` and the
     filter provenance lines, and each channel's samples, filtered by
-    `apply_filters_arrays` from the stored samples at the run's stored
-    rate, in a dataset made as mth5's `add_channel` makes it (the type of
-    the filtered samples, float64 for a channel a filter changed; chunked,
-    resizable, the station's dataset options). tests/variant_fast_unit.py
-    compares the two files object by object.
+    `_filter_run` from the stored samples at the run's stored rate, in a
+    dataset made as mth5's `add_channel` makes it (the type `_filter_run`
+    gives; chunked, resizable, the station's dataset options).
+    tests/variant_fast_unit.py compares the two files object by object.
 
     Args:
         survey (Survey): The survey.
@@ -1111,15 +1156,14 @@ def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_pat
                     if needed:
                         donors[donor] = {c: _donor_channel_h5(survey, donor, c, t0, n, fs, site_name, opened)
                                          for c in needed}
-                out, lines = apply_filters_arrays(arrays, fs, filters, tag=site_name, donors=donors,
-                                                  workers=workers, chunk_workers=chunk_workers,
-                                                  quiet=progress.quiet(k))
+                out, lines = _filter_run(arrays, fs, filters, site_name, donors, workers, chunk_workers,
+                                         progress.quiet(k))
                 run_out = group_out.create_group(run_id)
                 _copy_attrs(run_in, run_out)
                 _sort_recorded_channels(run_out)
                 run_out.attrs["comments"] = head + "; then ".join(lines)
                 for comp in comps:
-                    data = arrays[comp] if np.may_share_memory(out[comp], arrays[comp]) else out[comp]
+                    data = out[comp]
                     channel = run_out.create_dataset(comp, data=data, dtype=data.dtype,
                                                      chunks=None if data.size < 1024 else True, maxshape=(None,),
                                                      **options)
@@ -1176,11 +1220,10 @@ def _write_variant_mth5(survey: Survey, site_name: str, raw_path: Path, tmp_path
                         donors[donor] = {c: _donor_channel(survey, donor, c, t0, run.dataset.time.size,
                                                            run.sample_rate, site_name) for c in needed}
                 arrays = {c: run.dataset[c].data for c in comps}
-                out, lines = apply_filters_arrays(arrays, run.sample_rate, filters, tag=site_name,
-                                                  donors=donors, workers=workers, chunk_workers=chunk_workers,
-                                                  quiet=progress.quiet(k))
+                out, lines = _filter_run(arrays, run.sample_rate, filters, site_name, donors, workers,
+                                         chunk_workers, progress.quiet(k))
                 for comp in comps:
-                    if not np.may_share_memory(out[comp], arrays[comp]):
+                    if out[comp] is not arrays[comp]:
                         run.dataset[comp].data = out[comp]
                 run.run_metadata.comments.value = head + "; then ".join(lines)
                 run_group = station_out.add_run(run_id)
@@ -1239,9 +1282,14 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     `workers` threads per filter, and the `mains` kind cut into time chunks
     over `chunk_workers` threads); `replace` entries read the donor's raw
     archive over the run's span (`_donor_channel`), so a donor may be any
-    instrument. The result is written to `variant_path` with the same runs,
-    the raw station's metadata, and each run's provenance lines behind a
-    leading ``filters hash <hash>; `` and the freshness record
+    instrument. The filters work in float64; the copy stores a channel a
+    filter changed in its raw channel's type when that is a floating-point
+    type (float32 stays float32, float64 stays float64) and as float32 when
+    the raw channel holds integers (`_filter_run`, `_stored_type`), and a
+    channel no filter changed as the raw archive stores it, so a copy is
+    about the size of its raw archive. The result is written to `variant_path` with the same runs, the raw station's
+    metadata, and each run's provenance lines behind a leading
+    ``filters hash <hash>; `` and the freshness record
     (`_variant_record`: the raw archive's identity, taken before it is
     read, the coil-table hash the raw archive records, and each donor's
     identity), which `variant_ready` reads back. One
