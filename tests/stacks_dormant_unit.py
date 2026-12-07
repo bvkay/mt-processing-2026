@@ -12,8 +12,9 @@ built by its `build_survey` in this test's own scratch folder; importing it
 diverts the basemap fetch and the message boxes and records slot errors.
 Counted with wrappers: `StacksTab.reload`, `AvailabilityChart._compute`,
 `availability._read_batch` (the chart's archive reads),
-`availability._read_masks` (its masks loads), `RunsCache.read` (any run read)
-and `runs_index.load`.
+`availability._read_masks` (its masks loads), `RunsCache.read` (any run read),
+`runs_index.load` and `StacksTab._show_recipe` (reached only past the guard
+of `StacksTab._update`).
 
 Usage:
     QT_QPA_PLATFORM=offscreen python tests/stacks_dormant_unit.py
@@ -47,7 +48,16 @@ Usage:
     STK_EBASE in its recipe combo, and have the chart compute and read every
     archive (one row per survey.yaml site, every 100 Hz row read);
 6.  a window with ``show_stacks=True`` does not reload the tab at open and
-    compute its chart.
+    compute its chart;
+7.  on a window without the flag (runs_index.json taken away), with
+    `state.archive_changed` emitted for a site, `masks_reader.ready`
+    emitted, `chart.refresh()` called and the recipe form's `changed`
+    emitted (what an edit of the form sends the tab), the chart computes,
+    reads an archive or masks, or the tab works out a recipe
+    (`_show_recipe`); or a pass forced on the dormant chart (its `_compute`
+    called directly) queues or starts an archive read. Each of the three
+    dormant guards removed (`AvailabilityChart._recompute`,
+    `AvailabilityChart._queue_reads`, `StacksTab._update`) trips this.
 """
 
 from __future__ import annotations
@@ -79,7 +89,8 @@ from mt_workbench.gui.tabs.stacks import StacksTab  # noqa: E402
 from mt_workbench.survey import Survey  # noqa: E402
 
 START, END = "2024-03-01 00:00", "2024-03-01 01:10"
-COUNTS = {"reload": 0, "compute": 0, "chart_reads": 0, "masks": 0, "runs_read": 0, "index_load": 0}
+COUNTS = {"reload": 0, "compute": 0, "chart_reads": 0, "masks": 0, "runs_read": 0, "index_load": 0,
+          "show_recipe": 0}
 failures: list[str] = []
 
 
@@ -107,6 +118,7 @@ counting(availability, "_read_batch", "chart_reads")
 counting(availability, "_read_masks", "masks")
 counting(RunsCache, "read", "runs_read")
 counting(runs_index, "load", "index_load")
+counting(StacksTab, "_show_recipe", "show_recipe")
 
 
 def zero() -> None:
@@ -255,6 +267,30 @@ def main() -> None:
     dormant_state(window, "after open_survey again")
     check(not window.tabs.isTabVisible(window.tabs.indexOf(window.stacks_tab)), "(2) the Stacks tab is hidden")
     close(app, window, "the hidden tab never shown")
+
+    # ---------------------------------------------------------------- (7)
+    drop_index(yaml_path)
+    window = MainWindow(survey_yaml=yaml_path)
+    window.show()
+    pump(app, 1.0)
+    zero()
+    chart = window.stacks_tab.chart
+    window.state.archive_changed.emit("L")
+    window.state.masks_reader.ready.emit()
+    chart.refresh()
+    window.stacks_tab.form.changed.emit()
+    pump(app, 1.0)
+    quiet = {k: COUNTS[k] for k in ("compute", "chart_reads", "masks", "runs_read", "show_recipe")}
+    check(not any(quiet.values()) and chart.reads_pending() == 0 and not threads_alive(window),
+          f"(7) archive_changed, masks ready, refresh and a form change on the hidden tab: nothing worked out or "
+          f"read: {quiet}, queued {chart.reads_pending()}, threads {threads_alive(window)}")
+    zero()
+    chart._compute()  # a pass forced on the dormant chart: it must queue no read
+    pump(app, 1.0)
+    check(chart.reads_pending() == 0 and COUNTS["chart_reads"] == 0 and COUNTS["runs_read"] == 0,
+          f"(7) a pass forced on the dormant chart queues and starts no read: queued {chart.reads_pending()}, "
+          f"batches {COUNTS['chart_reads']}, runs read {COUNTS['runs_read']}")
+    close(app, window, "the forced pass")
 
     # ---------------------------------------------------------------- (4)
     drop_index(yaml_path)
