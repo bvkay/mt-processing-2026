@@ -8,8 +8,9 @@ and every other site's through mth5 (`RunGroup.to_runts`, then
 `present_route` (the loop of that commit's `build_variant`, writing to a
 given file, with the copy's types applied as `copy_type` states them: a
 channel a filter changed is stored in its raw channel's type when that is a
-floating-point type and as float32 when the raw channel holds integers; a
-channel no filter changed as stored). The files are compared object by
+floating-point type and as float64 when the raw channel holds integers
+(counts beyond 2**24 are not exact in float32); a channel no filter changed
+as stored). The files are compared object by
 object with h5py alone (`differences`): every group and dataset, each
 dataset's type, shape, values and layout (chunks, compression, shuffle,
 checksum, maximum shape, fill value), and every attribute, an object
@@ -73,7 +74,7 @@ Usage:
      filter changed not in its raw type: a filtered channel of a float32
      raw archive stored as float64 fails, as does a float64 raw channel not
      kept float64 or an int32 raw channel a filter changed not stored as
-     float32 (`MIXED`);
+     float64 (`MIXED`);
   7. in the first run of the 30-run burst copy and in the one run of the
      continuous copy (notch; both writers), a channel's samples are not
      float32 or not, bit for bit, `apply_filters_arrays`'s float64 output
@@ -132,9 +133,9 @@ FAILED: list[str] = []
 
 
 def copy_type(raw) -> np.dtype:
-    """The type a copy stores a channel a filter changed in: integers become float32, other types are kept."""
+    """The type a copy stores a channel a filter changed in: integers become float64, other types are kept."""
     raw = np.dtype(raw)
-    return np.dtype(np.float32) if raw.kind in "iu" else raw
+    return np.dtype(np.float64) if raw.kind in "iu" else raw
 
 
 def filtered_channels(filters: list, comps) -> set:

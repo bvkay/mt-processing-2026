@@ -368,9 +368,9 @@ class FiltersTab(QWidget):
         grid is kept (`archive.kept_grid`, no file opened), and that the
         first run that uses the filters builds a filtered copy of the
         archive, which takes minutes and about the archive's size on disk
-        (given in GB when the archive exists: the copy stores the filtered
-        channels in the raw archive's types, 32-bit for a raw channel of
-        integers). No is the default.
+        (given in GB when the archive exists: a burst archive holds 32-bit
+        samples, and the copy stores the filtered channels in the same
+        type). No is the default.
         """
         survey = self.state.survey
         parent = survey.bursts_parent(site) if survey is not None else None

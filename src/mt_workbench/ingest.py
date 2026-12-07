@@ -1020,11 +1020,12 @@ def _stored_type(raw: np.dtype) -> np.dtype:
     """Return the type a filtered copy stores a channel in that a filter changed, from its raw channel's type.
 
     A floating-point raw type is kept (float32 stays float32, float64 stays
-    float64); a raw channel of any other type (integer counts) is stored as
-    float32.
+    float64). A raw channel of any other type (integer counts) is stored as
+    float64, what the filters return: float32 holds integers exactly only
+    up to 2**24, and a recorder's counts run well beyond that.
     """
     raw = np.dtype(raw)
-    return raw if raw.kind == "f" else np.dtype(np.float32)
+    return raw if raw.kind == "f" else np.dtype(np.float64)
 
 
 def _filter_run(arrays: dict[str, np.ndarray], fs: float, filters: list[dict], tag: str, donors: dict,
@@ -1288,12 +1289,14 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     archive over the run's span (`_donor_channel`), so a donor may be any
     instrument. The filters work in float64; the copy stores a channel a
     filter changed in its raw channel's type when that is a floating-point
-    type (float32 stays float32, float64 stays float64) and as float32 when
-    the raw channel holds integers (`_filter_run`, `_stored_type`), and a
-    channel no filter changed as the raw archive stores it, so a copy is
-    about the size of its raw archive. A copy built when every filtered
-    channel was stored as float64 (twice the size of a float32 raw
-    archive) keeps its name and stays valid (`variant_ready`). The result
+    type (float32 stays float32, float64 stays float64) and as float64 when
+    the raw channel holds integer counts, which float32 does not hold
+    exactly beyond 2**24 (`_filter_run`, `_stored_type`), and a channel no
+    filter changed as the raw archive stores it. A copy of a float32
+    archive is so about the size of its raw archive, and one of an archive
+    of 32-bit counts up to twice it. A copy built when every filtered
+    channel was stored as float64 keeps its name and stays valid
+    (`variant_ready`). The result
     is written to `variant_path` with the same runs, the raw station's
     metadata, and each run's provenance lines behind a leading
     ``filters hash <hash>; `` and the freshness record
