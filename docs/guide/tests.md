@@ -22,13 +22,16 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 ## The window
 
 - `gui_smoke.py`: every tab, on the Curnamona survey; screenshots in `surveys/curnamona_cube/work/qc`. *window*, *external*
+- `stacks_tab_hidden_unit.py`: the Stacks tab hidden by default and the other ten tabs in order; shown at index 7 with `--stacks`, `MT_WORKBENCH_STACKS=1` or "edit in Stacks tab...". *window*
 - `gui_missing_workspace_unit.py`: a survey whose workspace folder does not exist. *window*
+- `frozen_column_sort_unit.py`: Metadata tab: the fixed site column's sort arrow follows the table, with no `addMetaMethod` message from PySide. *window*
 - `gui_new_survey_flow_unit.py`: Metadata tab: New survey form, Save, Add sites, Check, the swap boxes, the rebuild a Save starts (one run for real), Rebuild archive, the fixed site column. *window*
 - `timeseries_build_unit.py`: Time Series tab: Build MTH5 on a burst site. *window*
 - `timeseries_draw_unit.py`: Time Series tab and Filter Data preview: only the samples that hold data handed to the plots, every panel drawn, the pixels of a 200-sample view against every sample drawn, View All (also with Log X or the FFT on), zoom limits, the processing window, `goto_time`, the y range, the dtypes and bytes of the preview curves, gaps out of order, a window that is all gap. *window*
 - `process_tab_unit.py`: Process tab: masks switch, engine, band controls. *window*, *external*
 - `process_station_list_unit.py`: Process tab: the station list. *window*, *external*
 - `process_type_unit.py`: Process tab: processing type, the queued tensor command. *window*
+- `process_burst_options_unit.py`: Process tab on a burst station: the Min period box (0.00016667 s, no `--min-period` unless changed), the remote preset, `process_rr.py`'s shortest period for a burst pair; continuous pairs' flags unchanged. *window*
 - `mantle_engine_choice_unit.py`: Process tab: the engine `mantle` greyed out where MANTLE is not installed, and chosen as before where it is. *window*
 - `edi_index_unit.py`: View EDIs: the list from `tf/index.json`. *window*
 - `view_tensors_unit.py`: View tensors tab and the tensor figure. *window*
@@ -39,7 +42,9 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `crosspower_unit.py`: `mt_workbench.crosspower`: windows, bins, chunks, stacked impedance.
 - `span_cache_unit.py`: record spans read for the window bars. *external*
 - `grid_cache_unit.py`: the Grids `load_grid` keeps: no file opened while the archive is unchanged, read again after a change, per survey, channel choice and path spelling.
+- `grid_read_unit.py`: a station's Grid read without building its metadata, field for field against the earlier read.
 - `windows_unit.py`: the windows offered for a record.
+- `window_list_runs_unit.py`: the window list placed from the run list alone and the run slices of a window, against the earlier functions, which opened every run.
 - `segment_unit.py`: spectra, spectrogram and coherence of a loaded window.
 - `psd_ladder_unit.py`: the whole-spectrum PSD, with gaps.
 - `basemap_unit.py`: `fetch_basemap.py`, without the network.
@@ -51,6 +56,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `survey_file_unit.py`: `mt_workbench.survey_file`, the survey.yaml writer: only the edited lines change, comments kept, refused shapes.
 - `survey_set_unit.py`: `survey_set.py`: values read by the key's type, removal, `defaults` with `--yes`.
 - `survey_check_unit.py`: `mt_workbench.survey_check` and `check_survey.py`: each finding, the printed lines, exit codes.
+- `burst_sites_declare_unit.py`: `new_survey.py`, Add sites (script and window) and Check declare a Phoenix site's burst site `<site>H` (`bursts_of`, `sample_rate: 24000.0`) after its entry; Check's `burst_site_missing`. *window*
 - `declination_unit.py`: `declination.py`: the IGRF fill, `--write`, `--check`.
 - `instrument_pid_unit.py`: instrument registry DOIs, `survey.yaml` to products; `pidinst_lookup.py`.
 
@@ -60,6 +66,9 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `real_runs_unit.py`: a station's runs read from HDF5 attributes, against the mth5 run metadata getter, with no run metadata built.
 - `run_comments_unit.py`: run comments read from HDF5 attributes, against the read through mth5; `variant_ready` and `archive_filter_kinds` on a built variant.
 - `ingest_site_cli_unit.py`: `ingest_site.py`: `--all`, `--parallel`, the DC level line. *external*
+- `ingest_site_window_unit.py`: `ingest_site.py --start` and `--end`: the raw archive holds that span alone; batch and burst-site forms, a time with an offset turned to UTC, the refusals.
+- `ingest_time_unit_unit.py`: the same archive whether the reader's time index is in ns or us.
+- `timeindex_unit.py`: `mt_workbench.timeindex`: time stamps in s, ms, us or ns read as the same nanoseconds.
 - `lemi424_ingest_unit.py`: LEMI-424 ingest: names, E sign, metadata. *external*
 - `b423_cut_file_unit.py`: a LEMI-423 file cut short ends its run.
 - `b423_rate_callers_unit.py`: the same cut-file rule in `psd_qc.py` and `profile_run.py`.
@@ -76,6 +85,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `ingest_h_tilt_unit.py`: `h_tilt`: a tilted fluxgate corrected.
 - `ingest_rot_h_unit.py`: `rot_h`: the fluxgate pair turned onto magnetic north.
 - `ingest_rot_h_parts_unit.py`: `rot_h_parts`: a turn per part of the record.
+- `ingest_rot_h_gains_unit.py`: `rot_h` on a pair whose hx and hy chains are two different flat gains (an Orange Box).
 - `h_azimuth_unit.py`: `h_azimuth.py`: the fluxgate azimuth and its `rot_h` write. *external*
 - `rot_e_unit.py`: an electric pair laid off the axes, turned at ingest.
 - `ingest_record_window_unit.py`: `record_window`: samples outside the window left out.
@@ -97,7 +107,11 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `ingest_swap_e_phoenix_unit.py`: `swap_e` on a Phoenix site. *external*
 - `phoenix_archive_unit.py`: the stamp correction read from a Phoenix archive. *external*
 - `phoenix_h_polarity_check_unit.py`: the warning for an archive without the H polarity stage. *external*
+- `phoenix_units_stage_unit.py`: the Phoenix units stage written as `phoenix_mv_to_v` (gain 1/1000) from either mt-io form; a wrong chain refused.
 - `burst_station_metadata_unit.py`: station metadata of a burst site with many runs.
+- `windows_bursts_unit.py`: the windows of a burst archive: 0.5 h windows of 60 bursts, at least 10 bursts to a window; continuous records listed as before.
+- `burst_spectra_unit.py`: Spectra of a burst window: the mean of the bursts' own spectra, the remote cut with its own gaps.
+- `burst_spectrogram_unit.py`: Spectrogram of a burst window: one column per burst, periods from 2 / rate to the burst's length.
 - `burst_filters_unit.py`: a burst site has only the filters declared under its own name: settings, Build MTH5 plan, process_rr resolution, Run options line. *window*
 - `mtu5a_unit.py`: the MTU-5A reader on synthetic files. *external*
 - `orangebox_unit.py`: the Orange Box reader of mt-io. *external*
@@ -133,6 +147,8 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `bands_unit.py`: the band layout; too-narrow bands refused.
 - `short_window_unit.py`: the `min_band_windows` floor and the zero-error guard. *external*
 - `min_band_windows_engine_unit.py`: `min_band_windows` under aurora and MANTLE.
+- `prewhiten_ar_unit.py`: `--prewhiten-ar` and the window's AR box: AR(N) on every decimation level, order 0 unchanged, the refusals, the INFO line and the sidecar's `prewhitening`. *window*
+- `prewhitening_off_unit.py`: `--no-prewhiten`, or the unticked pre-whitening box, turns pre-whitening and recolouring off.
 - `engine_mantle_unit.py`: the MANTLE engine; skipped without MANTLE.
 - `mantle_window_unit.py`: the window of a `--mantle-window clip` run.
 - `sidecar_versions_unit.py`: package versions and sources in the sidecar.
@@ -220,13 +236,17 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `harvest_notes_unit.py`: `harvest_notes.py` on a synthetic notebook.
 - `organise_qc_unit.py`: `organise_qc.py` on a synthetic `qc` folder.
 - `profile_unit.py`: `profile_run.py`: log phases, sampler, trace stage.
+- `bench_settings_unit.py`: `bench_pipeline.py`'s settings check: `prewhiten_ar_order: 0` against a sidecar without it is no difference, a real change is.
 
 ## The forked libraries
 
 Each test compares a fork ([install.md](install.md)) with the stock package.
-The fork is its clone in the folder `MT_WORKBENCH_FORKS` names or, for
-aurora and mt-io, the installed package. With no fork found, the fork checks
-are reported as skipped.
+The fork is its clone: `MT_WORKBENCH_FORKS/<name>` when that variable is
+set; unset, the folder the installed package was built from (an install
+from a local clone), else `D:/BEN/<name>`. aurora and mt-io are also
+tested as installed when the installed package is the fork. With no fork
+found, the fork checks are reported as skipped, as `mth5_fork_unit.py` is
+on an install from GitHub.
 
 - `mth5_fork_unit.py`: the mth5, mt-metadata and mt-timeseries forks.
 - `aurora_fork_unit.py`: the aurora fork against stored stock results.

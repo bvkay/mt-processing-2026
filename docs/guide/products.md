@@ -46,9 +46,11 @@ gives every option and its default. Try a list on the Filter Data tab
 ## Product names
 
 Every product is remote-referenced, against an adjacent site, a dedicated
-remote or a stacked remote. The archive always holds the whole deployment;
-the processing window (`start`, `end`, in UTC) and the scope of masks are
-under `process_rr.py` on [commands.md](commands.md).
+remote or a stacked remote. The archive holds the whole deployment unless
+`ingest_site.py` was given `--start` and `--end` (meant for a burst site:
+some hours of its bursts rather than several GB); the processing window
+(`start`, `end`, in UTC) and the scope of masks are under `process_rr.py`
+on [commands.md](commands.md).
 
 A `process_rr.py` run writes into `<workspace>/tf`, under the stem
 `<local>_rr-<remote>_<YYYYMMDD-HHMM>[_<tag>]`:
@@ -59,7 +61,11 @@ A `process_rr.py` run writes into `<workspace>/tf`, under the stem
   exactly);
 - `.h5`: a standalone MTH5 file holding the transfer function, not the
   site's raw archive;
-- `.json`: the sidecar, the record of the run;
+- `.json`: the sidecar, the record of the run. Its `prewhitening` lists
+  the pre-whitening each decimation level used, and its `tweaks` hold
+  `prewhiten_ar_order` (0, the first difference, by default); the EDI's
+  INFO block says the same in one line,
+  `mt_workbench.prewhitening=first difference, recoloured`;
 - `_vs_lemimt.png`: the comparison figure.
 
 The stamp is the local time the run started, so a re-run never replaces an

@@ -12,26 +12,34 @@ conda activate bbmt-2026
 
 `environment.yml` creates `bbmt-2026` (Python 3.11) and installs this package
 (`mt-workbench`, import name `mt_workbench`) editable. Every dependency, the
-window's included, is listed once, in `pyproject.toml`.
+window's included, is listed once, in `pyproject.toml`. `statsmodels`, which
+the AR pre-whitening option needs, comes with mth5 and mt-timeseries, and
+`psutil` with aurora.
 
-## The stack: the mtproc-fixes forks
+## The stack: the workbench-next forks
 
-mt-workbench runs on the `mtproc-fixes` branches of five forks,
-`github.com/bvkay/` aurora, mth5, mt-io, mt-metadata and mt-timeseries, which
-carry the fixes logged in `docs/upstream_issues.md`. `pyproject.toml` names each fork by git
-URL (`mth5 @ git+https://github.com/bvkay/mth5@mtproc-fixes`, ...), so a
-plain install fetches them. The aurora fork reports the version
+mt-workbench runs on the `workbench-next` branches of five forks,
+`github.com/bvkay/` aurora, mth5, mt-io, mt-metadata and mt-timeseries. The
+branches of mth5, mt-io, mt-metadata and mt-timeseries merge the open
+upstream pull requests of their library; every branch also carries the
+fixes that have no pull request yet (logged in `docs/upstream_issues.md`).
+`pyproject.toml` names each fork by git URL
+(`mth5 @ git+https://github.com/bvkay/mth5@workbench-next`, ...), so a
+plain install fetches them. The versions are mth5 0.6.11, mt-metadata
+1.0.17, mt-io 0.0.5 and mt-timeseries 0.0.4; the aurora fork reports
 `0.6.2+mtproc`.
 
-A local clone of a fork, a sibling of this repository, installs over the
-package from GitHub and leaves every other dependency as it is:
+A local clone of a fork, a sibling of this repository checked out at
+`workbench-next`, installs over the package from GitHub and leaves every
+other dependency as it is:
 
 ```bash
 pip install --no-deps ../mt-metadata ../mt-timeseries ../mt-io ../mth5 ../aurora
 ```
 
 The `*_fork_unit.py` tests ([tests.md](tests.md)) check the forks: the
-clones and whatever is installed, reported side by side. Among the fixes:
+clones and whatever is installed, reported side by side. Among the fixes,
+each still on the `workbench-next` branches:
 
 | fork | issue | what the fork fixes |
 |---|---|---|

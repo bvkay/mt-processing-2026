@@ -23,8 +23,14 @@ stands for a value to give.
     Metadata tab. A Phoenix survey refuses `--dipole-length`: its receivers
     record their lengths. `--channels` names the columns that had a sensor,
     such as `hx,hy`.
+  - A Phoenix site folder that holds burst files (`.td_24k`) also gets its
+    burst site `<site>H` (`bursts_of: <site>`, `sample_rate: 24000.0`),
+    written after the site's entry: "added 1 burst site(s): ...". Where
+    `<site>H` is taken, or the burst file cannot be read or is not at
+    24000 Hz, it prints a `WARNING` line and declares none.
   - Run again with the same folder and `--out` (a re-run), it adds an entry
-    for each site folder that has none and changes no other line; the file
+    for each site folder that has none, and the burst site of each Phoenix
+    site that has none yet, and changes no other line; the file
     as it was is kept as `survey.yaml.previous`. With `--site-table`, a
     re-run also sets the table's values on the sites that have an entry.
     An option of the first run given again with another value is printed
@@ -69,7 +75,9 @@ stands for a value to give.
   them, the number of sites that take the usual dipoles and azimuths, and
   a count. Exit 0 with no STOP, 1 with one, 2 when the file cannot be
   read. It writes nothing. "Check" on the Metadata tab lists the same
-  findings.
+  findings. A Phoenix site with burst files and no burst site gives the
+  WARN `burst_site_missing`: "Add sites", or a re-run of `new_survey.py`,
+  declares it.
 
 The next two read LEMI-423 files.
 
@@ -82,7 +90,7 @@ The next two read LEMI-423 files.
 
 ## Ingest
 
-- `ingest_site.py <survey.yaml> <site> [<site> ...] [--all] [--raw | --variant] [--force] [--parallel 1] [--max-run-files 34]`:
+- `ingest_site.py <survey.yaml> <site> [<site> ...] [--all] [--raw | --variant] [--start TIME] [--end TIME] [--force] [--parallel 1] [--max-run-files 34]`:
   writes `<workspace>/mth5/<site>.h5`, the raw archive of the whole
   deployment, then the filtered variant when `filters.yaml` declares filters
   for the site ([products.md](products.md)). "Build MTH5" on the Time Series
@@ -91,6 +99,12 @@ The next two read LEMI-423 files.
   every site with a raw data folder; a batch goes on past a failed site,
   then exits 1. The keys of survey.yaml that change what it writes are on
   [instruments.md](instruments.md).
+  - `--start TIME` and `--end TIME` (UTC, as `2020-12-06T03:56`; a time
+    with an offset is turned to UTC) bound the raw archive: for a burst
+    site, an hour or a day of its bursts instead of the whole deployment.
+    In a batch they apply to every site. Refused (exit 2, nothing opened):
+    a time that does not read, a start not before the end, or either with
+    `--variant`.
 - `phoenix_cal_convert.py <source> <out_dir> [--curve-from DIR] [--dry-run]`:
   Phoenix binary calibrations (`.scal`, `.rxcal`) into the JSON the readers
   take. A receiver needs an EMpower `.rxcal.json` of its own in
@@ -184,8 +198,9 @@ and writes nothing.
 
 **The processing window.** `start` and `end` (UTC, as `"2021-06-29 12:55"`)
 limit what the estimate reads, to keep out a stretch where a channel had
-failed. The archive always holds the whole deployment; without them the run
-uses the whole overlap of the two sites.
+failed. Without them the run uses the whole overlap of the two archives,
+which hold the whole deployment unless `ingest_site.py --start/--end`
+bounded them.
 
 **It writes** the EDI, XML, h5, sidecar and figure of
 `<local>_rr-<remote>_<YYYYMMDD-HHMM>[_<tag>]` in `<workspace>/tf/`:
@@ -211,12 +226,20 @@ function is estimated over the full band. The overlap is 25 %, and 75 % on
 levels whose window lasts over 600 s, where the errors come out about 1.8
 times too small: `overlap_long: 25` gives honest ones.
 
+Without `--min-period`, a site faster than the survey (a burst site at
+24 kHz in a 150 Hz survey) starts at the shortest period of the survey's
+band layout that its rate reaches: 1/6000 s for a Phoenix burst site. A
+`--min-period` equal to the survey's `min_period` at four decimals (0.0269
+for Phoenix), as queues saved by an older window hold, is read on such a
+site as none, and a line says so.
+
 **AR pre-whitening.** `--prewhiten-ar N` (N of 1 or more) pre-whitens each
 channel with an AR(N) model fitted over each run, in place of the first
 difference, and recolours each channel by its own model. It needs
 mt_metadata 1.0.14 or later, mth5 0.6.10 or later and statsmodels; without
 them, with
-`--no-prewhiten`, below 0, with a burst site, and when the fit would need
+`--no-prewhiten`, below 0, with a burst site, on runs whose median lasts
+under 60 s, and when the fit would need
 more memory than is free (about 0.7 GiB per order per million samples of
 the longest run) it is refused with the reason. 0, the default, is the first difference. The sidecar's
 `prewhitening` lists what each decimation level used. It is an expert

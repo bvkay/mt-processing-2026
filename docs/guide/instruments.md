@@ -95,14 +95,25 @@ sites:
   (the Filter Data tab with a G5H window shown), none of G5's. Without
   them no filtered copy is built and a run reads G5H's raw archive, as the
   local or the remote.
+- `new_survey.py`, and "Add sites" on the Metadata tab, write this entry
+  for every Phoenix site folder that holds `.td_24k` files and has no burst
+  site yet, after the site's entry. Where `G5H` is taken, or a burst file
+  cannot be read or is not at 24000 Hz, they print a warning and write
+  none: declare it by hand. Check warns `burst_site_missing` for a site
+  left without one.
 - `scripts/ingest_site.py <survey.yaml> G5H` builds it from G5's folder, one
   run per burst. A last file that ends inside a burst loses that burst
-  (upstream 73).
-- Process burst sites with `process_intersite.py` and join the result to
-  the continuous record's with `merge_tensor_bands.py`:
+  (upstream 73). The archive holds every burst of the deployment (2194
+  bursts over 18.3 h at Kalkaroo, 1.76 GB) unless `--start` and `--end`
+  bound it ([commands.md](commands.md#ingest)).
+- The impedance: the Process tab runs `process_rr.py` on a burst pair
+  ([gui.md](gui.md#process)); without `--min-period` it starts at the
+  burst site's own shortest period, 1/6000 s with the Phoenix band
+  layout. It is practical only over a few hundred bursts (upstream 46).
+  `--prewhiten-ar` is refused for a burst site.
+- The tensors: process burst sites with `process_intersite.py` and join
+  the result to the continuous record's with `merge_tensor_bands.py`:
   [tensors.md](tensors.md#one-tensor-over-a-phoenix-receivers-whole-band).
-  `process_rr.py` is practical only over a few hundred bursts (upstream
-  46).
 
 ### Phoenix MTU-5A (`mtu5a`)
 

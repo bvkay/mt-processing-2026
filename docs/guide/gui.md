@@ -10,8 +10,9 @@ python -m mt_workbench surveys/<survey>/survey.yaml
 ```
 
 The console script `mt-workbench` does the same; without a survey file the
-window opens empty. A tab shows data, edits one of the survey's YAML
-files, or queues a script
+window opens empty. It shows ten tabs, Metadata to View tensors; the
+Stacks tab is hidden ([Stacks](#stacks) says how to show it). A tab shows
+data, edits one of the survey's YAML files, or queues a script
 ([commands.md](commands.md)). Jobs run one at a time, and the Process tab
 lists them.
 
@@ -31,7 +32,8 @@ column is red for an open input and yellow for a saturated channel.
   survey (both empty unless needed), and an optional site table. It runs
   `new_survey.py` ([commands.md](commands.md#make-a-survey)) and opens the
   survey it writes. For a survey that exists it runs nothing: open it and
-  press "Add sites".
+  press "Add sites". A Phoenix site folder with burst files also gets its
+  burst site `<site>H`, a row of its own.
 - **Edit** a cell by double-click. "Import site table..." fills cells from
   a CSV or XLSX and keeps a position a site already has. A value typed
   equal to the usual one in `defaults:` removes the site's own key.
@@ -41,12 +43,15 @@ column is red for an open input and yellow for a saturated channel.
   it is read-only, Save says so after about two seconds: close that
   program or clear the flag, and save again.
 - **Add sites** adds an entry for each site folder that has none (a greyed
-  row). It asks first with their names, runs `new_survey.py` again and
+  row), and the burst site of each Phoenix site that has none yet. It asks
+  first with their names ("Add 2 burst site(s): E7_repeatH, RR_201201H?
+  Nothing else in the file changes."), runs `new_survey.py` again and
   changes nothing else. Save the table's edits first. A second deployment
   of a station goes in a folder of its own, such as `SA106_2`.
 - **Check** lists what stops an ingest (STOP, red) and what to look at
   (WARN, yellow), one row per site and finding, as `check_survey.py`
-  prints it. Double-click a row to select its site.
+  prints it. Double-click a row to select its site. `burst_site_missing`
+  means a Phoenix site has burst files and no burst site: press Add sites.
 - **Ex and Ey swapped** and **Hx and Hy swapped** are tick boxes for a site
   whose two electric lines, or two horizontal coils, were connected to each
   other's inputs (`swap_e`, `swap_h`: [instruments.md](instruments.md)).
@@ -77,6 +82,13 @@ full sample rate, and the same window on the next three tabs. "Build MTH5"
 ingests a site with no archive yet. "Use visible range as processing
 window" sends the zoomed range to the Process tab.
 
+A burst site's windows last 0.5 h and hold 60 bursts of 2 s each (the last
+one fewer); the line at the top of the tab counts the gaps between them.
+"Build MTH5" on a burst site builds the raw archive of every burst of the
+deployment (1.76 GB for the 18.3 h of a Kalkaroo MTU-5C, over 6 GB for a
+137 h MTU-8A record); to keep a few hours, run `ingest_site.py` with
+`--start` and `--end` ([commands.md](commands.md#ingest)).
+
 ## Spectra, Spectrogram and Coherence
 
 Three views of the loaded window: Spectra (By with Ex and Bx with Ey, the
@@ -85,12 +97,21 @@ channel) and Coherence (whether the window has signal, and whether the
 remote chosen there sees the same field). Whole-record figures come from
 `scripts/site_qc.py` and `scripts/psd_qc.py`.
 
+On a burst window, Spectra draws the mean of the bursts' own spectra (the
+title says "mean of 60 bursts' own spectra ...") and Spectrogram one
+column per burst.
+
 ## Filter Data
 
 Build a site's filter list (Add, Remove, Move up, Move down), compare raw
 and filtered on the loaded window, then "Save filters.yaml". Filters go
 into a filtered copy of the archive, built when a run needs it; the raw
 archive stays as recorded. The filter kinds: [products.md](products.md).
+
+A burst site takes none of its recorded site's filters: its list is the one
+saved with one of its own windows shown, empty by default. "Copy to
+sites..." lists the burst sites too: do not tick them for a recorded site's
+list.
 
 ## Cross-powers
 
@@ -121,7 +142,10 @@ Choose the Processing type, the station, the remote reference and the
 window, press "Add to queue", then "Run queue": adding and running are two
 steps. The station box lists every raw folder and every declared site with
 an archive ("A01  (archive)": no raw folder found, processed from its
-archive); an observatory is a remote only.
+archive); an observatory is a remote only. A burst site is listed once its
+archive is built, as "E7_repeatH  (bursts of E7_repeat, 24000 Hz)"; with no
+remote of its own, the remote is preset to the burst site of its recorded
+site's remote, which also needs its archive.
 
 | Processing type | "Add to queue" runs |
 |---|---|
@@ -130,9 +154,15 @@ archive); an observatory is a remote only.
 | Magnetic tensor, B to B | `process_intersite.py --kind magnetic`, the station's hx, hy on the base's |
 
 For MT, a band option is passed only when moved off the survey's
-`processing:` value. "use declared filters" off adds `--no-filters`, "apply
+`processing:` value. For a station faster than the survey, such as a burst
+site, the Min period box shows the site's own shortest period instead
+(0.00016667 s for a Phoenix burst site), and `--min-period` is passed only
+when it is changed. "use declared filters" off adds `--no-filters`, "apply
 masks.yaml" off adds `--no-masks`, and the engine `mantle` applies no
-masks.
+masks. For a burst site with no filters of its own, the "... declares:"
+line reads "none (raw archive: a burst site takes none of <site>'s
+filters)"; nothing needs unticking. What each option does:
+[run_options.md](run_options.md).
 Where MANTLE is not installed, the engine `mantle` is listed greyed out
 and cannot be chosen.
 
@@ -157,7 +187,9 @@ EDIs of `reference_edis.yaml`. Tick rows to overlay them; Quick view steps
 through the list with the arrow keys. Plot adds the phase tensor or the
 tipper (disabled when the sites declare no hz channel). Phase "-180 to 180
 deg" shows the yx phase where it sits, so a mode out of its quadrant is
-seen. A MANTLE product adds its verdict strip and "MANTLE notes...".
+seen. A MANTLE product adds its verdict strip and "MANTLE notes...". A
+burst EDI ends near 0.15 s, so its run's quadrant check is "not judged":
+tick it with the same site's continuous EDI and see where they meet.
 
 ## View tensors
 
