@@ -12,7 +12,9 @@ cleaned time series and the filtered PSD can be compared with the raw ones.
   function ingest calls, on four threads. `mt_workbench.timefreq.psd_ladder` then
   runs on the raw and the filtered arrays, one float32 copy and one thread
   per channel, as on the Spectra tab. The raw ladder is computed once per
-  window and reused.
+  window and reused. On a burst site's window (`Survey.bursts_parent`) both
+  spectra are, as on the Spectra tab, the mean of the bursts' own spectra
+  (`mt_workbench.timefreq.burst_psd`), not the gated record's.
 * `FilterPreview` runs one `PreviewWorker` at a time. The latest request
   wins and a result that is no longer the latest is dropped, as in
   `segment_store`. For a `replace` filter whose donor has an archive, the
@@ -39,7 +41,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QThread, Signal
 
 from mt_workbench.noise import apply_filters_arrays
-from mt_workbench.timefreq import psd_ladder
+from mt_workbench.timefreq import burst_psd, psd_ladder
 from mt_workbench.gui import theme
 from mt_workbench.gui.segment import REMOTE_COMPS, load_segment
 
@@ -69,19 +71,24 @@ class PreviewResult:
     elapsed_s: float
 
 
-def ladder(arrays: dict, segment) -> list:
+def ladder(arrays: dict, segment, bursts: bool = False) -> list:
     """Compute the PSD ladder of every channel and merge it stage by stage.
 
     Each channel runs `psd_ladder` on its own float32 copy in its own thread.
+    With `bursts` the stages are `burst_psd`'s: the mean of the bursts' own
+    spectra, as the Spectra tab draws a burst window.
 
     Args:
         arrays (dict): Channel name to samples.
         segment: The `Segment` giving the gaps and sample rate.
+        bursts (bool): The window is a burst site's.
 
     Returns:
         list: (sample rate, frequencies, {channel: PSD}) per ladder stage.
     """
     comps = theme.channel_order(arrays)
+    if bursts:
+        return burst_psd(arrays, segment.gaps, segment.sample_rate, comps)[0]
 
     def one(comp):
         return psd_ladder({comp: np.array(arrays[comp], dtype="float32")}, segment.gaps,
@@ -98,7 +105,7 @@ def ladder(arrays: dict, segment) -> list:
     return stages
 
 
-def compute_preview(segment, filters, donors=None, raw_stages=None, notes=()) -> PreviewResult:
+def compute_preview(segment, filters, donors=None, raw_stages=None, notes=(), bursts=False) -> PreviewResult:
     """Filter a window and compute the raw and filtered PSD ladders.
 
     Args:
@@ -108,19 +115,21 @@ def compute_preview(segment, filters, donors=None, raw_stages=None, notes=()) ->
         raw_stages (list | None): Raw ladder from an earlier call on the same
             window; computed when None.
         notes: Extra provenance lines placed first.
+        bursts (bool): The window is a burst site's: both spectra are the
+            mean of its bursts' own (`ladder`).
 
     Returns:
         PreviewResult: The preview.
     """
     t0 = time.time()
     if raw_stages is None:
-        raw_stages = ladder(segment.arrays, segment)
+        raw_stages = ladder(segment.arrays, segment, bursts)
     filtered, filtered_stages, lines = None, None, list(notes)
     if filters:
         out, provenance = apply_filters_arrays(segment.arrays, segment.sample_rate, filters,
                                                tag=segment.station, donors=donors, workers=WORKERS)
         filtered = {c: np.asarray(a, dtype="float32") for c, a in out.items()}
-        filtered_stages = ladder(filtered, segment)
+        filtered_stages = ladder(filtered, segment, bursts)
         lines += provenance
     return PreviewResult(segment, list(filters), filtered, raw_stages, filtered_stages, lines, time.time() - t0)
 
@@ -136,10 +145,10 @@ class PreviewWorker(QThread):
     result = Signal(int, object)  # (serial, PreviewResult)
     failed = Signal(int, str)
 
-    def __init__(self, serial, segment, filters, reads, raw_stages, survey_name, parent=None):
+    def __init__(self, serial, segment, filters, reads, raw_stages, survey_name, parent=None, bursts=False):
         super().__init__(parent)
         self.serial, self.segment, self.filters = serial, segment, filters
-        self.reads, self.raw_stages, self.survey = reads, raw_stages, survey_name
+        self.reads, self.raw_stages, self.survey, self.bursts = reads, raw_stages, survey_name, bursts
 
     def run(self) -> None:
         """Read donors on the window's sample grid, then compute the preview."""
@@ -157,7 +166,7 @@ class PreviewWorker(QThread):
                 else:
                     notes.append(f"donor {site} is not on this window's sample grid")
             self.loaded.emit()
-            out = compute_preview(seg, self.filters, donors, self.raw_stages, notes)
+            out = compute_preview(seg, self.filters, donors, self.raw_stages, notes, self.bursts)
         except Exception as exc:  # a bad cutoff, a donor archive busy
             self.loaded.emit()
             self.failed.emit(self.serial, f"{type(exc).__name__}: {exc}")
@@ -216,7 +225,8 @@ class FilterPreview(QObject):
             return  # `changed` calls this again
         self._pending = None
         raw = self._raw[1] if self._raw is not None and self._raw[0] is segment else None
-        thread = PreviewWorker(serial, segment, filters, reads, raw, self.state.survey.name, self)
+        bursts = bool(self.state.survey.bursts_parent(segment.station))  # the Spectra tab's mean of bursts
+        thread = PreviewWorker(serial, segment, filters, reads, raw, self.state.survey.name, self, bursts)
         thread.loaded.connect(lambda: self.state.archive_lock.release(self))
         thread.result.connect(self._on_result)
         thread.failed.connect(self._on_failed)

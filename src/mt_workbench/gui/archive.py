@@ -34,7 +34,8 @@ channel choice, with the archive's modification time and size, and returns
 the kept Grid while both are unchanged, without opening the file. The Time
 Series tree and the window chooser read the same grid many times. An
 edit of the archive that keeps both its size and its modification time is
-not seen.
+not seen. `kept_grid` gives the kept Grid, or None, and never opens the
+file.
 
 `read_span` returns the grid's span alone (its first sample and one past its
 last) from the HDF5 attributes `load_grid` builds the grid from: the runs'
@@ -270,6 +271,26 @@ def load_grid(mth5_path: str | Path, survey_name: str, station: str, comps=None)
         with _KEPT_LOCK:
             _KEPT[key] = (before, grid)
     return grid
+
+
+def kept_grid(mth5_path: str | Path, survey_name: str, station: str, comps=None) -> Grid | None:
+    """Return the Grid `load_grid` keeps for the archive as it is now, or None; no file is opened.
+
+    Args:
+        mth5_path (str | Path): The MTH5 file.
+        survey_name (str): Survey name inside the MTH5.
+        station (str): Station name.
+        comps (list[str] | None): The channel choice of the `load_grid` call.
+
+    Returns:
+        Grid | None: The kept Grid, shared (not to be changed); None when
+        none is kept for the file's modification time and size.
+    """
+    resolved = Path(mth5_path).resolve()
+    stamp = _stamp(resolved)
+    with _KEPT_LOCK:
+        kept = _KEPT.get((str(resolved), survey_name, station, None if comps is None else tuple(comps)))
+    return kept[1] if stamp is not None and kept is not None and kept[0] == stamp else None
 
 
 def _read_grid(mth5_path: str | Path, survey_name: str, station: str, comps) -> Grid:

@@ -25,6 +25,15 @@ Tests a site's filter list on a loaded window and declares it in
    and how long it took. A channel unticked under "Show" is removed from
    both views.
 
+A burst site (`Survey.bursts_parent`) asks first: Save of a non-empty list
+under its name opens one question, No by default, naming the site, the
+bursts its archive holds (when its grid is kept, `archive.kept_grid`) and
+that every later run that uses declared filters builds its filtered copy
+one burst at a time (37 to 49 s a burst measured on 7 Dec 2026: about 22 h
+for 2194 bursts). "Copy to sites..." marks the burst sites and leaves them
+out of "Select all". The preview of a burst window draws, as the Spectra
+tab does, the mean of its bursts' own spectra (`filter_preview`).
+
 Saving rewrites the file with `yaml.safe_dump(sort_keys=False)`, keeping the
 leading comment block and every other site's entry and dropping this site's
 key when its list is empty. The survey is then reopened, and the loaded
@@ -53,6 +62,7 @@ from PySide6.QtWidgets import (
 )
 
 from mt_workbench.gui import theme
+from mt_workbench.gui.archive import kept_grid
 from mt_workbench.ingest import variant_ready
 from mt_workbench.survey import INSTRUMENTS
 from mt_workbench.gui.copy_filters import CopyFiltersDialog
@@ -338,9 +348,35 @@ class FiltersTab(QWidget):
         if path is None or not site:
             QMessageBox.warning(self, "No site", "Open a survey and pick a site first.")
             return False
+        if not self._burst_save_confirmed(site):
+            return False
         _write_filters(path, {site: self.entries})
         self._reopen(site, selection)
         return True
+
+    def _burst_save_confirmed(self, site: str) -> bool:
+        """Ask before declaring filters under a burst site; True to save (any other site, or an empty list).
+
+        The question names the site, the bursts its archive holds when its
+        grid is kept (`archive.kept_grid`, no file opened), and that every
+        later run that uses declared filters builds its filtered copy one
+        burst at a time. No is the default.
+        """
+        survey = self.state.survey
+        parent = survey.bursts_parent(site) if survey is not None else None
+        if not parent or not self.entries:
+            return True
+        archive = self.state.archive_path(site)
+        grid = kept_grid(archive, survey.name, site) if archive is not None else None
+        held = f"Its archive holds {len(grid.runs)} bursts. " if grid is not None else ""
+        answer = QMessageBox.question(
+            self, "Save filters for a burst site",
+            f"{site} is a burst site of {parent}. {held}With filters declared under {site}, every later run "
+            f"that uses declared filters first builds a filtered copy of {site}'s archive one burst at a "
+            f"time, which takes hours for a deployment of thousands of bursts.\n\nSave the filters under {site}?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        return answer == QMessageBox.Yes
 
     def _reopen(self, site: str, selection) -> None:
         """Reload the survey, then restore `site` and `selection`, if any."""
@@ -362,7 +398,8 @@ class FiltersTab(QWidget):
         if not site or survey is None or path is None or not self.entries:
             return
         others = {s: (survey.site(s).filters or []) for s in self.state.all_sites() if s != site}
-        dialog = CopyFiltersDialog(site, self.entries, others, self)
+        dialog = CopyFiltersDialog(site, self.entries, others, self,
+                                   bursts={s for s in others if survey.bursts_parent(s)})
         accepted = dialog.exec() == QDialog.Accepted
         dialog.deleteLater()  # remove the closed dialog, since the next one is found by type
         if not accepted:
