@@ -132,7 +132,7 @@ from .instruments import (  # noqa: F401
 from .noise import apply_filters_arrays
 from .products import H_TILT_PREFIX, ROT_H_PARTS_PREFIX, ROT_H_PREFIX, apply_site_frame, parse_h_tilt, parse_rot_h_part
 from .survey import SiteConfig, Survey, distance_km
-from .timefreq import _attr_text, _real_runs, _real_runs_h5
+from .timefreq import _NULL_TIME, _attr_text, _real_runs, _real_runs_h5, _recorded_channels, _run_period, _utc
 from .timeindex import ns_array
 
 
@@ -776,6 +776,416 @@ def _donor_channel(survey: Survey, donor_site: str, comp: str, t0, n: int, fs: f
         m.close_mth5()
 
 
+def _donor_channel_h5(survey: Survey, donor_site: str, comp: str, t0, n: int, fs: float, tag: str,
+                      opened: dict) -> np.ndarray:
+    """Read a donor channel for a `replace` filter from the donor's raw archive, with h5py.
+
+    The same read, checks and messages as `_donor_channel`, for
+    `_write_burst_variant`: the donor's archive is opened read-only once per
+    build (kept in `opened`, which the caller closes) and its runs listed
+    once (`_real_runs_h5`), where `_donor_channel` opens it through mth5 for
+    every run, reading the station's whole run list each time.
+
+    Args:
+        survey (Survey): The survey.
+        donor_site (str): Donor site name.
+        comp (str): Channel component.
+        t0 (pd.Timestamp): Time of the first sample.
+        n (int): Number of samples.
+        fs (float): Sample rate in Hz.
+        tag (str): Label for error messages.
+        opened (dict): ``{donor_site: (h5py.File, station group, runs)}``,
+            filled on first use.
+
+    Returns:
+        np.ndarray: `n` raw counts.
+
+    Raises:
+        FileNotFoundError: If the donor has no raw archive.
+        ValueError: As `_donor_channel`.
+    """
+    if donor_site not in opened:
+        path = default_archive_path(survey, donor_site)
+        if not path.exists():
+            raise FileNotFoundError(f"{tag}: replace donor {donor_site} has no raw archive at {path}; "
+                                    f"ingest it first")
+        handle = h5py.File(path, mode="r")
+        surveys = handle["Experiment/Surveys"]
+        group = surveys[next(iter(surveys))]["Stations"][donor_site]
+        opened[donor_site] = (handle, group, _real_runs_h5(group))
+    _handle, group, runs = opened[donor_site]
+    t1 = t0 + pd.Timedelta(seconds=(n - 1) / fs)
+    best = next((r for r, start, end in runs if start <= t0 and end >= t1), None)
+    if best is None:
+        raise ValueError(f"{tag}: replace donor {donor_site} has no run covering {t0} .. {t1}")
+    ch = group[best][comp]
+    ch_fs = float(ch.attrs["sample_rate"])
+    if abs(ch_fs - fs) > 1e-9 * fs:
+        raise ValueError(f"{tag}: replace donor {donor_site} {comp} is {ch_fs:g} Hz, not {fs:g} Hz")
+    from mt_metadata.common.mttime import MTime
+
+    # the start as mth5's channel metadata gives it to `_donor_channel`, MTime's reading included
+    ch_start = pd.Timestamp(str(MTime(time_stamp=_attr_text(ch.attrs["time_period.start"]))))
+    offset = (t0 - ch_start).total_seconds() * fs
+    i0 = int(round(offset))
+    if abs(offset - i0) > 1e-3:
+        raise ValueError(
+            f"{tag}: replace donor {donor_site} {comp}'s run starts {offset - i0:+.4f} samples off the "
+            f"target's grid; GPS timing assumption violated, investigate before building the variant"
+        )
+    data = np.asarray(ch[i0:i0 + n])
+    if data.shape[0] != n:
+        raise ValueError(f"{tag}: replace donor {donor_site} {comp}'s run is short by {n - data.shape[0]} "
+                         f"sample(s) for this window")
+    return data
+
+
+def _run_channels(run: h5py.Group) -> list[str]:
+    """Return a run group's channel datasets in group order, as mth5's `RunGroup.to_runts` lists them."""
+    return [name for name, obj in run.items() if name != "summary" and isinstance(obj, h5py.Dataset)]
+
+
+def _copy_attrs(source, target) -> None:
+    """Copy every attribute of an HDF5 object onto another, with its stored type, shape and value.
+
+    Each attribute is read as stored and created on `target` with the same
+    HDF5 type and dataspace, through h5py's low-level calls: the stored text
+    of an object reference (mth5 stores ``hdf5_reference`` as text) is kept
+    as it is, and the copy costs a fraction of ``target.attrs[name] =
+    source.attrs[name]``, which converts each value through numpy.
+    """
+    for name in source.attrs:
+        key = name.encode("utf-8")
+        attr = h5py.h5a.open(source.id, key)
+        space = attr.get_space()
+        copy = h5py.h5a.create(target.id, key, attr.get_type(), space)
+        if space.get_simple_extent_type() != h5py.h5s.NULL:
+            value = np.empty(attr.shape, dtype=attr.dtype)
+            attr.read(value)
+            copy.write(value)
+
+
+def _one_to_one(group: h5py.Group, runs: list) -> str | None:
+    """Say why the runs of a raw archive cannot be copied channel for channel; None when they can.
+
+    mth5's `RunGroup.to_runts` puts a run's channels on one time index, and
+    a channel that starts later or holds fewer samples than the others comes
+    back padded, and `from_runts` adds to the run's recorded channels any
+    channel they do not list. `_write_burst_variant` copies each channel as
+    stored, which is the same file only when every channel of a run is
+    one-dimensional, starts at the same stored time and holds the same number
+    of samples at the same stored rate, and the run lists the channels it
+    holds, as the burst ingest writes them.
+    """
+    for run_id, _start, _end in runs:
+        run = group[run_id]
+        names = _run_channels(run)
+        if not names:
+            return f"run {run_id} holds no channel"
+        keys = {(run[c].shape, _attr_text(run[c].attrs.get("time_period.start", "")),
+                 float(run[c].attrs.get("sample_rate", 0.0))) for c in names}
+        if len(keys) != 1 or len(next(iter(keys))[0]) != 1:
+            return f"the channels of run {run_id} differ in start, length or rate"
+        listed = _recorded_channels(run.attrs)
+        if listed is None or sorted(listed) != sorted(names):
+            return f"run {run_id} lists the channels {listed} and holds {names}"
+    return None
+
+
+def _run_filter_objects(channels: dict) -> list:
+    """Return the filter objects `RunGroup.from_runts` adds to the survey's filters for one run, in order.
+
+    `RunGroup.to_runts` reads each channel's `channel_response` (the
+    channel's filters, numbered by their place in its chain) and mt_timeseries'
+    `RunTS` keeps one object per filter name, the last channel's that names
+    it; each channel of the RunTS then names the objects of that dictionary
+    (a name it cannot find is left out), and `from_runts` adds them channel
+    by channel. A filter that two chains share is therefore numbered by its
+    place in the later chain (``phoenix_mv_to_v`` is stage 2 of ex and stage
+    3 of hx: 3).
+
+    Args:
+        channels (dict): The run's channel datasets, in `_run_channels` order.
+
+    Returns:
+        list: The filter objects, one per channel's filter, in the order
+        `from_runts` adds them.
+    """
+    from mth5.groups import AuxiliaryDataset, ElectricDataset, MagneticDataset
+
+    classes = {"electric": ElectricDataset, "magnetic": MagneticDataset, "auxiliary": AuxiliaryDataset}
+    shared, read = {}, []
+    for channel in channels.values():
+        dataset = classes[_attr_text(channel.attrs["mth5_type"]).lower()](channel)
+        for f in dataset.channel_response.filters_list:
+            shared[f.name] = f
+        read.append(dataset)
+    out = []
+    for dataset in read:
+        md = dataset.metadata
+        names = [f.name for f in md.filters] if getattr(md, "filters", None) else []
+        out += [shared[name] for name in names if name in shared]
+    return out
+
+
+def _sort_recorded_channels(run: h5py.Group) -> None:
+    """Write a run's ``channels_recorded_*`` lists in sorted order, as `from_runts` writes them.
+
+    mth5 writes the run's metadata after mt_metadata has rebuilt the lists
+    from the run's channels (`Run.update_channels_recorded`, sorted), where
+    the burst ingest stores them in the order of the receiver's channel
+    folders (``["hy", "hx"]`` at a site whose hy coil is on the lower
+    folder). A list already in order is left as stored.
+    """
+    for kind in ("electric", "magnetic", "auxiliary"):
+        name = f"channels_recorded_{kind}"
+        if name in run.attrs:
+            listed = _recorded_channels({name: run.attrs[name]})
+            if listed is not None and listed != sorted(listed):
+                run.attrs[name] = json.dumps(sorted(listed))
+
+
+def _variant_station_metadata(station_group):
+    """Return a station's metadata as mth5's station getter gives it, from the run groups' attributes.
+
+    mth5's `StationGroup.metadata` reads the station's attributes, then each
+    run through `RunGroup.metadata` (its channels read from their datasets)
+    and adds it with mt_metadata `Station.add_run`, which recomputes the
+    station's period over every run held: a cost in the square of the run
+    count (165 s for the 2194 runs of a burst site, upstream issue 85). The
+    getter changes the attributes read only where they disagree with the
+    runs: it widens the period to cover every run's, sets the run list to
+    the stored list followed by the runs it lacks, and the recorded channels
+    to the runs' when the stored list holds fewer. When the stored run list
+    is the run groups' ids in group order, the stored period covers every
+    run's period (`_run_period`, the period the run getter gives) and the
+    stored channels are the channels the runs hold and list, the attributes
+    read are returned as they are: the case of every archive the burst
+    ingest writes. Otherwise each run group, in group order, is added as a
+    run holding its id, its period and its recorded channels, without an
+    update, and the station is updated once after the last run; the period
+    only widens and the run list follows the runs, so the result is the
+    same. Both forms were checked against the getter (`to_dict`) on the
+    synthetic archives of tests/variant_fast_unit.py and on two Phoenix
+    burst sites.
+
+    Args:
+        station_group: The mth5 station group of the raw archive, open for
+            reading, as `MTH5.get_station` returns it (its attributes read,
+            its metadata getter not called).
+
+    Returns:
+        mt_metadata.timeseries.Station: The metadata.
+    """
+    from mt_metadata.timeseries import Run
+
+    meta = station_group._metadata
+    defaults = [name.lower() for name in station_group._default_subgroup_names]
+    runs = []
+    for key, run in station_group.hdf5_group.items():
+        if key.lower() in defaults or not isinstance(run, h5py.Group):
+            continue
+        attrs = run.attrs
+        if _attr_text(attrs.get("mth5_type", "")).lower() == "run":
+            listed = {}
+            for kind in ("electric", "magnetic", "auxiliary"):
+                name = f"channels_recorded_{kind}"
+                listed[kind] = _recorded_channels({name: attrs[name]} if name in attrs else {})
+            runs.append((_attr_text(attrs["id"]), _run_period(run), listed, set(_run_channels(run))))
+    starts = [start for _id, (start, _end), _l, _c in runs if start != _NULL_TIME]
+    ends = [end for _id, (_start, end), _l, _c in runs if end != _NULL_TIME]
+    held = set().union(*(chans for _id, _p, _l, chans in runs))
+    named = set().union(*(set(names or []) for _id, _p, listed, _c in runs for names in listed.values()))
+    stored_start, stored_end = _utc(str(meta.time_period.start)), _utc(str(meta.time_period.end))
+    if (starts and ends and list(meta.run_list) == [run_id for run_id, *_rest in runs]
+            and _NULL_TIME not in (stored_start, stored_end)
+            and stored_start <= min(starts) and stored_end >= max(ends)
+            and held == named == set(meta.channels_recorded or [])):
+        return meta
+    for run_id, (start, end), listed, _chans in runs:
+        light = Run(id=run_id)
+        light.time_period.start, light.time_period.end = start.isoformat(), end.isoformat()
+        for kind, names in listed.items():
+            setattr(light, f"channels_recorded_{kind}", names or [])
+        meta.add_run(light, update=False)
+    meta.update_all()
+    return meta
+
+
+def _write_burst_variant(survey: Survey, site_name: str, raw_path: Path, tmp_path: Path, filters: list[dict],
+                         head: str, workers: int, chunk_workers: int, started: float) -> int | None:
+    """Write a burst site's filtered copy with h5py, at the cost of the filtering.
+
+    The file is the one the mth5 route of `build_variant` writes (each run
+    read with `RunGroup.to_runts` and written with `RunGroup.from_runts`),
+    which for a station of thousands of runs costs minutes a run: mth5 hands
+    every channel of every run a station metadata holding all the runs of
+    the station (upstream issue 85). Here mth5 writes what does not grow with
+    the runs: the file, the survey, the station and its auxiliary groups,
+    the station's metadata (`_variant_station_metadata` in place of the
+    getter, then mth5's own `metadata.update` and `write_metadata`), the
+    survey's filters (`FiltersGroup.add_filter` on the objects
+    `_run_filter_objects` gives, for each run whose channels' filter records
+    have not been seen in an earlier run, in the order of the runs; the
+    first of a name stays), and the summary tables on closing. Each run is
+    copied with h5py (`_copy_attrs`): the run group's and each channel's
+    attributes as stored, the run's recorded channels in sorted order
+    (`_sort_recorded_channels`), the run's comment set to `head` and the
+    filter provenance lines, and each channel's samples, filtered by
+    `apply_filters_arrays` from the stored samples at the run's stored
+    rate, in a dataset made as mth5's `add_channel` makes it (the type of
+    the filtered samples, float64 for a channel a filter changed; chunked,
+    resizable, the station's dataset options). tests/variant_fast_unit.py
+    compares the two files object by object.
+
+    Args:
+        survey (Survey): The survey.
+        site_name (str): The burst site.
+        raw_path (Path): Its raw archive.
+        tmp_path (Path): The file to write.
+        filters (list of dict): The site's declared filters.
+        head (str): The run comment before the provenance lines.
+        workers (int): Threads per filter.
+        chunk_workers (int): Threads for the time chunks of `mains`.
+        started (float): `time.perf_counter` at the start of the build,
+            for the progress lines.
+
+    Returns:
+        int or None: The runs written; None, with nothing written, when
+        the runs cannot be copied channel for channel (`_one_to_one`, said
+        in the log): the caller then uses `_write_variant_mth5`.
+
+    Raises:
+        ValueError: If the raw archive has no real run.
+    """
+    from mth5.groups import FiltersGroup
+
+    donor_sites = _donor_sites(filters)
+    opened: dict = {}
+    m_in = MTH5()
+    m_in.open_mth5(raw_path, mode="r")
+    try:
+        station_in = m_in.get_station(site_name, survey=m_in.surveys_group.groups_list[0])
+        group_in = station_in.hdf5_group
+        runs = _real_runs_h5(group_in)
+        if not runs:
+            raise ValueError(f"{site_name}: {raw_path.name} has no real run to filter")
+        why = _one_to_one(group_in, runs)
+        if why:
+            logger.warning(f"{site_name}: {why}; the filtered copy is written through mth5, run by run")
+            return None
+        m_out = MTH5(file_version="0.2.0")
+        m_out.open_mth5(tmp_path, mode="w")
+        try:
+            m_out.add_survey(survey.name)
+            station_out = m_out.add_station(site_name, survey=survey.name)
+            station_out.metadata.update(_variant_station_metadata(station_in))
+            station_out.write_metadata()
+            group_out = station_out.hdf5_group
+            options = station_out.dataset_options
+            filters_out = FiltersGroup(group_out.parent.parent["Filters"])
+            records = set()
+            progress = _Progress(site_name, len(runs), started)
+            for k, (run_id, t0, _t1) in enumerate(runs, 1):
+                run_in = group_in[run_id]
+                comps = _run_channels(run_in)
+                channels_in = {c: run_in[c] for c in comps}
+                record = tuple(tuple(sorted((key, _attr_text(channel.attrs[key])) for key in channel.attrs
+                                            if key.startswith("filter"))) for channel in channels_in.values())
+                if record not in records:  # a run of the same filter records adds no name the group lacks
+                    records.add(record)
+                    for f in _run_filter_objects(channels_in):
+                        filters_out.add_filter(f)
+                arrays = {c: channel[()] for c, channel in channels_in.items()}
+                fs = float(run_in.attrs["sample_rate"])
+                n = arrays[comps[0]].shape[0]
+                donors = {}
+                for donor in donor_sites:
+                    needed = [c for spec in filters if "replace" in spec
+                              for c, d in (spec["replace"] or {}).items() if str(d) == donor]
+                    if needed:
+                        donors[donor] = {c: _donor_channel_h5(survey, donor, c, t0, n, fs, site_name, opened)
+                                         for c in needed}
+                out, lines = apply_filters_arrays(arrays, fs, filters, tag=site_name, donors=donors,
+                                                  workers=workers, chunk_workers=chunk_workers)
+                run_out = group_out.create_group(run_id)
+                _copy_attrs(run_in, run_out)
+                _sort_recorded_channels(run_out)
+                run_out.attrs["comments"] = head + "; then ".join(lines)
+                for comp in comps:
+                    data = arrays[comp] if np.may_share_memory(out[comp], arrays[comp]) else out[comp]
+                    channel = run_out.create_dataset(comp, data=data, dtype=data.dtype,
+                                                     chunks=None if data.size < 1024 else True, maxshape=(None,),
+                                                     **options)
+                    _copy_attrs(channels_in[comp], channel)
+                progress.step(k, run_id, len(lines))
+        finally:
+            m_out.close_mth5()
+    finally:
+        m_in.close_mth5()
+        for handle, _group, _runs in opened.values():
+            handle.close()
+    return len(runs)
+
+
+def _write_variant_mth5(survey: Survey, site_name: str, raw_path: Path, tmp_path: Path, filters: list[dict],
+                        head: str, workers: int, chunk_workers: int, started: float) -> int:
+    """Write a site's filtered copy through mth5, each run read with `to_runts` and written with `from_runts`.
+
+    The route of every site but a burst site (`_write_burst_variant`); the
+    arguments are that function's.
+
+    Returns:
+        int: The runs written.
+
+    Raises:
+        ValueError: If the raw archive has no real run.
+    """
+    m_in = MTH5()
+    m_in.open_mth5(raw_path, mode="r")
+    try:
+        survey_name_in = m_in.surveys_group.groups_list[0]
+        station_in = m_in.get_station(site_name, survey=survey_name_in)
+        runs = _real_runs(station_in)
+        if not runs:
+            raise ValueError(f"{site_name}: {raw_path.name} has no real run to filter")
+        donor_sites = _donor_sites(filters)
+
+        m_out = MTH5(file_version="0.2.0")
+        m_out.open_mth5(tmp_path, mode="w")
+        try:
+            m_out.add_survey(survey.name)
+            station_out = m_out.add_station(site_name, survey=survey.name)
+            station_out.metadata.update(station_in.metadata)
+            station_out.write_metadata()
+            progress = _Progress(site_name, len(runs), started)
+            for k, (run_id, t0, _t1) in enumerate(runs, 1):
+                run = station_in.get_run(run_id).to_runts()
+                comps = list(run.dataset.data_vars)
+                donors = {}
+                for donor in donor_sites:
+                    needed = [c for spec in filters if "replace" in spec
+                              for c, d in (spec["replace"] or {}).items() if str(d) == donor]
+                    if needed:
+                        donors[donor] = {c: _donor_channel(survey, donor, c, t0, run.dataset.time.size,
+                                                           run.sample_rate, site_name) for c in needed}
+                arrays = {c: run.dataset[c].data for c in comps}
+                out, lines = apply_filters_arrays(arrays, run.sample_rate, filters, tag=site_name,
+                                                  donors=donors, workers=workers, chunk_workers=chunk_workers)
+                for comp in comps:
+                    if not np.may_share_memory(out[comp], arrays[comp]):
+                        run.dataset[comp].data = out[comp]
+                run.run_metadata.comments.value = head + "; then ".join(lines)
+                run_group = station_out.add_run(run_id)
+                run_group.from_runts(run)
+                progress.step(k, run_id, len(lines))
+        finally:
+            m_out.close_mth5()
+    finally:
+        m_in.close_mth5()
+    return len(runs)
+
+
 # a filtered copy of more runs than this logs a progress line every _PROGRESS_S seconds, not one per run
 _PER_RUN_LINES = 100
 _PROGRESS_S = 10.0
@@ -819,9 +1229,12 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     (`_variant_record`: the raw archive's identity, taken before it is
     read, the coil-table hash the raw archive records, and each donor's
     identity), which `variant_ready` reads back. One
-    run's channel arrays are held in memory at a time. A copy of more than
-    100 runs logs a progress line every 10 s in place of a line per run. The
-    file is written
+    run's channel arrays are held in memory at a time. A burst site's copy
+    (`Survey.bursts_parent`) is written with h5py (`_write_burst_variant`),
+    every other site's, and a burst site's whose runs cannot be copied
+    channel for channel, through mth5 (`_write_variant_mth5`); the two write
+    the same file. A copy of more than 100 runs logs a progress line every
+    10 s in place of a line per run. The file is written
     under a ``.part`` name and moved into place when complete; when the
     variant it replaces is open in another program (Windows refuses the
     move), the ``.part`` file is deleted and `ArchiveHeldOpen` is raised.
@@ -885,54 +1298,19 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
     if chunk_workers is None:
         chunk_workers = os.cpu_count() or 1
     started = time.perf_counter()
-    m_in = MTH5()
-    m_in.open_mth5(raw_path, mode="r")
+    head = f"{_VARIANT_HASH_PREFIX}{h}; {record}; {_FILTERS_PREFIX}"
     try:
-        survey_name_in = m_in.surveys_group.groups_list[0]
-        station_in = m_in.get_station(site_name, survey=survey_name_in)
-        runs = _real_runs(station_in)
-        if not runs:
-            raise ValueError(f"{site_name}: {raw_path.name} has no real run to filter")
-        donor_sites = _donor_sites(filters)
-
-        m_out = MTH5(file_version="0.2.0")
-        m_out.open_mth5(tmp_path, mode="w")
-        try:
-            m_out.add_survey(survey.name)
-            station_out = m_out.add_station(site_name, survey=survey.name)
-            station_out.metadata.update(station_in.metadata)
-            station_out.write_metadata()
-            progress = _Progress(site_name, len(runs), started)
-            for k, (run_id, t0, _t1) in enumerate(runs, 1):
-                run = station_in.get_run(run_id).to_runts()
-                comps = list(run.dataset.data_vars)
-                donors = {}
-                for donor in donor_sites:
-                    needed = [c for spec in filters if "replace" in spec
-                             for c, d in (spec["replace"] or {}).items() if str(d) == donor]
-                    if needed:
-                        donors[donor] = {c: _donor_channel(survey, donor, c, t0, run.dataset.time.size,
-                                                            run.sample_rate, site_name) for c in needed}
-                arrays = {c: run.dataset[c].data for c in comps}
-                out, lines = apply_filters_arrays(arrays, run.sample_rate, filters, tag=site_name,
-                                                  donors=donors, workers=workers, chunk_workers=chunk_workers)
-                for comp in comps:
-                    if not np.may_share_memory(out[comp], arrays[comp]):
-                        run.dataset[comp].data = out[comp]
-                run.run_metadata.comments.value = (
-                    f"{_VARIANT_HASH_PREFIX}{h}; {record}; {_FILTERS_PREFIX}" + "; then ".join(lines)
-                )
-                run_group = station_out.add_run(run_id)
-                run_group.from_runts(run)
-                progress.step(k, run_id, len(lines))
-        finally:
-            m_out.close_mth5()
+        n_runs = None
+        if survey.bursts_parent(site_name):
+            n_runs = _write_burst_variant(survey, site_name, raw_path, tmp_path, filters, head, workers,
+                                          chunk_workers, started)
+        if n_runs is None:
+            n_runs = _write_variant_mth5(survey, site_name, raw_path, tmp_path, filters, head, workers,
+                                         chunk_workers, started)
     except BaseException:
         if tmp_path.exists():
             tmp_path.unlink()
         raise
-    finally:
-        m_in.close_mth5()
 
     # every run is written and both files are closed; os.replace is an atomic
     # rename on the same filesystem (POSIX and Windows), overwriting any
@@ -951,7 +1329,7 @@ def build_variant(survey: Survey, site_name: str, workers: int = 4, chunk_worker
         ) from exc
     took = time.perf_counter() - started
     size_mb = out_path.stat().st_size / 1e6
-    logger.info(f"{site_name}: built variant {out_path.name} ({len(runs)} run(s), {size_mb:.1f} MB) in {took:.1f} s")
+    logger.info(f"{site_name}: built variant {out_path.name} ({n_runs} run(s), {size_mb:.1f} MB) in {took:.1f} s")
 
     for other in (survey.workspace / "mth5").glob(f"{site_name}_f*.h5"):
         if other != out_path:
