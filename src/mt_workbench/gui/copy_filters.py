@@ -13,8 +13,9 @@ with the site's name beside a grey label of what that site declares now
 ("none", or `short_labels()` of its list, e.g. "notch, cp"). Below are
 "Select all" and "Clear" buttons, a Replace/Append radio pair and OK/Cancel.
 A burst site (`bursts`) is marked "(burst site)" beside its name and left
-out of "Select all": filters declared under it make every later run build
-its filtered copy one burst at a time, so it is ticked one by one.
+out of "Select all": filters declared under it make the next run that uses
+them build a filtered copy of its archive, about twice the archive's size
+on disk, so it is ticked one by one.
 `selected_sites()` and `append()` read the choice back; the Filter Data tab
 writes the files (`mt_workbench.gui.tabs.filters._write_filters`) and logs the
 change.
@@ -73,8 +74,9 @@ class CopyFiltersDialog(QDialog):
             row_layout.setContentsMargins(6, 2, 6, 2)
             check = QCheckBox(name, row)
             if name in self.bursts:
-                check.setToolTip("a burst site: filters declared under it make every later run build its "
-                                 "filtered copy one burst at a time; not ticked by Select all")
+                check.setToolTip("a burst site: filters declared under it make the next run that uses them "
+                                 "build a filtered copy of its archive (minutes, about twice the archive's size "
+                                 "on disk); not ticked by Select all")
             declared = QLabel(short_labels(others[name]) + ("   (burst site)" if name in self.bursts else ""), row)
             declared.setStyleSheet(f"color: {theme.DISABLED}")
             row_layout.addWidget(check)
