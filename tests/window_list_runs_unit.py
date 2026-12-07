@@ -30,6 +30,12 @@ Usage:
   - for any window of those records and any channel, the new `run_slices`
     yields other datasets (by name) or other slices than the old one, also
     when each dataset is half a second longer than its stored run end;
+  - on a 1000 Hz record whose first run's stored end lies 0.4 s before the
+    second window's start while its dataset is 0.5 s longer (so it reaches
+    0.1 s into that window), the new `run_slices` yields other slices than
+    the old one, or does not yield the 100 samples of that run in the
+    second window (the case is not the one meant): the one-second
+    allowance of `run_slices` is what opens that run;
   - the new `run_slices` opens more datasets than the runs that overlap the
     window plus 2, over all windows of the 2 h burst record (the old one
     opens every run for every window and fails here);
@@ -209,6 +215,20 @@ def main() -> int:
             tag = f", datasets {ex} samples past the run end" if ex else ""
             check(f"run_slices, {name}{tag}", not bad,
                   f"{len(window_spans(grid))} window(s) x {len(COMPS)} channels" + (f"; differ at {bad[:3]}" if bad else ""))
+
+    # a dataset reaching across a window's start beyond its stored run end: its stored end lies 0.4 s before
+    # the second 2 h window, its dataset is 0.5 s longer; only run_slices's one-second allowance opens it
+    grid, station = fake_grid(1000.0, [(0.0, 7_200_000 - 400), (3 * H, 600_000)], extra=500)
+    bad = []
+    for i_win, n_win in window_spans(grid):
+        for comp in COMPS:
+            if slices_of(run_slices, grid, station, comp, i_win, n_win) != slices_of(old_run_slices, grid, station,
+                                                                                 comp, i_win, n_win):
+                bad.append((i_win, comp))
+    second = slices_of(run_slices, grid, station, "ex", *window_spans(grid)[1])
+    reached = [(name, dst.stop - dst.start) for name, dst, _src in second if "/r00000/" in name]
+    check("run_slices, a dataset reaching 0.1 s into a window beyond its stored end", not bad and reached == [
+        ("/g/r00000/ex", 100)], f"differ at {bad[:3]}; first run in the second window: {reached}")
 
     fs, runs = RECORDS["2 h of 2 s bursts every 30 s"]
     grid, station = fake_grid(fs, runs)

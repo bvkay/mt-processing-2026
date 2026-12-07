@@ -27,7 +27,10 @@ site whose raw folder is not found is labelled with its kind, as
 ingests a site only when its archive is missing
 (`mt_workbench.ingest.ingest_site`). So a survey whose `data_root` is
 stale, or on a drive not plugged in, still lists the sites it has
-archives of.
+archives of. The station and remote lists are filled again when an archive
+is built, rebuilt or deleted (`State.archive_changed`), so a burst site
+built on the Time Series tab can be chosen at once; the station and the
+remote chosen are kept while they are still offered.
 
 Beside rows 3-5 are the site map (`site_map.SiteMap`), the stack recipe
 picker (`stack_builder.StackBuilder`) and the Products list. The timing
@@ -253,6 +256,7 @@ class ProcessTab(QWidget):
         self.state.masks_reader.ready.connect(self._describe_masks)
         self.state.archive_lock.changed.connect(self._lock_changed)  # a tensor press may wait for the lock
         self.state.survey_changed.connect(self._survey_opened)
+        self.state.archive_changed.connect(self._archive_changed)  # a burst site is listed once built
         self.window_bar.window_changed.connect(lambda _start, _end: self._choices_edited())
         self.options.tag_edit.textChanged.connect(lambda _text: self._choices_edited())
         self.options.filters_check.toggled.connect(lambda _on: self._choices_edited())
@@ -350,6 +354,40 @@ class ProcessTab(QWidget):
         self._fill_remotes()
         self._fill_bases()
         self._sites_changed()
+
+    def _archive_changed(self, site: str) -> None:
+        """Fill the station and remote lists again after an archive was built, rebuilt or deleted.
+
+        A burst or derived site, or a declared site whose raw folder is not
+        found, is listed only while its archive exists, so the lists are
+        filled again from `State.station_choices` and `State.remote_choices`.
+        The station and the remote chosen are kept while they are still
+        offered. The start of a job that builds the site's archive
+        (`JobRunner.ingesting`) changes nothing here: the end of the job
+        announces the archive again.
+
+        Args:
+            site (str): The site whose archive changed.
+        """
+        if self.state.survey is None or self.runner.ingesting() == site:
+            return
+        station = self.station_combo.currentData()
+        self.station_combo.blockSignals(True)
+        self.station_combo.clear()
+        for display, name in self.state.station_choices():
+            self.station_combo.addItem(display, name)
+        if station:  # kept, or none when no longer offered; with none before, the first listed, as at an open
+            self.station_combo.setCurrentIndex(self.station_combo.findData(station))
+        self.station_combo.blockSignals(False)
+        if self.station_combo.currentData() != station:  # as `_reload`: `State.site` is left as it is
+            self._fill_remotes()
+            self._fill_bases()
+            self._sites_changed()
+            return
+        remote = self.remote_combo.currentData()
+        self._fill_remotes()
+        if self.remote_combo.currentData() != remote:
+            self._sites_changed()
 
     def _archived_at(self, rate: float) -> list[str]:
         """Return the survey.yaml sites at `rate` Hz that have an archive, in the file's order."""

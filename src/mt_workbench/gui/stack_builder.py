@@ -31,6 +31,11 @@ and, for a recipe of `member_change: constant`, no member's record starting
 or ending inside the window (`mt_workbench.intersite.member_changes` over the
 same cached runs, the test the run applies). While the remote's runs are not
 read yet, the recipe's declaration decides whether it would be a member.
+The archives that judgement finds not read, as they are now, are read by
+the picker itself (`RunsReader`, in the background, into the same cache),
+and the picker judges again once they land; so its command lines do not
+depend on the Stacks tab having been loaded. The Stacks chart's reads land
+in the same cache and also make the picker judge again.
 
 `StackBuilder.intersite_argv` and `RunOptions.flags` assemble command lines from a
 `WindowBar`, the survey's `processing:` block (`band_defaults`) and the
@@ -48,11 +53,12 @@ from __future__ import annotations
 
 import inspect
 import math
+import threading
 
 import pandas as pd
 import yaml
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QLabel, QLineEdit, QPushButton, QSpinBox,
     QToolButton, QVBoxLayout, QWidget,
@@ -63,11 +69,14 @@ from mt_workbench.bands import build_band_scheme, site_min_period
 from mt_workbench.ingest import variant_ready
 from mt_workbench.masks import is_stack, load_masks, masks_for_role, remote_masks
 from mt_workbench.process import ESTIMATOR_DEFAULTS, MIN_BAND_WINDOWS, TAPERS, ar_prewhitening_missing
+from mt_workbench.gui.availability_model import RunsCache
+from mt_workbench.gui.reader import ReadThread
 from mt_workbench.gui.window_bar import UTC_FMT, WindowBar
 
 # the band kwargs a run can override, in `scripts/process_rr.py`'s order: the
 # four of the period grid, then the band layout's FFT window and lowest band edge
 BAND_KEYS = ("min_period", "max_period", "periods_per_decade", "notch_frequencies", "window", "min_bin")
+READ_BATCH = 16  # archives per read thread of `RunsReader`, as the Stacks chart's batches
 
 
 def band_defaults(survey) -> dict:
@@ -99,6 +108,155 @@ def notch_text(values) -> str:
 
 
 # ------------------------------------------------------------ the recipe picker
+
+
+def _read_archives(cache: RunsCache, survey, items, stop: threading.Event) -> tuple[dict[str, str], list]:
+    """Read archives' runs into the cache, stopping between two archives once `stop` is set.
+
+    Runs in the read thread of `RunsReader`. Each archive read is kept in
+    the cache as it lands, so a batch stopped for a foreground reader leaves
+    nothing to read twice.
+
+    Args:
+        cache (RunsCache): `State.runs_cache`.
+        survey: The open `mt_workbench.survey.Survey`.
+        items (list): (site, archive path) per archive, in reading order.
+        stop (threading.Event): Set from the GUI thread when a foreground
+            reader waits for the archive lock.
+
+    Returns:
+        tuple: ({site: error text} for the reads that failed, [the (site,
+        path) not read because the batch stopped], in order).
+    """
+    errors = {}
+    for i, (site, path) in enumerate(items):
+        if stop.is_set():
+            return errors, list(items[i:])
+        try:
+            cache.read(survey, site, path)
+        except Exception as exc:  # a locked, partly written or foreign file: not read again until it changes
+            errors[site] = f"{type(exc).__name__}: {exc}"
+    return errors, []
+
+
+class RunsReader(QObject):
+    """Reads the runs of the archives the recipe picker asks for into `State.runs_cache`, off the GUI thread.
+
+    The picker judges a base recipe from the cache alone; the archives its
+    judgement found not read as they are now go to `read`. Batches of up to
+    `READ_BATCH` archives run in a `ReadThread` holding `State.archive_lock`
+    as a background reader: when a foreground reader waits for the lock the
+    batch stops at its next archive, and the archives it left are read first
+    once the lock is free again. `landed` is emitted after the last batch.
+    An archive that does not read is not asked for again until its file
+    changes. The runs read here are written to the workspace's
+    runs_index.json with the chart's at window close
+    (`availability.AvailabilityChart.wait`).
+
+    Args:
+        state: The shared `mt_workbench.gui.app.State`.
+        parent (QObject | None): Qt parent.
+    """
+
+    landed = Signal()  # the last read queued has landed
+
+    def __init__(self, state, parent=None):
+        super().__init__(parent)
+        self.state = state
+        self._survey = None  # the survey the queue belongs to
+        self._queue: dict[str, object] = {}  # site -> archive path, in asking order
+        self._in_flight: list[str] = []
+        self._failed: dict[tuple[str, str], tuple] = {}  # (survey, site) -> stamp of the file that did not read
+        self._thread: ReadThread | None = None
+        self._stop = threading.Event()
+        self._closing = False  # set by wait(): no thread is started after it
+        state.archive_lock.changed.connect(self._kick)  # a batch may have been waiting
+        state.archive_lock.give_up.connect(self._give_up)  # a foreground reader waits
+
+    def pending(self) -> int:
+        """Return the number of archives queued or being read."""
+        return len(self._queue) + len(self._in_flight)
+
+    def read(self, survey, archives: dict) -> None:
+        """Queue reads of archives not queued or in flight; none of a file that did not read as it is now.
+
+        Args:
+            survey: The open `mt_workbench.survey.Survey`.
+            archives (dict): {site: archive path}.
+        """
+        if self._closing:
+            return
+        if survey is not self._survey:
+            self._survey, self._queue = survey, {}
+        for site, path in archives.items():
+            stamp = RunsCache.stamp(path)
+            if site in self._queue or site in self._in_flight or stamp is None \
+                    or self._failed.get((survey.name, site)) == stamp:
+                continue
+            self._queue[site] = path
+        if self._queue:
+            QTimer.singleShot(0, self._kick)  # a click this turn takes the lock first
+
+    def wait(self) -> None:
+        """Stop for good: drop the queue and block until the batch in flight ends; used on window close."""
+        self._closing = True
+        self._queue.clear()
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.wait()
+        self.state.archive_lock.release(self)
+
+    def _kick(self) -> None:
+        """Start the next batch if none runs and a background reader may take the archive lock."""
+        lock, survey = self.state.archive_lock, self._survey
+        if self._closing or self._thread is not None or not self._queue or survey is not self.state.survey:
+            return
+        if not lock.can_take(self, background=True):
+            return  # a reader has a file open or a foreground reader waits; `changed` calls this again
+        items = list(self._queue.items())[:READ_BATCH]
+        for site, _path in items:
+            del self._queue[site]
+        self._stop = threading.Event()
+        thread = ReadThread(_read_archives, (survey, tuple(items)), self.state.runs_cache, survey, items,
+                            self._stop, parent=self)
+        thread.result.connect(self._batch_read)
+        thread.failed.connect(self._batch_failed)
+        thread.finished.connect(self._read_done)
+        thread.finished.connect(thread.deleteLater)
+        self._thread = thread  # set before acquire, since its `changed` re-enters _kick
+        self._in_flight = [site for site, _path in items]
+        lock.acquire(self, background=True)
+        thread.start()
+
+    def _give_up(self) -> None:
+        """Ask the batch in flight to stop at its next archive: a foreground reader waits for the lock."""
+        if self._thread is not None and self.state.archive_lock.holder is self:
+            self._stop.set()
+
+    def _batch_read(self, tag, value) -> None:
+        """Note the reads that failed; queue first the archives a stopped batch left."""
+        survey, items = tag
+        errors, left = value
+        if left and survey is self._survey and not self._closing:
+            self._queue = {**dict(left), **{s: p for s, p in self._queue.items() if s not in dict(left)}}
+        for site, path in items:
+            if site in errors:
+                self._failed[(survey.name, site)] = RunsCache.stamp(path)
+
+    def _batch_failed(self, tag, _message: str) -> None:
+        """Note every archive of a batch whose read function itself raised as not read."""
+        survey, items = tag
+        for site, path in items:
+            self._failed[(survey.name, site)] = RunsCache.stamp(path)
+
+    def _read_done(self) -> None:
+        """Release the lock after a batch; after the last one, say the reads have landed."""
+        self._thread, self._in_flight = None, []
+        try:
+            if not self._queue and not self._closing:
+                self.landed.emit()
+        finally:
+            self.state.archive_lock.release(self)  # its `changed` runs _kick for the next batch
 
 
 def describe(recipe: stacks.Recipe) -> str:
@@ -147,6 +305,8 @@ class StackBuilder(QGroupBox):
         self._file_error: str | None = None
         self._name: str | None = None  # the recipe chosen, kept across reloads
         self._painted: list[str] = []
+        self.reader = RunsReader(state, self)  # the runs a judgement found not read
+        self.reader.landed.connect(self._refresh)
 
         self.recipe_combo = QComboBox(self)
         self.recipe_combo.setToolTip("The recipes of the survey's stacks.yaml, declared on the Stacks tab")
@@ -236,6 +396,14 @@ class StackBuilder(QGroupBox):
     def refresh(self) -> None:
         """Judge the command lines again, for example once the Stacks chart has read more archives."""
         self._refresh()
+
+    def reads_pending(self) -> int:
+        """Return the number of archives the picker has queued or is reading (`RunsReader`)."""
+        return self.reader.pending()
+
+    def wait(self) -> None:
+        """Block until the picker's run reads return; used on window close."""
+        self.reader.wait()
 
     def _chosen(self, index: int) -> None:
         """Take the recipe chosen; the edit entry opens the chosen recipe on the Stacks tab and stays off."""
@@ -356,7 +524,10 @@ class StackBuilder(QGroupBox):
         """Return why process_intersite would refuse the base stack over the window, or "".
 
         The members are `stacks.resolve_members` over `State.runs_cache`
-        (stats only). The remote among them would be both a base member and
+        (stats only; the workspace's runs_index.json is taken into it once
+        per workspace). The archives asked for and not held as they are now
+        are handed to `RunsReader`, and the picker judges again once they
+        land. The remote among them would be both a base member and
         the reference, which process_intersite refuses without
         --allow-shared-members; while the remote's runs are not read, the
         declaration decides (a list holding it, or a rule recipe that does
@@ -377,7 +548,24 @@ class StackBuilder(QGroupBox):
         Returns:
             str: The refusal, for the hint's first line, or "".
         """
-        runs_of = self.state.runs_cache.runs_of(survey)
+        cache, asked = self.state.runs_cache, {}
+        cache.load_kept(self.state.archive_dir())  # the runs read at an earlier launch, once per workspace
+        cached = cache.runs_of(survey)
+
+        def runs_of(site, path, roles=()):
+            runs = cached(site, path, roles)
+            if runs is None:
+                asked[site] = path
+            return runs
+
+        try:
+            return self._refusal(recipe, survey, station, remote, window, runs_of)
+        finally:
+            if asked:
+                self.reader.read(survey, asked)
+
+    def _refusal(self, recipe, survey, station: str, remote: str, window, runs_of) -> str:
+        """Return `_members_refusal`'s answer, with run lists from `runs_of` (`RunsCache.runs_of`'s callable)."""
         try:
             members, left_out = stacks.resolve_members(recipe, survey, window=window, local=station,
                                                        runs_of=runs_of)

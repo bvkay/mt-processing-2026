@@ -8,7 +8,11 @@ region for the processing window, bounded to the union of the two spans and
 defaulting to their overlap. The same window appears as two UTC fields, the
 start left of the bar and the end right of it, each with the local time
 (`Survey.timezone`) below. Above the bar the sync status is shown in the
-words of `status_state`, between two round lamps of the status colour.
+words of `status_state`, between two round lamps of the status colour. A
+burst remote covers a window when its bursts span it to within one burst
+spacing, the usual (median) step between the starts of its runs inside the
+window (`burst_spacing`); every other remote when its span covers the
+window.
 
 The window arithmetic is an interval intersection. Spans come from
 `site_span`: `mt_workbench.gui.archive.read_span` (the HDF5 attributes
@@ -39,6 +43,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -46,7 +51,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from mt_workbench.instruments import span as file_span
-from mt_workbench.gui.archive import read_span
+from mt_workbench.gui.archive import read_span, read_span_runs
 from mt_workbench.gui.reader import ReadThread
 from mt_workbench.gui.theme import (
     BAD_COLOUR, HIGHLIGHT, IDLE_COLOUR, MARKER_EDGE, OK_COLOUR, PAIR_REMOTE_COLOUR, REGION_ALPHA,
@@ -94,11 +99,14 @@ class SpanCache:
     no file opened; `read` reads a span not kept, or kept for another state
     of the file, with `site_span` and keeps it. A site with raw files only
     is read every time (its span comes from a file listing, not a file).
-    `read` runs in a bar's `ReadThread`.
+    `read` runs in a bar's `ReadThread`. For a burst site
+    (`Survey.bursts_parent`) the same read keeps its runs' starts too
+    (`read_span_runs`), which `starts` gives.
     """
 
     def __init__(self):
         self._spans: dict[tuple[str, str], tuple[tuple, tuple]] = {}  # (survey, site) -> (stamp, span)
+        self._starts: dict[tuple[str, str], tuple[tuple, np.ndarray]] = {}  # a burst site's run starts, ns
 
     @staticmethod
     def _stamp(archive) -> tuple | None:
@@ -133,10 +141,32 @@ class SpanCache:
         kept = self._spans.get((survey.name, site))
         if stamp is not None and kept is not None and kept[0] == stamp:
             return kept[1]
-        span = site_span(survey, site, archive, site_dir)
+        if stamp is not None and survey.bursts_parent(site):  # a burst site: its run starts with its span
+            first, end, runs = read_span_runs(archive, survey.name, site)
+            span = (first, end)
+            self._starts[(survey.name, site)] = (stamp, np.array([start.value for _id, start, _end in runs],
+                                                                 dtype=np.int64))
+        else:
+            span = site_span(survey, site, archive, site_dir)
         if stamp is not None:
             self._spans[(survey.name, site)] = (stamp, span)
         return span
+
+    def starts(self, survey, site: str, archive) -> np.ndarray | None:
+        """Return the run starts (ns since the epoch, earliest first) kept for a burst site's archive as it is now.
+
+        Args:
+            survey: The open `mt_workbench.survey.Survey`.
+            site (str): Site name.
+            archive: The site's archive path, or None.
+
+        Returns:
+            np.ndarray | None: The starts; None when nothing current is kept
+            (not a burst site, or its span not read since the file changed).
+        """
+        stamp = self._stamp(archive)
+        kept = self._starts.get((survey.name, site))
+        return kept[1] if stamp is not None and kept is not None and kept[0] == stamp else None
 
 
 def to_utc(value) -> pd.Timestamp:
@@ -481,7 +511,14 @@ class WindowBar(QWidget):
     # ------------------------------------------------------- the sync lamps
 
     def status_state(self) -> tuple[str, str]:
-        """Return the (colour, wording) of the sync lamps for the current window."""
+        """Return the (colour, wording) of the sync lamps for the current window.
+
+        The remote covers the window when its span covers it to within one
+        second. A burst remote (`Survey.bursts_parent`) covers it also when
+        its span falls short of either end by no more than one burst
+        spacing (`burst_spacing`): its last burst may end a few seconds
+        before the window does.
+        """
         if not self.remote:
             return IDLE_COLOUR, "no remote selected - every product here is remote-referenced"
         remote_span, window = self.span(self.remote), self.window()
@@ -494,7 +531,35 @@ class WindowBar(QWidget):
         asked = (window[1] - window[0]).total_seconds()
         if covered >= asked - 1.0:
             return OK_COLOUR, f"remote covers the whole window (overlap {covered / 3600:.1f} h)"
+        spacing = self.burst_spacing(window)
+        short = max((common[0] - window[0]).total_seconds(), (window[1] - common[1]).total_seconds())
+        if spacing is not None and short <= spacing:
+            return OK_COLOUR, (f"remote's bursts cover the whole window to within one burst spacing "
+                               f"({spacing:g} s; overlap {covered / 3600:.1f} h)")
         return WARN_COLOUR, f"remote covers {100.0 * covered / asked:.0f} % of the window - adjust it"
+
+    def burst_spacing(self, window) -> float | None:
+        """Return the burst spacing of a burst remote in `window`, in s, or None.
+
+        The usual (median) step between the starts of consecutive runs
+        that start inside the window, from the starts kept with the
+        remote's span (`SpanCache.starts`). The median, not the largest
+        step: a hole in the bursts inside the window must not widen what
+        counts as covered. None for a remote that is not a burst site,
+        whose starts are not kept, or with fewer than two runs starting
+        inside the window.
+
+        Args:
+            window (tuple): (start, end) UTC Timestamps.
+        """
+        survey = self.state.survey
+        if survey is None or not self.remote or not survey.bursts_parent(self.remote):
+            return None
+        starts = self.state.spans.starts(survey, self.remote, self.state.archive_path(self.remote))
+        if starts is None:
+            return None
+        inside = starts[(starts >= window[0].value) & (starts <= window[1].value)]
+        return float(np.median(np.diff(inside))) / 1e9 if inside.size >= 2 else None
 
     def _set_status(self) -> None:
         """Paint the status for the current window."""

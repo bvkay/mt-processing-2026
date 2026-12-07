@@ -77,10 +77,12 @@ Usage:
    a line without `--kind magnetic`;
 5. (refusals shown) Add to queue queues a job, or opens no warning box
    whose text names the fault, for: base R with remote R; the remote
-   STK_T; the remote D1; the base X; the station N0; the station LB on
-   base BB with remote R; a window typed with its end before its start;
-   or the script's dry run of the same sites and window exits other than
-   2 for any of them; or, while another reader holds `State.archive_lock`,
+   STK_T; the remote D1; the base X; the station N0; a window typed with
+   its end before its start; or, for the station LB (a burst site), the
+   remote box offers R (a burst station is offered only remotes at its
+   own rate, so the window cannot ask for LB on base BB with remote R);
+   or the script's dry run of the same sites and window, LB on BB with
+   R included, exits other than 2 for any of them; or, while another reader holds `State.archive_lock`,
    Add to queue queues a job, opens a box, or leaves the status line
    without the words that it waits; or, pressed a second time meanwhile,
    it queues other than one job, the line of criterion 4, once that
@@ -552,6 +554,15 @@ def main() -> None:
                                           start=c[3][0], end=c[3][1]) for label, c in refusals.items()}
     exits = dry_runs(lines)
     for label, (station, base, remote, win, words) in refusals.items():
+        if station == "LB":  # a burst station is offered only remotes at its own rate: R cannot be chosen
+            set_type("telluric")
+            tab.select_station(station)
+            pump(app, 0.05)
+            offered = [tab.remote_combo.itemData(i) for i in range(tab.remote_combo.count())]
+            check(remote not in offered, f"(5) {label}: the remote box does not offer {remote}: {offered}")
+            check(exits[label][0] == 2, f"(5) {label}: the script refuses the same line: exit {exits[label][0]} "
+                                        f"{exits[label][1]!r}")
+            continue
         pair(station, base, remote, window=win)
         queued, boxes = press(tab.add_button)
         text = boxes[0][2] if boxes else ""

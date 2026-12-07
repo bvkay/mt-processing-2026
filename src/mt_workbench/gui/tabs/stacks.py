@@ -49,6 +49,12 @@ chart reads run lists, and the check reads at most
 A click on a site's bar selects the Time Series tree window that holds the
 instant (`availability_model.tree_window_at`) and shows it there.
 
+A tab built with ``active=False`` (the window's hidden Stacks tab) is
+dormant: its chart does no work (`AvailabilityChart`), and the tab follows
+no site and works out no rows, until `activate()`, which reloads it. The
+first show of the tab activates it, so the window's "edit in Stacks
+tab..." finds it loaded; from then on it works as one built active.
+
 @author: ben kay (ben@auscope.org.au)
 
 :license: MIT
@@ -93,15 +99,18 @@ class StacksTab(QWidget):
     Args:
         state: The shared `mt_workbench.gui.app.State`.
         parent (QWidget | None): Qt parent.
+        active (bool): False builds the tab dormant: no work until
+            `activate()` or its first show.
     """
 
     build_requested = Signal(list)  # a build_stack.py argv, for ProcessTab.queue_stack
     use_in_process_requested = Signal(str)  # a saved recipe's name, for ProcessTab.use_recipe
     recipe_saved = Signal(str)  # the name just written to stacks.yaml
 
-    def __init__(self, state, parent=None):
+    def __init__(self, state, parent=None, active: bool = True):
         super().__init__(parent)
         self.state = state
+        self.active = active  # False: dormant until `activate()`
         self._recipes: dict[str, stacks.Recipe] = {}
         self._errors: dict[str, str] = {}
         self._file_error: str | None = None
@@ -121,7 +130,7 @@ class StacksTab(QWidget):
         self.local_combo.setToolTip("The site a band stack is formed for: it is never its own member. A time "
                                     "recipe takes none")
         self.form = RecipeForm(state, self)
-        self.chart = AvailabilityChart(state, self)
+        self.chart = AvailabilityChart(state, self, active=active)
         self.check = MemberCheck(state, self)
         self.check_button = QPushButton("Check", self)
         self.check_button.setToolTip("Check the members on the loaded window now")
@@ -202,6 +211,20 @@ class StacksTab(QWidget):
         layout.addLayout(command)
 
     # ------------------------------------------------------------ public
+
+    def activate(self) -> bool:
+        """Wake a dormant tab and its chart and reload them for the open survey.
+
+        Returns:
+            bool: True when the tab was dormant; False (nothing done) when
+            it was active already.
+        """
+        if self.active:
+            return False
+        self.active = True
+        self.chart.activate()
+        self.reload()
+        return True
 
     def reload(self) -> None:
         """Take a newly opened survey: its recipes, chart settings and sites; drop the check's arrays.
@@ -445,8 +468,8 @@ class StacksTab(QWidget):
         return local if rate is not None and math.isclose(rate, recipe.sample_rate, rel_tol=1e-9) else None
 
     def _site_changed(self, site: str) -> None:
-        """Follow the site selected on any tab, unless the tab's own bar click selected it."""
-        if self._own_click or not site:
+        """Follow the site selected on any tab, unless the tab's own bar click selected it or the tab is dormant."""
+        if self._own_click or not site or not self.active:
             return
         index = self.local_combo.findData(site)
         if index >= 0:
@@ -470,7 +493,7 @@ class StacksTab(QWidget):
 
     def _update(self) -> None:
         """Recompute the chart's rows for the form's recipe and local, and refresh what depends on them."""
-        if self._updating or self.state.survey is None:
+        if self._updating or self.state.survey is None or not self.active:
             return
         self._updating = True
         try:
@@ -697,7 +720,8 @@ class StacksTab(QWidget):
             self._show_no_check(NO_WINDOW)
 
     def showEvent(self, event) -> None:
-        """Check the members of the loaded window once shown."""
+        """Wake a dormant tab at its first show; check the members of the loaded window once shown."""
+        self.activate()
         super().showEvent(event)
         self._schedule_check()
 

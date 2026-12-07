@@ -95,7 +95,9 @@ Usage:
 20. a press waiting when another survey is opened queues a job, or the
     status line after the reload does not say that a survey was opened;
 21. a press waiting in a `MainWindow` when the window closes queues a
-    job, or a chart read starts after the close;
+    job, or a chart read starts after the close (the window is started with
+    its Stacks tab shown, whose chart reads the archives: a hidden one
+    reads none);
 22. when `run_now` raises for a Save's rebuild, the status line does not
     say that the rebuild could not be started, the tab stays applying, a
     later Save of another site starts no rebuild, or a claim is left;
@@ -757,7 +759,7 @@ def part_c(app) -> None:
     from mt_workbench.gui.app import MainWindow
 
     READS.clear()
-    window = MainWindow(survey_yaml=write_survey(SCRATCH / "c_close"))
+    window = MainWindow(survey_yaml=write_survey(SCRATCH / "c_close"), show_stacks=True)  # the chart's batches
     queued: list[float] = []
     real_add = window.state.runner.add
     window.state.runner.add = lambda label, argv, **d: (queued.append(time.perf_counter()), real_add(label, argv, **d))[1]

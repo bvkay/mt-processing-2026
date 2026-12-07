@@ -29,6 +29,12 @@ lines a thick white "All frequencies" curve shows their mean. The tab has no
 coherogram, since the band curves already show coherence against time over
 the same 1-3 h window.
 
+A burst site's window (`Survey.bursts_parent`: 2 s bursts every 30 s) is
+mostly gap: every window of the cascade touches a gap and is dropped, so
+the band curves are empty. For such a window the panels are hidden and one
+line in their place says so and points to the Spectra tab and the recorded
+site (`BURST_NOTE`); nothing more is computed.
+
 Controls:
 
 * Remote: the remote the QC is computed against (`State.remote`, none on a
@@ -78,6 +84,9 @@ LOCAL_COLUMN = [row[0] for row in ROWS]
 REMOTE_COLUMN = [row[2] for row in ROWS]
 CURSOR_PEN = pg.mkPen(theme.CURSOR_COLOUR, width=1.5)
 S_PER_UNIT = 60.0  # the x axis is in minutes
+# what the tab says in place of the panels on a burst site's window
+BURST_NOTE = ("{station} is a burst site: its window is mostly gap, so no band coherence is drawn. "
+              "Look at the Spectra tab, or at the recorded site {parent}.")
 
 
 class CoherenceTab(QWidget):
@@ -118,7 +127,7 @@ class CoherenceTab(QWidget):
         self.labels: dict[tuple[str, str], str] = {}
         self.templates: dict[tuple[str, str], str] = {}
         self.cursors: dict[tuple[str, str], pg.InfiniteLine] = {}
-        panels = QWidget(self)
+        panels = self.panels = QWidget(self)
         self.grid = QGridLayout(panels)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setVerticalSpacing(0)  # each column is one stack on one time axis
@@ -147,9 +156,12 @@ class CoherenceTab(QWidget):
         cursor_row.addWidget(self.time_label, 1)
         cursor_row.addWidget(self.show_button)
 
+        self.notice = QLabel("", self, wordWrap=True, alignment=Qt.AlignCenter)  # a burst window's line
+        self.notice.setHidden(True)
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
         layout.addLayout(controls)
+        layout.addWidget(self.notice, 1)
         layout.addWidget(panels, 1)
         layout.addLayout(cursor_row)
 
@@ -222,12 +234,37 @@ class CoherenceTab(QWidget):
             plot.clear()
         self._restore_cursors()
         self.show_remote_column(False)
+        self._show_panels(True)
         self.title_label.setText(PLACEHOLDER)
         self.time_label.setText("cursor: click any panel")
         self.show_button.setEnabled(False)
 
+    def _show_panels(self, on: bool) -> None:
+        """Show the panels, or hide them behind the burst window's line."""
+        self.panels.setHidden(not on)
+        self.notice.setHidden(on)
+
+    def _burst_parent(self, station: str) -> str | None:
+        """Return the recorded site of a burst site (`Survey.bursts_parent`), else None."""
+        survey = self.state.survey
+        return survey.bursts_parent(station) if survey is not None else None
+
     def draw(self, qc) -> None:
-        """Draw every pair's band lines, showing the remote column when the QC has a remote."""
+        """Draw every pair's band lines, showing the remote column when the QC has a remote.
+
+        A burst site's window draws no panel: one line (`BURST_NOTE`) says
+        why and where to look instead.
+        """
+        parent = self._burst_parent(qc.station)
+        if parent:
+            self.qc = None
+            self._show_panels(False)
+            self.notice.setText(BURST_NOTE.format(station=qc.station, parent=parent))
+            self.title_label.setText(f"{window_title(qc)}  -  no band coherence on a burst window")
+            self.time_label.setText("")
+            self.show_button.setEnabled(False)
+            return
+        self._show_panels(True)
         self.qc = qc
         self.show_remote_column(bool(qc.remote))
         span = qc.duration_s / S_PER_UNIT

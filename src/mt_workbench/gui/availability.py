@@ -58,6 +58,11 @@ took 0.46 s per load and 87 ms per redraw on the GUI thread before
 [measured by the review]. After `wait()` (window close) the chart starts no
 thread.
 
+A chart built with ``active=False`` (the window's Stacks tab while it is
+hidden) does no work until `activate()`: it marks no row stale, so it
+computes no row, stats and reads no archive, loads no masks and starts no
+thread, whatever reload, refresh, window or signal reaches it.
+
 The chart computes nothing from samples and changes nothing: a click on a
 bar emits `bar_clicked(site, time)` and the tab decides what to load.
 
@@ -200,6 +205,8 @@ class AvailabilityChart(QWidget):
     Args:
         state: The shared `mt_workbench.gui.app.State`.
         parent (QWidget | None): Qt parent.
+        active (bool): False builds the chart dormant: it does no work
+            until `activate()`.
     """
 
     window_changed = Signal(object, object)  # (start, end) UTC Timestamps, minute-rounded
@@ -207,9 +214,10 @@ class AvailabilityChart(QWidget):
     view_save_requested = Signal(list, str)  # (references, night) at the Save view click
     bar_clicked = Signal(str, object)  # (site, UTC Timestamp) of a click on one of the site's runs
 
-    def __init__(self, state, parent=None):
+    def __init__(self, state, parent=None, active: bool = True):
         super().__init__(parent)
         self.state = state
+        self.active = active  # False: no row, no read, no masks load, no thread until `activate()`
         self.cache = state.runs_cache  # shared with the Process tab's recipe picker
         self._rows: list[model.Row] = []
         self._recipe = None
@@ -342,6 +350,10 @@ class AvailabilityChart(QWidget):
         self._update_hint()
 
     # ------------------------------------------------------------ public
+
+    def activate(self) -> None:
+        """Let a dormant chart work from now on; the caller reloads it (`StacksTab.activate`)."""
+        self.active = True
 
     def reload(self) -> None:
         """Forget the recipe, the window, the view settings and the read errors after a survey change.
@@ -489,8 +501,8 @@ class AvailabilityChart(QWidget):
         return {s: self.state.archive_path(s) for s in sites}
 
     def _queue_reads(self, sites) -> None:
-        """Queue reads of stale archives not already queued or in flight; none once closing."""
-        if self._closing:
+        """Queue reads of stale archives not already queued or in flight; none once closing or while dormant."""
+        if self._closing or not self.active:
             return
         new = [s for s in sites if s not in self._queue and s not in self._in_flight]
         if new:
@@ -605,7 +617,7 @@ class AvailabilityChart(QWidget):
         a show or a refresh of an unchanged file costs two stats.
         """
         survey = self.state.survey
-        if survey is None or self._closing or not self.state.masks_reader.request():
+        if survey is None or self._closing or not self.active or not self.state.masks_reader.request():
             return  # the parse runs in the masks reader; `ready` calls back
         key = (self._serial, model.RunsCache.stamp(self.state.masks_reader.path()))
         if key == self._masks_key:
@@ -654,8 +666,11 @@ class AvailabilityChart(QWidget):
     # -------------------------------------------------------------- rows
 
     def _recompute(self) -> None:
-        """Mark the rows stale; they are rebuilt once, when read or on the next turn of the event loop."""
-        if self._closing:
+        """Mark the rows stale; they are rebuilt once, when read or on the next turn of the event loop.
+
+        Nothing is marked once closing or while dormant, so no pass runs.
+        """
+        if self._closing or not self.active:
             return
         self._dirty = True
         self._flush_timer.start()

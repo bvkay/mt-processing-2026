@@ -8,8 +8,9 @@ every run it lists (seconds for a burst archive of thousands of runs). The
 Grid it returns is compared field for field with the read as it was at
 9213fd8 (`old_read_grid`, its body kept below), on two archives written
 with the mth5 API in the scratch directory: a burst archive (60 runs of 2 s
-at 256 Hz, one every 30 s) and a continuous one (one run of 1 h at 16 Hz).
-No Qt.
+at 256 Hz, one every 30 s), the same with its last run cut to 1.25 s (its
+length is the last run's own, not the first's) and a continuous one (one
+run of 1 h at 16 Hz). No Qt.
 
 Usage:
     python tests/grid_read_unit.py
@@ -19,11 +20,15 @@ Usage:
 :license: MIT
 
 **This test fails if**
-  - on either archive, any field of the Grid `_read_grid` returns differs
+  - on any archive, any field of the Grid `_read_grid` returns differs
     from the field of the old read (for every channel choice tried: all
     channels, ["hy", "ex"], and a list naming none the archive holds);
   - a Grid one sample longer is not reported as differing (the comparison
     could not see a difference);
+  - on the archive whose last run is short, the Grid's length is not the
+    first run's start to the last run's start plus the last run's 320
+    samples (a length taken from the first run's 512 goes unnoticed
+    otherwise, every other run being of one length);
   - `_read_grid` calls `MTH5.get_station` or `StationGroup.read_metadata`
     (the old read calls both once);
   - a station or a survey the archive does not hold does not raise the
@@ -115,16 +120,21 @@ def old_read_grid(mth5_path, survey_name, station, comps) -> Grid:
     )
 
 
-def build(path: Path, station: str, fs: float, starts_s: list[float], n: int) -> None:
-    """Write an archive of one station whose runs start at `starts_s` (s after T0) and hold `n` samples."""
+def build(path: Path, station: str, fs: float, starts_s: list[float], n: int, n_last: int | None = None) -> None:
+    """Write an archive of one station whose runs start at `starts_s` (s after T0) and hold `n` samples.
+
+    With `n_last` the last run holds that many samples instead.
+    """
     if path.exists():
         path.unlink()
+    n_samples = n
     m = MTH5(file_version="0.2.0")
     m.open_mth5(path, mode="w")
     try:
         m.add_survey(SURVEY)
         group = m.add_station(station, survey=SURVEY)
         for k, start_s in enumerate(starts_s):
+            n = n_last if n_last is not None and k == len(starts_s) - 1 else n_samples
             t0 = T0 + pd.Timedelta(seconds=start_s)
             t1 = t0 + pd.Timedelta(seconds=(n - 1) / fs)
             run = group.add_run(f"sr{int(fs)}_{k + 1:05d}")
@@ -164,11 +174,17 @@ def main() -> int:
             failed.append(name)
 
     archives = {
-        "burst": (SCRATCH / "B01H.h5", "B01H", 256.0, [30.0 * k for k in range(60)], 512),
-        "continuous": (SCRATCH / "C01.h5", "C01", 16.0, [0.0], 16 * 3600),
+        "burst": (SCRATCH / "B01H.h5", "B01H", 256.0, [30.0 * k for k in range(60)], 512, None),
+        "burst, last run short": (SCRATCH / "B02H.h5", "B02H", 256.0, [30.0 * k for k in range(60)], 512, 320),
+        "continuous": (SCRATCH / "C01.h5", "C01", 16.0, [0.0], 16 * 3600, None),
     }
-    for kind, (path, station, fs, starts, n) in archives.items():
-        build(path, station, fs, starts, n)
+    for kind, (path, station, fs, starts, n, n_last) in archives.items():
+        build(path, station, fs, starts, n, n_last)
+        if n_last is not None:
+            grid = archive._read_grid(path, SURVEY, station, None)
+            want = int(round(starts[-1] * fs)) + n_last
+            check(f"{kind}: the Grid's length ends with the last run's own {n_last} samples",
+                  grid.n_samples == want, f"{grid.n_samples} samples, want {want}")
         for comps in (None, ["hy", "ex"], ["zz"]):
             old = old_read_grid(path, SURVEY, station, comps)
             for key in CALLS:

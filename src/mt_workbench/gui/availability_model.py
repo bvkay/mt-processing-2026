@@ -37,6 +37,8 @@ current, and no file is opened to answer it.
 
 from __future__ import annotations
 
+import bisect
+import itertools
 import math
 import re
 from dataclasses import dataclass, field as dc_field
@@ -394,8 +396,46 @@ class RunsCache:
 
 
 def overlap_ns(a, b) -> int:
-    """Return the ns two run lists share (runs within a list do not overlap each other)."""
-    return sum(max(0, min(e1, e2) - max(s1, s2)) for s1, e1 in a for s2, e2 in b)
+    """Return the ns two run lists share: every run of `a` against every run of `b`.
+
+    The value is the sum of ``max(0, min(e1, e2) - max(s1, s2))`` over every
+    pair of runs, as a double loop over the two lists gives it, found in the
+    time of two sorts. With the starts and the ends of `b` sorted and summed
+    from the front, the ns of `b`'s runs that lie before an instant t is
+    ``n_s * t - (sum of the n_s starts before t)`` less
+    ``n_e * t - (sum of the n_e ends before t)``; a run of `a` shares with
+    `b` that amount at its end less that amount at its start. A run that
+    ends at or before its start shares nothing. Runs within one list may
+    overlap each other: each pair counts on its own, as in the double loop.
+    The times are taken as Python ints: the sums of thousands of starts
+    near 1.8e18 ns pass the int64 range, where numpy integers would wrap
+    with an overflow warning at every step.
+
+    The double loop took minutes on a survey of burst sites (two sites of
+    6000 runs each are 36 million pairs, and `group_rows` asks for every
+    site against every reference).
+
+    Args:
+        a (iterable): Runs as (start_ns, end_ns), integers (Python or numpy).
+        b (iterable): Runs as (start_ns, end_ns), integers (Python or numpy).
+
+    Returns:
+        int: The ns shared.
+    """
+    a = [(int(s), int(e)) for s, e in a if e > s]
+    b = [(int(s), int(e)) for s, e in b if e > s]
+    if not a or not b:
+        return 0
+    starts = sorted(s for s, _e in b)
+    ends = sorted(e for _s, e in b)
+    sum_starts = [0, *itertools.accumulate(starts)]
+    sum_ends = [0, *itertools.accumulate(ends)]
+
+    def before(t):
+        i, j = bisect.bisect_left(starts, t), bisect.bisect_left(ends, t)
+        return (i * t - sum_starts[i]) - (j * t - sum_ends[j])
+
+    return sum(before(e) - before(s) for s, e in a)
 
 
 def group_rows(sites, runs_of: Callable[[str], list | None], references) -> list[tuple[str, list[str]]]:

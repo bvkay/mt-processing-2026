@@ -12,6 +12,9 @@ checkable list of every other site in the survey. Each row is a check box
 with the site's name beside a grey label of what that site declares now
 ("none", or `short_labels()` of its list, e.g. "notch, cp"). Below are
 "Select all" and "Clear" buttons, a Replace/Append radio pair and OK/Cancel.
+A burst site (`bursts`) is marked "(burst site)" beside its name and left
+out of "Select all": filters declared under it make every later run build
+its filtered copy one burst at a time, so it is ticked one by one.
 `selected_sites()` and `append()` read the choice back; the Filter Data tab
 writes the files (`mt_workbench.gui.tabs.filters._write_filters`) and logs the
 change.
@@ -47,9 +50,12 @@ class CopyFiltersDialog(QDialog):
         others (dict[str, list[dict]]): Every other site and its current
             filter entries.
         parent (QWidget | None): Qt parent.
+        bursts (set[str]): The burst sites among `others`, which "Select
+            all" leaves unticked.
     """
 
-    def __init__(self, site: str, entries: list[dict], others: dict[str, list[dict]], parent=None):
+    def __init__(self, site: str, entries: list[dict], others: dict[str, list[dict]], parent=None,
+                 bursts=frozenset()):
         super().__init__(parent)
         self.setWindowTitle("Copy filters to sites")
         self.resize(420, 480)
@@ -60,12 +66,16 @@ class CopyFiltersDialog(QDialog):
 
         self.list = QListWidget(self)
         self.boxes: dict[str, QCheckBox] = {}
+        self.bursts = set(bursts) & set(others)
         for name in sorted(others):
             row = QWidget(self.list)
             row_layout = QHBoxLayout(row)
             row_layout.setContentsMargins(6, 2, 6, 2)
             check = QCheckBox(name, row)
-            declared = QLabel(short_labels(others[name]), row)
+            if name in self.bursts:
+                check.setToolTip("a burst site: filters declared under it make every later run build its "
+                                 "filtered copy one burst at a time; not ticked by Select all")
+            declared = QLabel(short_labels(others[name]) + ("   (burst site)" if name in self.bursts else ""), row)
             declared.setStyleSheet(f"color: {theme.DISABLED}")
             row_layout.addWidget(check)
             row_layout.addWidget(declared, 1)
@@ -103,9 +113,10 @@ class CopyFiltersDialog(QDialog):
         layout.addWidget(buttons)
 
     def _select_all(self) -> None:
-        """Tick every site."""
-        for box in self.boxes.values():
-            box.setChecked(True)
+        """Tick every site but the burst sites."""
+        for name, box in self.boxes.items():
+            if name not in self.bursts:
+                box.setChecked(True)
 
     def _clear(self) -> None:
         """Untick every site."""
