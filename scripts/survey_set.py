@@ -12,8 +12,8 @@ refused, since a mistyped name would make an entry with no data.
 
 Each value is read by the type `mt_workbench.survey.SiteConfig` gives its key:
 a text key takes the text after `=` as typed (`serial=036` stays '036',
-`notes=moved 20 m: east` stays one text), a number key must read as a number,
-a true/false key takes `true` or `false` only, and a list key takes a YAML
+`notes=moved 20 m: east` stays one text), a number key must read as a number
+(a whole number for `gps_week_rollover`), a true/false key takes `true` or `false` only, and a list key takes a YAML
 list such as `[hy]`. `key=` with nothing after `=` removes the key. A key
 that is not a site key of survey.yaml is refused.
 
@@ -85,6 +85,11 @@ def parse_value(key: str, text: str):
         if text not in ("true", "false"):
             raise ValueError(f"{key}={text}: true or false wanted")
         return text == "true"
+    if kind.startswith("int"):
+        try:
+            return int(text)
+        except ValueError:
+            raise ValueError(f"{key}={text}: a whole number wanted") from None
     try:
         value = yaml.safe_load(text)
     except yaml.YAMLError:

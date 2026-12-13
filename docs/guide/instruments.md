@@ -168,6 +168,7 @@ change to its neighbour's keys or calibration.
 | `channels` | keeps these channels and drops the rest | the inputs that had a sensor (a LEMI-423's Bz is an open input without a coil); default: all |
 | `record_window` | `[start, end]` in UTC: keeps the samples with start <= t < end | another occupation in the folder, or a dead sensor; the entry's `start` and `end` must lie inside it |
 | `clock_offset_s` | adds these seconds to every recorded time stamp | a known clock error (-1.0 for stamps 1 s late); own entry, within +/-60 s |
+| `gps_week_rollover` | `1` adds 1024 weeks (7168 days) to every recorded time stamp, on top of `clock_offset_s` | a logger that missed the GPS week rollover (see below); in `defaults:` or a site's own entry; 0 or 1 |
 | `dipole_length_ex`, `dipole_length_ey` | the line lengths in m, in the electric chain | from the field sheet. Not applied on a LEMI-424; 0.0 on a Phoenix or MTU-5A site takes the recording's own |
 | `azimuth_ex`, `azimuth_ey` | the line directions, in degrees clockwise from the layout's north | from the field sheet; default 0 and 90 |
 | `flip_reversed_dipoles` | `true`: a line at 180 (ex) or 270 (ey) is read as wired reversed, its sign flipped. `false`: the sign is kept | once per survey; default `true`. Not applied on Phoenix MTU-5C and MTU-8A sites. Check the phase-quadrant line of the first `process_rr.py` run ([commands.md](commands.md#process_rrpy)): a wrong choice puts one mode 180 deg out |
@@ -187,6 +188,25 @@ change to its neighbour's keys or calibration.
 | `electric_gain_ex`, `electric_gain_ey` | the same on one line alone | EDL; not with `swap_e` |
 | `edl_banks_swapped` | stores the `.EX`, `.EY` files as hx, hy and the `.BX`, `.BY` files as ex, ey; no hz | EDL with the magnetometer and electrode cables in each other's banks |
 | `time_base` | `headers`, or `nominal`: the reader's own time axis, no drift | Orange Box; `nominal` is for comparison only |
+
+A logger whose firmware missed the GPS week rollover of 2019-04-07 stamps
+its files 1024 weeks early: the PR6-24s of AusLAMP Queensland 2025-26 name
+their files 2006 and 2007. `gps_week_rollover: 1` under `defaults:` (a site
+entry of `0` keeps one site out) adds 619,315,200 s to every time stamp at
+ingest, the samples untouched, and each run comment and the station's
+provenance get the line "gps_week_rollover: 1024 weeks (619315200 s) added
+...". Every time in survey.yaml is UTC, so a keyed site's `start` and
+`end` are its stamps plus 1024 weeks: `new_survey.py --gps-week-rollover 1`
+writes the key and those times, while a survey.yaml written before the key
+needs each site's `start` and `end` moved by 7168 days by hand when the key
+is added. `--start` and `--end` of `ingest_site.py`, `record_window` and
+`rot_h_parts` are UTC as well. `check_survey.py` compares the GPS-UTC leap
+seconds the receiver writes in the site's `.gps` day files with those in
+force at the date the key gives the record: a receiver that knows leap
+seconds its stamped date did not have yet (18 on files named 2006) means
+the key is missing, and fewer than in force at the stamp plus 1024 weeks
+means the key is wrong. A derived or observatory site keeps 0, and the
+burst ingest refuses the key.
 
 The Phoenix, burst and Orange Box keys are in their sections above. An
 unknown key is refused, and so is a Phoenix or Orange Box key in the own

@@ -13,7 +13,9 @@ fluxgate site declared `rot_h`, the turn of hx and hy onto magnetic north
 site that declares `clock_offset_s` has that many seconds added to every
 run's time stamps, its samples untouched, and the shift recorded in the
 run and channel comments and the station's ``provenance.comments``
-(`_shift_clock`, read back by `archive_clock_offset`). A site whose
+(`_shift_clock`, read back by `archive_clock_offset`); a site that declares
+`gps_week_rollover: 1` has 1024 weeks added on top, recorded in a line of
+its own (read back by `archive_gps_week_rollover`). A site whose
 survey.yaml declares instrument registry DOIs (`logger_pid`, ...) gets them
 in one piece of every run comment and of the station's
 ``provenance.comments``, "instrument_registry: logger <doi>, ..."
@@ -131,7 +133,7 @@ from .instruments import (  # noqa: F401
 )
 from .noise import apply_filters_arrays
 from .products import H_TILT_PREFIX, ROT_H_PARTS_PREFIX, ROT_H_PREFIX, apply_site_frame, parse_h_tilt, parse_rot_h_part
-from .survey import SiteConfig, Survey, distance_km
+from .survey import GPS_WEEK_ROLLOVER_S, SiteConfig, Survey, clock_shift_ns, distance_km
 from .timefreq import _NULL_TIME, _attr_text, _real_runs, _real_runs_h5, _recorded_channels, _run_period, _utc
 from .timeindex import ns_array
 
@@ -2578,6 +2580,8 @@ def archive_rot_e(path: Path, site_name: str) -> tuple[float, float] | None:
 _CLOCK_PREFIX = "clock_offset_s: "
 # the earlier form of the note ("clock_offset_s -1.0: ..."); archives written with it are still read
 _CLOCK_PREFIX_OLD = "clock_offset_s "
+# start of the line `_shift_clock` writes beside it for a declared `gps_week_rollover`, followed by the weeks
+_ROLLOVER_PREFIX = "gps_week_rollover: "
 # mt_metadata's time of a period edge that was never set
 _UNSET_TIME = "1980-01-01T00:00:00+00:00"
 
@@ -2596,33 +2600,45 @@ def _clock_note(offset: float) -> str:
             f"(declared logger clock error), the samples as recorded")
 
 
+def _rollover_note(rollover: int) -> str:
+    """Return the comment line recording a declared `gps_week_rollover` (`_shift_clock`)."""
+    # one "key: value" piece with no dot in the key and no semicolon, as `_clock_note`
+    return (f"{_ROLLOVER_PREFIX}{1024 * rollover} weeks ({rollover * GPS_WEEK_ROLLOVER_S} s) added to every "
+            f"recorded time stamp at ingest (GPS week rollover of the logger), the samples as recorded")
+
+
 def _shift_clock(run, site: SiteConfig) -> str | None:
-    """Add a site's declared `clock_offset_s` to every time stamp of a run.
+    """Add a site's declared `clock_offset_s` and `gps_week_rollover` to every time stamp of a run.
 
     The run's time axis, its start and end, each channel's start and end
-    and the station's time period move by the offset; the samples are not
-    touched. The line returned for the run comment is also appended to each
-    channel's metadata comment and to the station's ``provenance.comments``,
-    so the record stays with a channel read on its own and with a filtered
+    and the station's time period move by the shift (`clock_shift_ns`: the
+    offset plus 1024 weeks per rollover); the samples are not touched. Each
+    declared key has its own line (`_clock_note`, `_rollover_note`); the
+    lines returned for the run comment are also appended to each channel's
+    metadata comment and to the station's ``provenance.comments``, so the
+    record stays with a channel read on its own and with a filtered
     variant (`build_variant` replaces the run comment and keeps the
     others). A time stamp moves by the offset rounded to the nearest
-    nanosecond, the resolution of the time axis.
+    nanosecond, the resolution of the time axis, plus the whole seconds of
+    the rollover.
 
     Args:
         run (RunTS): Run, modified in place.
         site (SiteConfig): Site settings.
 
     Returns:
-        str or None: The line for the run comment, or None when the offset
-        is 0.0 and the run is left unchanged.
+        str or None: The line or lines (joined by "; ") for the run
+        comment, or None when the offset is 0.0 and the rollover 0 and the
+        run is left unchanged.
     """
-    offset = site.clock_offset_s
-    if offset == 0.0:
+    offset, rollover = site.clock_offset_s, site.gps_week_rollover
+    if offset == 0.0 and not rollover:
         return None
-    shift = pd.Timedelta(seconds=offset)
+    shift = pd.Timedelta(clock_shift_ns(offset, rollover), unit="ns")
     recorded = pd.DatetimeIndex(run.dataset.coords["time"].values)
     shifted = recorded + shift
-    note = _clock_note(offset)
+    notes = ([_clock_note(offset)] if offset != 0.0 else []) + ([_rollover_note(rollover)] if rollover else [])
+    note = "; ".join(notes)
     # the station's period only ever widens to cover its runs' periods
     # (Station.update_time_period, when the dataset is set), so it and its run
     # entries are moved first; then the run's own, which the new axis must match
@@ -2642,9 +2658,12 @@ def _shift_clock(run, site: SiteConfig) -> str | None:
         attrs["comments"] = _append_comment(attrs.get("comments"), note)
     run.dataset = dataset
     provenance = station.provenance
-    if note not in str(provenance.comments.value or ""):
-        provenance.comments.value = _append_comment(provenance.comments, note)
-    logger.info(f"{site.name}: clock_offset_s {offset!r} -> run time stamps shifted by {offset!r} s, "
+    for line in notes:
+        if line not in str(provenance.comments.value or ""):
+            provenance.comments.value = _append_comment(provenance.comments, line)
+    keys = ([f"clock_offset_s {offset!r}"] if offset != 0.0 else []) + (
+        [f"gps_week_rollover {rollover!r}"] if rollover else [])
+    logger.info(f"{site.name}: {' and '.join(keys)} -> run time stamps shifted by {shift.value / 1e9!r} s, "
                 f"{recorded[0].isoformat()} -> {shifted[0].isoformat()} (samples as recorded)")
     return note
 
@@ -2676,6 +2695,66 @@ def archive_clock_offset(path: Path, site_name: str) -> float:
         if line.startswith(_CLOCK_PREFIX_OLD):
             return float(line[len(_CLOCK_PREFIX_OLD):].split(":", 1)[0])
     return 0.0
+
+
+def archive_gps_week_rollover(path: Path, site_name: str) -> int:
+    """Return the GPS week rollovers an archive's ingest added to its time stamps.
+
+    The sibling of `archive_clock_offset`: the station's
+    ``provenance.comments`` line "gps_week_rollover: 1024 weeks ..." that
+    `_shift_clock` writes, read back as the declared count.
+
+    Args:
+        path (Path): The archive.
+        site_name (str): The station in it.
+
+    Returns:
+        int: The count (1 for 1024 weeks); 0 for an archive that records
+        none, such as one built before the key existed.
+    """
+    m = MTH5()
+    m.open_mth5(path, mode="r")
+    try:
+        survey_name = m.surveys_group.groups_list[0]
+        comment = str(m.get_station(site_name, survey=survey_name).metadata.provenance.comments.value or "")
+    finally:
+        m.close_mth5()
+    for line in comment.split("; "):
+        if line.startswith(_ROLLOVER_PREFIX):
+            return int(line[len(_ROLLOVER_PREFIX):].split(" ", 1)[0]) // 1024
+    return 0
+
+
+def _recorded_window(site: SiteConfig, start, end) -> tuple:
+    """Return an ingest window given in UTC on the logger's recorded stamps: the site's rollover taken off.
+
+    `ingest_site` chooses files by the stamps the logger recorded, and a
+    site declaring `gps_week_rollover` recorded them 1024 weeks early, so
+    each bound moves back by that much. `clock_offset_s` is not taken off
+    (at most MAX_CLOCK_OFFSET_S, small beside a file's span), as before the
+    rollover key.
+
+    Args:
+        site (SiteConfig): Site settings.
+        start: Window start, UTC; None for no bound.
+        end: Window end, UTC; None for no bound.
+
+    Returns:
+        tuple: (start, end) as given for a site without the rollover; else
+        each bound as naive ISO text on the recorded stamps, None kept.
+    """
+    if not site.gps_week_rollover:
+        return start, end
+    back = pd.Timedelta(seconds=site.gps_week_rollover * GPS_WEEK_ROLLOVER_S)
+
+    def recorded(value):
+        if value is None:
+            return None
+        t = pd.Timestamp(value)
+        t = t.tz_convert("UTC").tz_localize(None) if t.tzinfo is not None else t
+        return (t - back).isoformat()
+
+    return recorded(start), recorded(end)
 
 
 def _electric_gain(survey: Survey, site: SiteConfig, instrument: str, site_dir: Path) -> float:
@@ -2759,7 +2838,8 @@ def _record_window(piece, site: SiteConfig):
     (window <start> .. <end>, start <= t < end)", its time periods updated
     as `_trim_run_start` updates them. Applied to each archive run as it is
     written, after every other step (`_h_from_pieces` included), so the
-    window is on the time axis of the declared `clock_offset_s`.
+    window is on the archive's time axis: the declared `clock_offset_s`
+    and `gps_week_rollover` added.
 
     Args:
         piece (RunTS): A run as it would be written.
@@ -3960,7 +4040,7 @@ def _b423_first_ns(path: Path) -> int:
     return (int(first["time"][0]) * 1000 + int(first["tick"][0])) * 1_000_000
 
 
-def _run_spans(groups: list[list[Path]], offset_s: float) -> list[dict]:
+def _run_spans(groups: list[list[Path]], offset_s: float, rollover: int = 0) -> list[dict]:
     """Describe the runs `ingest_site` builds from B423 file groups, without reading the samples.
 
     `read_lemi423` stamps a run's samples from its first record's time at
@@ -3970,14 +4050,15 @@ def _run_spans(groups: list[list[Path]], offset_s: float) -> list[dict]:
     Args:
         groups (list of list of Path): `_group_contiguous` of a site.
         offset_s (float): The site's `clock_offset_s`.
+        rollover (int): The site's `gps_week_rollover`.
 
     Returns:
         list of dict: Per run, ``files``, ``cum`` (the record index at which
         each file starts, then the total), ``n`` (records), ``recorded_ns``
         (the first record's recorded time) and ``start_ns`` (the archive's
-        time of it, the offset added), in ns.
+        time of it, the offset and the rollover added), in ns.
     """
-    shift = int(round(offset_s * 1e9))
+    shift = clock_shift_ns(offset_s, rollover)
     spans = []
     for files in groups:
         cum = np.concatenate([[0], np.cumsum([_b423_records(f) for f in files])]).astype("int64")
@@ -3987,7 +4068,7 @@ def _run_spans(groups: list[list[Path]], offset_s: float) -> list[dict]:
     return spans
 
 
-def _edl_run_spans(groups: list[list[Path]], offset_s: float, rate: float) -> list[dict]:
+def _edl_run_spans(groups: list[list[Path]], offset_s: float, rate: float, rollover: int = 0) -> list[dict]:
     """Describe the runs `ingest_site` builds from EDL file groups, without reading the samples.
 
     mt-io's EDL reader stamps a run's samples from its first file's stamp
@@ -4002,16 +4083,17 @@ def _edl_run_spans(groups: list[list[Path]], offset_s: float, rate: float) -> li
         groups (list of list of Path): `_group_contiguous` of an EDL site.
         offset_s (float): The site's `clock_offset_s`.
         rate (float): The site's sample rate in Hz.
+        rollover (int): The site's `gps_week_rollover`.
 
     Returns:
         list of dict: Per run, ``files`` (one channel's, in stamp order),
         ``group`` (the run's files), ``trim``, ``n`` (samples),
         ``recorded_ns`` and ``start_ns`` (the archive's time of the first
-        sample kept, the offset added), in ns.
+        sample kept, the offset and the rollover added), in ns.
     """
     from mt_io.uoa.pr624 import count_samples
 
-    shift = int(round(offset_s * 1e9))
+    shift = clock_shift_ns(offset_s, rollover)
     spans = []
     for group in groups:
         first_suffix = Path(group[0]).suffix.upper()
@@ -4049,9 +4131,10 @@ def _h_from_plan(survey: Survey, site: SiteConfig, groups: list[list[Path]], rat
     runs as its own `ingest_site` does them (`readable_b423`,
     `_group_contiguous` with `max_run_files`), and every run of both sites
     is placed on the time axis its archive has (`_run_spans`: the first
-    record's GPS stamp plus the site's own `clock_offset_s`, then one
-    sample per 1/`rate`). Each local run is matched to the neighbour's runs
-    it overlaps: the overlap is a piece, which becomes one run of the
+    record's GPS stamp plus the site's own `clock_offset_s` and
+    `gps_week_rollover`, then one sample per 1/`rate`). Each local run is
+    matched to the neighbour's runs it overlaps: the overlap is a piece,
+    which becomes one run of the
     archive; a local run that overlaps none is left out, and one that
     overlaps a neighbour's run in part is cut to the overlap. Only the
     file headers and first records are read.
@@ -4100,8 +4183,8 @@ def _h_from_plan(survey: Survey, site: SiteConfig, groups: list[list[Path]], rat
     if not nfiles:
         raise ValueError(f"{site.name}: h_from {other}: none of {other}'s B423 files can be read")
     ngroups = _group_contiguous(nfiles, max_run_files, "lemi423", rate=survey.sample_rate_of(other))
-    local = _run_spans(groups, site.clock_offset_s)
-    theirs = _run_spans(ngroups, neighbour.clock_offset_s)
+    local = _run_spans(groups, site.clock_offset_s, site.gps_week_rollover)
+    theirs = _run_spans(ngroups, neighbour.clock_offset_s, neighbour.gps_week_rollover)
     step = 1e9 / float(rate)
     pieces = []
     for mine in local:
@@ -4196,8 +4279,8 @@ def _h_from_plan_edl(survey: Survey, site: SiteConfig, neighbour: SiteConfig, fo
                          f"{rate:g} Hz; the samples are taken one for one")
     nfiles = select_files(folder, None, None, "edl")
     ngroups = _group_contiguous(nfiles, None, "edl", rate=float(rate))
-    local = _edl_run_spans(groups, site.clock_offset_s, rate)
-    theirs = _edl_run_spans(ngroups, neighbour.clock_offset_s, rate)
+    local = _edl_run_spans(groups, site.clock_offset_s, rate, site.gps_week_rollover)
+    theirs = _edl_run_spans(ngroups, neighbour.clock_offset_s, rate, neighbour.gps_week_rollover)
     pieces, cover = _h_from_cover(site, local, theirs, rate, neighbour.clock_offset_s)
     sensor = edl_sensor(neighbour)
     calibration = None
@@ -4209,7 +4292,7 @@ def _h_from_plan_edl(survey: Survey, site: SiteConfig, neighbour: SiteConfig, fo
             "instrument": "edl", "folder": folder, "sensor": sensor, "cache": {}}
 
 
-def _orangebox_run_spans(units: list[tuple], offset_s: float) -> list[dict]:
+def _orangebox_run_spans(units: list[tuple], offset_s: float, rollover: int = 0) -> list[dict]:
     """Describe the runs `ingest_site` builds from Orange Box units, without reading the samples.
 
     `mt_workbench.orangebox.read_orangebox_run` puts each run on the UTC
@@ -4220,16 +4303,17 @@ def _orangebox_run_spans(units: list[tuple], offset_s: float) -> list[dict]:
     Args:
         units (list of tuple): `_orangebox_units` of a site.
         offset_s (float): The site's `clock_offset_s`.
+        rollover (int): The site's `gps_week_rollover`.
 
     Returns:
         list of dict: Per run, ``files`` (its paths), ``unit`` (the
         `_orangebox_units` entry), ``n`` (grid samples), ``recorded_ns``
         (the first grid sample's time) and ``start_ns`` (the archive's time
-        of it, the offset added), in ns.
+        of it, the offset and the rollover added), in ns.
     """
     from .orangebox import grid_span
 
-    shift = int(round(offset_s * 1e9))
+    shift = clock_shift_ns(offset_s, rollover)
     spans = []
     for unit in units:
         run_plan, base = unit
@@ -4259,8 +4343,8 @@ def _h_from_plan_orangebox(survey: Survey, site: SiteConfig, neighbour: SiteConf
     """
     _orangebox_scales(neighbour)
     theirs_units = _orangebox_units(neighbour, Path(folder), None, None)
-    local = _orangebox_run_spans(units, site.clock_offset_s)
-    theirs = _orangebox_run_spans(theirs_units, neighbour.clock_offset_s)
+    local = _orangebox_run_spans(units, site.clock_offset_s, site.gps_week_rollover)
+    theirs = _orangebox_run_spans(theirs_units, neighbour.clock_offset_s, neighbour.gps_week_rollover)
     pieces, cover = _h_from_cover(site, local, theirs, rate, neighbour.clock_offset_s)
     here = (float(site.latitude), float(site.longitude))
     there = (float(neighbour.latitude), float(neighbour.longitude))
@@ -4341,10 +4425,11 @@ def _h_from_station_notes(site: SiteConfig, plan: dict, rate: float) -> list[str
     out of the archive.
     """
     neighbour, step = plan["neighbour"], 1e9 / float(rate)
+    rolled = f" and gps_week_rollover {neighbour.gps_week_rollover}" if neighbour.gps_week_rollover else ""
     lines = [f"{_H_FROM_PREFIX}{neighbour.name}, {plan['distance_m']:.0f} m away, read from its raw files with "
              f"its calibration, h_scale {neighbour.h_scale:g}, swap_h {neighbour.swap_h}, flip_h "
              f"{' '.join(neighbour.flip_h) if neighbour.flip_h else 'none'} and clock_offset_s "
-             f"{neighbour.clock_offset_s!r}, rot_h {neighbour.rot_h!r}, and aligned by GPS time, "
+             f"{neighbour.clock_offset_s!r}{rolled}, rot_h {neighbour.rot_h!r}, and aligned by GPS time, "
              f"{plan['cover']:.1%} of the recorded samples covered"]
     for mine, found in zip(plan["local"], plan["pieces"]):
         if not found:
@@ -4571,9 +4656,10 @@ def _h_from_pieces(run, index: int, plan: dict, site: SiteConfig, rate: float):
         names = [f.name for f in borrowed["hx"][2] if f.name.startswith("lemi_120")]
         match = re.fullmatch(r"lemi_120_(.+)_response", names[0]) if names else None
         coil = match.group(1) if match else (names[0] if names else plan.get("sensor", "none"))
+        rolled = f" and gps_week_rollover {neighbour.gps_week_rollover}" if neighbour.gps_week_rollover else ""
         notes = {comp: (f"h_from: {comp} of {neighbour.name}, {plan['distance_m']:.0f} m away, coil {coil}, logger "
                         f"{logger_id}; aligned by GPS time; the neighbour's clock_offset_s "
-                        f"{neighbour.clock_offset_s!r} applied") for comp in ("hx", "hy")}
+                        f"{neighbour.clock_offset_s!r}{rolled} applied") for comp in ("hx", "hy")}
         piece = _borrow_h(run, lo, hi, borrowed, notes)
         del borrowed
         t0, t1 = mine["start_ns"] + int(round(lo * step)), mine["start_ns"] + int(round((hi - 1) * step))
@@ -4693,6 +4779,10 @@ def _ingest_bursts(survey: Survey, site: SiteConfig, site_dir: Path, start, end,
     if site.rot_h != 0.0:
         raise ValueError(f"{site.name}: rot_h on {site.bursts_of}, and the burst ingest does not build it; "
                          f"ingest the bursts of a site without it")
+    if site.gps_week_rollover:
+        raise ValueError(f"{site.name}: gps_week_rollover {site.gps_week_rollover} on {site.bursts_of}, and the "
+                         f"burst ingest does not build it; if `defaults:` set it and the receiver's stamps are "
+                         f"right, declare gps_week_rollover: 0 in {site.bursts_of}'s own entry")
     rate = float(site.sample_rate)
     calibration_dir = _calibration_dir(survey, site)
     plans = []
@@ -5024,15 +5114,20 @@ def ingest_site(
     time stamps after the exchange (`_shift_clock`), and the run comment,
     each channel's comment and the station's ``provenance.comments`` get
     the line "clock_offset_s: -1.0 s added to every recorded time
-    stamp at ingest ..."; the files of the `start`/`end` window are chosen
-    by their recorded stamps. A LEMI-423 or EDL site that recorded electrics
-    only and declares `h_from: <neighbour>` (a site of the same recorder)
-    gets the neighbour's hx and hy
+    stamp at ingest ..."; a site that declares `gps_week_rollover: 1`
+    has 1024 weeks (619,315,200 s) added with them and the line
+    "gps_week_rollover: 1024 weeks (619315200 s) added ..." beside it.
+    The `start`/`end` window is UTC, and the files are chosen by their
+    recorded stamps: a site declaring `gps_week_rollover` has the rollover
+    taken off the window first (`_recorded_window`); `clock_offset_s` is
+    not taken off (at most 60 s). A LEMI-423 or EDL site that recorded
+    electrics only and declares `h_from: <neighbour>` (a site of the same
+    recorder) gets the neighbour's hx and hy
     (`_h_from_plan`, `_h_from_pieces`): the neighbour's raw files are
     grouped into runs as its own ingest groups them and read with its
     calibration file, header coefficients, `h_scale` and `swap_h`, its
-    stamps moved by its own `clock_offset_s`, and its samples taken at the
-    local's time stamps one for one, so the borrowed channels hold what the
+    stamps moved by its own `clock_offset_s` and `gps_week_rollover`, and
+    its samples taken at the local's time stamps one for one, so the borrowed channels hold what the
     neighbour's own archive holds at those instants. A local run the
     neighbour covers in part is cut to the covered part, one it covers
     across a gap or a boundary of its runs is split there, and one it does
@@ -5107,7 +5202,7 @@ def ingest_site(
     `swap_h` exchange, the `flip_h` sign flip (after the exchange), the
     `rot_h` turn and the
     declared electric gain, on the time axis of the declared
-    `clock_offset_s`. The declared list of
+    `clock_offset_s` and `gps_week_rollover`. The declared list of
     `<survey>/filters.yaml`, `replace` included, is applied on demand by
     `build_variant`.
 
@@ -5159,6 +5254,7 @@ def ingest_site(
                          f"{default_archive_path(survey, site_name)} is written by scripts/decimate_site.py "
                          f"(a diagonal <site>D: scripts/diagonal_site.py)")
     site = survey.site(site_name)
+    start, end = _recorded_window(site, start, end)  # the files are chosen by their recorded stamps
     try:
         site_dirs = survey.site_dirs()
     except OSError:  # data_root on a drive that is not plugged in

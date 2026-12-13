@@ -104,6 +104,9 @@ BURST_RATE = 24000.0
 # stamps are a whole second late is a firmware fault the key corrects, while an
 # offset of minutes is a wrong clock or time zone, for the field sheets to settle
 MAX_CLOCK_OFFSET_S = 60.0
+# the seconds `gps_week_rollover: 1` adds to every recorded time stamp: 1024 GPS weeks (7168 days), the
+# count a GPS receiver's 10-bit week number wraps at; a logger that missed the wrap stamps 1024 weeks early
+GPS_WEEK_ROLLOVER_S = 1024 * 7 * 86400
 # the largest |clock_drift_s| an Orange Box site may declare, in seconds: the field reading of the
 # logger's real-time clock against a handheld GPS after days (Kalgoorlie 2006: -10 to +2 s); minutes
 # would be a wrong clock or time zone, which `clock_timezone` declares
@@ -610,7 +613,31 @@ class SiteConfig:
             refused. A burst site does not take its recorded site's: its
             bursts carry GPS time, so it is 0.0 unless its own entry
             declares one (`Survey._burst_site`). `start` and `end` stay the
-            header's recorded times.
+            header's recorded times: the offset is not added to them, nor
+            taken off the window of `mt_workbench.ingest.ingest_site` (at
+            most MAX_CLOCK_OFFSET_S, small beside a file's span).
+        gps_week_rollover (int): 1 for a logger whose GPS stamps read 1024
+            weeks (7168 days, GPS_WEEK_ROLLOVER_S = 619,315,200 s) early,
+            the GPS week rollover a firmware missed (every Earth Data
+            PR6-24 of AusLAMP Queensland 2025-26 names its files 2006-2007).
+            The ingest adds that many seconds to every recorded time stamp,
+            on top of `clock_offset_s` (mt_workbench.ingest._shift_clock);
+            the samples are untouched. 0, the default, adds nothing; any
+            other value is refused. The fault belongs to the logger's
+            firmware, so `defaults:` may set it for a whole survey, and a
+            site's own entry overrides it. A derived or observatory site
+            keeps 0 (a default does not reach it, and its own non-zero
+            value is refused): its archive is decimated from its parent's,
+            already corrected, or fetched in UTC. A burst site takes its
+            recorded site's value (one receiver's clock), and the burst
+            ingest refuses a non-zero one (not built). `start` and `end` are
+            UTC, as every time in survey.yaml: the file stamps plus 1024
+            weeks (scripts/new_survey.py --gps-week-rollover 1 writes them
+            so; a survey.yaml written before the key needs them moved by
+            hand). The window of `mt_workbench.ingest.ingest_site` is UTC
+            too, and the rollover is taken off it before the files are
+            chosen by their recorded stamps. `record_window` and
+            `rot_h_parts` are UTC, on the archive's time axis.
         h_from (str or None): For a site that recorded electrics only
             (`channels` without hx and hy), the name of a nearby site of the
             same survey whose hx and hy the ingest takes in their place
@@ -829,6 +856,7 @@ class SiteConfig:
     rot_h: float = 0.0
     swap_e: bool = False
     clock_offset_s: float = 0.0
+    gps_week_rollover: int = 0
     h_from: str | None = None
     channels: list[str] | None = None
     filters: list[dict] | None = None
@@ -864,9 +892,11 @@ class SiteConfig:
     platform_pid: str | None = None
 
     def __post_init__(self) -> None:
-        """Check `layout_north`, `clock_offset_s` and `rot_h` (stored as floats), `swap_e`, `h_from` and `flip_h`.
+        """Check `layout_north`, `clock_offset_s`, `rot_h`, `gps_week_rollover`, `swap_e`, `h_from` and `flip_h`.
 
-        The registry keys (`PID_KEYS`) are checked by `check_pid`.
+        `clock_offset_s` and `rot_h` are stored as floats; `gps_week_rollover`
+        must be the integer 0 or 1 (a boolean, a float or a string is
+        refused). The registry keys (`PID_KEYS`) are checked by `check_pid`.
         `flip_h` is stored lower case in the order of `FLIP_H_CHANNELS`, or
         None for an empty list. `e_sign`, when set, must be 1.0 or -1.0 and
         is stored as a float. The Orange Box keys: the full scales, when
@@ -919,6 +949,12 @@ class SiteConfig:
                 f"number of seconds within +/-{MAX_CLOCK_OFFSET_S:g}, added to the recorded time stamps "
                 f"(-1.0 for a logger that stamps its samples 1 s late)")
         self.clock_offset_s = float(offset)
+        rollover = self.gps_week_rollover
+        if isinstance(rollover, bool) or not isinstance(rollover, int) or rollover not in (0, 1):
+            raise ValueError(
+                f"site {self.name!r}: gps_week_rollover {rollover!r} is not 0 or 1: 1 adds 1024 weeks "
+                f"({GPS_WEEK_ROLLOVER_S} s) to every recorded time stamp, for a logger whose GPS stamps read "
+                f"1024 weeks early; 0, the default, adds nothing")
         if self.h_from is not None and (not isinstance(self.h_from, str) or not self.h_from.strip()):
             raise ValueError(f"site {self.name!r}: h_from {self.h_from!r} is not a site name: quote it in "
                              f"survey.yaml (h_from: \"<site>\")")
@@ -1165,6 +1201,23 @@ def window_bounds(config) -> tuple:
     if not window:
         return None, None
     return tuple(_window_time(v) for v in window)
+
+
+def clock_shift_ns(offset_s: float, rollover: int = 0) -> int:
+    """Return what the ingest adds to a site's recorded time stamps, in whole nanoseconds.
+
+    The offset rounded to the nanosecond plus the rollovers x
+    GPS_WEEK_ROLLOVER_S, summed as integers: 619,315,200 s in float
+    nanoseconds would be off by up to 64 ns.
+
+    Args:
+        offset_s (float): The site's `clock_offset_s`.
+        rollover (int): The site's `gps_week_rollover`.
+
+    Returns:
+        int: The shift in ns.
+    """
+    return int(round(offset_s * 1e9)) + int(rollover) * GPS_WEEK_ROLLOVER_S * 1_000_000_000
 
 
 def _check_known_keys(name: str, merged: dict, own: dict) -> None:
@@ -1601,7 +1654,10 @@ class Survey:
         (`mt_workbench.instruments.LEMI424_RENAME`). A burst site (`bursts_of:`) gets its
         recorded site's settings under its own name, with its own
         `sample_rate`, `remote`, `notes` and `clock_offset_s`, and only the
-        filters its own filters.yaml entry declares (`_burst_site`).
+        filters its own filters.yaml entry declares (`_burst_site`). A
+        `gps_week_rollover` in `defaults:` does not reach a derived or
+        observatory site, which keeps 0 unless its own entry sets it (and
+        is then refused).
 
         Args:
             name (str): Site name.
@@ -1616,7 +1672,9 @@ class Survey:
                 observatory site sets one: its archive is decimated from
                 its parent's archive, which carries the parent's shifted
                 stamps, or fetched from INTERMAGNET, and is not ingested
-                from a logger's stamps; or `h_from` is set in `defaults:`
+                from a logger's stamps; or a derived or observatory site's
+                own entry sets a non-zero `gps_week_rollover`, for the same
+                reason; or `h_from` is set in `defaults:`
                 or refused by `_check_h_from`; or `flip_h` names a channel
                 the site's `channels:` does not keep; or `rot_h` is set in
                 `defaults:` or on a derived or observatory site, or with
@@ -1643,6 +1701,10 @@ class Survey:
             )
             overrides = {}
         merged = {**self._defaults, **overrides}
+        made = self.parent_of(name) or merged.get("instrument") == OBSERVATORY
+        if made and "gps_week_rollover" not in overrides:
+            # a survey-wide rollover is the loggers' fault: not of an archive decimated or fetched in UTC
+            merged.pop("gps_week_rollover", None)
         old = [str(c).lower() for c in merged.get("channels") or [] if str(c).lower() in LEMI424_RENAME]
         if old and self.instrument_of(name) == "lemi424":
             # a LEMI-424 `channels:` written in the reader's names (before the store renamed them)
@@ -1661,6 +1723,12 @@ class Survey:
                 raise ValueError(f"{name}: clock_offset_s {config.clock_offset_s!r} on an observatory: its "
                                  f"archive is fetched by scripts/fetch_observatory.py, not ingested from a "
                                  f"logger's time stamps")
+        if config.gps_week_rollover and made:
+            parent = self.parent_of(name)
+            where = (f"a site derived from {parent}: its archive is decimated from {parent}'s, whose time stamps "
+                     f"carry {parent}'s rollover; declare it on {parent} and re-ingest it" if parent else
+                     "an observatory: its archive is fetched by scripts/fetch_observatory.py in UTC")
+            raise ValueError(f"{name}: gps_week_rollover {config.gps_week_rollover!r} on {where}")
         if config.rot_h != 0.0 and (self.parent_of(name) or merged.get("instrument") == OBSERVATORY):
             raise ValueError(f"{name}: rot_h {config.rot_h!r} on a derived or observatory site: a derived site's "
                              f"archive is decimated from its parent's, which carries the parent's turn; declare "
@@ -1753,7 +1821,10 @@ class Survey:
         trail GPS by the delay of the receiver's decimation filter
         (Kalkaroo: -0.1148 s on every 150 Hz site). Copied, it would move
         the bursts off GPS time by that delay. It is 0.0 unless the burst
-        site's own entry declares one. Its filters are not the recorded
+        site's own entry declares one. Its `gps_week_rollover` is the
+        recorded site's: a missed week rollover is the receiver's, in the
+        stamps of its bursts as of its continuous files (the burst ingest
+        refuses a non-zero value: not built). Its filters are not the recorded
         site's either: a mains or notch filter declared for the continuous
         stream would make every 2 s burst a run of its own filtered
         variant. They are the filters.yaml entry under the burst site's

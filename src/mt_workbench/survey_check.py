@@ -8,7 +8,9 @@ or gives wrong products, "warn" when the student should look), a name from
 `LEVELS`, and a message that says what is wrong and what to do. It lists the
 data folder once (`Survey.site_dirs`, which tells a site folder by its
 files) and tests whether a site's archive ``<workspace>/mth5/<site>.h5``
-exists. It opens no other file of the data and writes no file.
+exists. For each EDL site it reads the GPS-UTC leap seconds of the first
+.gps day files (`_rollover_finding`). It opens no other file of the
+data and writes no file.
 
 A site is checked by its kind. A recorded site has every check. A derived
 site (`derived_from:`) and an observatory are made from an archive and
@@ -33,10 +35,14 @@ GUI's Metadata tab lists them, both in the order of `ORDER`.
 
 from __future__ import annotations
 
+import re
+from collections import Counter
 from dataclasses import dataclass, fields
+from datetime import date, datetime, timedelta, timezone
+from itertools import islice
 from pathlib import Path
 
-from .survey import OBSERVATORY, SiteConfig, Survey, _window_time, check_site_name
+from .survey import GPS_WEEK_ROLLOVER_S, OBSERVATORY, SiteConfig, Survey, _window_time, check_site_name
 from .survey_file import DIPOLE_KEYS
 
 STOP, WARN = "stop", "warn"
@@ -50,6 +56,8 @@ LEVELS = {
     "no_position": WARN,
     "no_declination": WARN,
     "span_suspect": WARN,
+    "gps_week_rollover_unset": WARN,
+    "gps_week_rollover_contradicted": WARN,
     "orangebox_full_scales": STOP,
     "phoenix_calibration": STOP,
     "burst_site_missing": WARN,
@@ -59,6 +67,15 @@ LEVELS = {
 }
 # the order the findings are listed in, by scripts/check_survey.py and the Check list of the GUI: the stops first
 ORDER = sorted(LEVELS, key=lambda name: LEVELS[name] != STOP)
+# GPS-UTC leap seconds in force from each UTC date (IERS Bulletin C, the leap seconds of 1999-01-01 to
+# 2017-01-01); a date after the last entry takes its count, until IERS announces another
+GPS_UTC_LEAP_SECONDS = (("1999-01-01", 13), ("2006-01-01", 14), ("2009-01-01", 15), ("2012-07-01", 16),
+                        ("2015-07-01", 17), ("2017-01-01", 18))
+# the TAIP time sentence of an EDL day file (.gps): >RTM, hhmmss and milliseconds, DDMMYYYY, then the
+# receiver's GPS-UTC offset in seconds (`receiver_leap_seconds`)
+RTM_SENTENCE = re.compile(r">RTM\d{9}(\d{2})(\d{2})(\d{4})(\d{2})")
+# how many of a site's first .gps day files with a counted sentence `receiver_leap_seconds` reads
+GPS_FILES_READ = 5
 # a record longer than this is taken for a wrong clock or a wrong stamp, in days
 SPAN_MAX_DAYS = 400.0
 # how far from a right angle the two electric lines may be laid, in degrees
@@ -135,6 +152,180 @@ def _span_message(survey: Survey, config: SiteConfig) -> str | None:
     return (f"span {config.start} to {config.end} ({length}) looks wrong: check the logger clock and the file "
             f"stamps, then python scripts/survey_set.py {_survey_yaml(survey)} {config.name} start=... end=...; "
             f"fix it before running declination.py, which takes the span's midpoint")
+
+
+def leap_seconds_at(t: float) -> int | None:
+    """Return the GPS-UTC leap seconds in force at a UTC instant (`GPS_UTC_LEAP_SECONDS`).
+
+    Args:
+        t (float): Unix seconds.
+
+    Returns:
+        int | None: The count; None before the table's first date.
+    """
+    day = datetime.fromtimestamp(t, tz=timezone.utc).strftime("%Y-%m-%d")
+    counts = [count for since, count in GPS_UTC_LEAP_SECONDS if since <= day]
+    return counts[-1] if counts else None
+
+
+def _gps_files(folder: Path):
+    """Yield (stamp, path) of an EDL site folder's .gps day files, the first day first.
+
+    A PR6-24 writes each day into a folder named by its day of the year
+    (``043``), so the day folders are listed one at a time, in day order
+    from the day after the largest gap between two of them counted round
+    the year (a record across a new year starts in December), and a caller
+    that stops early lists no more. A folder without day folders is
+    searched whole. Within a day folder the files go by their stamps.
+
+    Args:
+        folder (Path): The site's data folder.
+
+    Yields:
+        tuple: (unix seconds of the name's stamp, path).
+    """
+    from .instruments import file_start
+
+    def stamped(paths) -> list[tuple[int, Path]]:
+        out = []
+        for path in paths:
+            try:
+                out.append((file_start(path, "edl"), path))
+            except (ValueError, AttributeError):
+                continue
+        return sorted(out)
+
+    days = sorted((int(d.name), d) for d in folder.iterdir() if d.is_dir() and re.fullmatch(r"\d{3}", d.name))
+    if not days:
+        yield from stamped(folder.rglob("*.gps"))
+        return
+    gaps = [(days[(k + 1) % len(days)][0] - day) % 366 or 366 for k, (day, _d) in enumerate(days)]
+    first = (gaps.index(max(gaps)) + 1) % len(days)
+    for _day, path in days[first:] + days[:first]:
+        yield from stamped(path.glob("*.gps"))
+
+
+def receiver_leap_seconds(folder: Path, files: int = GPS_FILES_READ) -> tuple[int, Path] | None:
+    """Return the GPS-UTC leap seconds an EDL site's receiver reports, and the first day file that reports it.
+
+    The day files ``<prefix>YYMMDDhhmmss.gps`` of the site folder are read
+    first day first (`_gps_files`) for the TAIP time sentences (``>RTM`` +
+    hhmmss and milliseconds, DDMMYYYY, the receiver's GPS-UTC offset in two
+    digits, then the fix; `RTM_SENTENCE`) until `files` of them have given
+    one. A sentence counts when its offset is not 00 (what a receiver
+    writes before it has the UTC parameters) and its date is the file's
+    stamped date or the day after: a file stamped by a logger clock not
+    yet set from the receiver (Grampians 2016: files named 2003-01-01
+    whose sentences read 2016) says nothing of the stamps. The most common
+    offset is the receiver's. At most 4 x `files` files are read.
+
+    Args:
+        folder (Path): The site's data folder.
+        files (int): How many day files with a counted sentence to read.
+
+    Returns:
+        tuple | None: (count, the first file that reports it); None with no
+        .gps file or no counted sentence.
+    """
+    found: list[tuple[int, Path]] = []
+    used = 0
+    for stamp, path in islice(_gps_files(Path(folder)), 4 * files):
+        day = datetime.fromtimestamp(stamp, tz=timezone.utc).date()
+        text = path.read_text(encoding="ascii", errors="replace")
+        kept = []
+        for m in RTM_SENTENCE.finditer(text):
+            dd, mm, yyyy, offset = (int(g) for g in m.groups())
+            try:
+                said = date(yyyy, mm, dd)
+            except ValueError:
+                continue
+            if offset != 0 and 0 <= (said - day).days <= 1:
+                kept.append((offset, path))
+        if kept:
+            found += kept
+            used += 1
+            if used == files:
+                break
+    if not found:
+        return None
+    count = Counter(c for c, _p in found).most_common(1)[0][0]
+    return count, next(p for c, p in found if c == count)
+
+
+def _rollover_finding(survey: Survey, config: SiteConfig, folder: Path | None) -> tuple[str, str] | None:
+    """Return (name, message) when an EDL site's GPS leap seconds and its `gps_week_rollover` disagree; else None.
+
+    The receiver's GPS-UTC leap-second count (`receiver_leap_seconds`) is a
+    clock of its own: a receiver that missed the GPS week rollover stamps
+    its files 1024 weeks early but still knows the leap seconds of its real
+    date (AusLAMP Queensland 2025-26: files named 2006-2007, 18 leap
+    seconds). With the key 0, a count larger than the one in force at the
+    file's stamped date ("gps_week_rollover_unset"); with the key 1, a
+    count smaller than the one in force at the stamp plus 1024 weeks
+    ("gps_week_rollover_contradicted"). A folder, file or sentence that
+    cannot be read gives no finding (a missing folder has its own).
+
+    Args:
+        survey (Survey): The survey, for the command in the message.
+        config (SiteConfig): The site's merged settings.
+        folder (Path | None): The site's data folder.
+
+    Returns:
+        tuple[str, str] | None: The finding's name and message.
+    """
+    from .instruments import file_start
+
+    if folder is None:
+        return None
+    try:
+        got = receiver_leap_seconds(Path(folder))
+        if got is None:
+            return None
+        count, path = got
+        stamp = float(file_start(path, "edl"))
+    except (OSError, ValueError, AttributeError):
+        return None
+    rolled = stamp + GPS_WEEK_ROLLOVER_S
+    yaml_path, name = _survey_yaml(survey), config.name
+    if not config.gps_week_rollover:
+        due = leap_seconds_at(stamp)
+        if due is None or count <= due:
+            return None
+        moved = _moved_span(config, GPS_WEEK_ROLLOVER_S)
+        this = f" (this one: python scripts/survey_set.py {yaml_path} {name} {moved})" if moved else ""
+        return ("gps_week_rollover_unset",
+                f"its GPS receiver reports {count} leap seconds (GPS-UTC) in {path.name}, stamped {_day(stamp)}, "
+                f"when {due} were in force (IERS Bulletin C): the receiver knows leap seconds that had not happened "
+                f"yet, the mark of a missed GPS week rollover (the record then from {_day(rolled)}). Set the key: "
+                f"python scripts/survey_set.py {yaml_path} defaults gps_week_rollover=1 --yes, move every site's "
+                f"start and end by 1024 weeks to UTC{this}, and ingest again")
+    due = leap_seconds_at(rolled)
+    if due is None or count >= due:
+        return None
+    moved = _moved_span(config, -GPS_WEEK_ROLLOVER_S)
+    return ("gps_week_rollover_contradicted",
+            f"the key moves this record to {_day(rolled)}, when {due} leap seconds (GPS-UTC) were in force, and its "
+            f"GPS receiver reports {count} in {path.name}, stamped {_day(stamp)}: the receiver's own count says "
+            f"the stamps are right. If so: python scripts/survey_set.py {yaml_path} {name} gps_week_rollover=0"
+            f"{f' {moved}' if moved else ''}, and ingest again")
+
+
+def _day(seconds: float) -> str:
+    """Return a unix time as its UTC date."""
+    return datetime.fromtimestamp(seconds, tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+def _moved_span(config: SiteConfig, seconds: int) -> str:
+    """Return "start=... end=..." with a site's start and end moved by `seconds`; "" when either does not read."""
+    try:
+        start, end = _window_time(config.start), _window_time(config.end)
+    except ValueError:
+        return ""
+    if start is None or end is None:
+        return ""
+    step = timedelta(seconds=seconds)
+    return " ".join(f"{key}={(t + step).isoformat().replace('+00:00', 'Z')}"
+                    for key, t in (("start", start), ("end", end)))
 
 
 def _phoenix_message(survey: Survey, config: SiteConfig) -> str | None:
@@ -275,6 +466,8 @@ def check_survey(survey: Survey, raw_sites: dict[str, Path] | None = None) -> li
         if not entry.get("bursts_of"):
             for finding, message in _settings_findings(survey, config, recorded, instrument):
                 add(name, finding, message)
+        if recorded and instrument == "edl" and (rolled := _rollover_finding(survey, config, folders.get(name))):
+            add(name, *rolled)
         remote = config.remote
         if remote and remote not in names and remote not in folders:
             stacks = _stack_names(survey) if stacks is None else stacks

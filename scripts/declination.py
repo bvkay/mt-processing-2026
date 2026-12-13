@@ -9,7 +9,9 @@ Geomagnetic Reference Field with the ppigrf package (pure Python, its
 newest coefficient file, IGRF-14 in ppigrf 2.1.0) at the site's latitude,
 longitude and elevation (geodetic, elevation 0 m when unset) and at the
 midpoint of its record (`start:` and `end:`, UTC; `start:` alone when there
-is no end), as a decimal year. The declination is
+is no end), as a decimal year. A site declaring `gps_week_rollover` holds
+UTC there too (its stamps plus 1024 weeks), so nothing is added. The
+declination is
 ``atan2(Be, Bn)`` in degrees, east positive. It goes into the site entry as
 three keys (`mt_workbench.survey.SiteConfig`):
 

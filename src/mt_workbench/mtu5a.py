@@ -113,6 +113,7 @@ import pandas as pd
 from loguru import logger
 
 from .dclevel import RAIL_LEVEL
+from .survey import GPS_WEEK_ROLLOVER_S
 
 # the band read, its rate in Hz, and the burst bands left alone
 BAND = ".TS4"
@@ -892,7 +893,8 @@ def flag_rows(run_id: str, unit: Mtu5aRun, site) -> list[dict]:
     of one non-zero byte 14. Clock status: the stretches of a byte 21 other
     than the recording's most common value. Clock error: the stretches of
     one non-zero error. ``start`` is a stretch's first tag and ``end`` its
-    last tag plus 1 s (exclusive), both plus the site's `clock_offset_s`.
+    last tag plus 1 s (exclusive), both plus the site's `clock_offset_s` and
+    `gps_week_rollover`.
 
     Args:
         run_id (str): The run's id in the archive.
@@ -904,7 +906,8 @@ def flag_rows(run_id: str, unit: Mtu5aRun, site) -> list[dict]:
     """
     rec, walk = unit.recording, unit.recording.walk
     part = slice(unit.first, unit.stop)
-    times = walk.times[part].astype(np.float64) + float(site.clock_offset_s)
+    times = (walk.times[part].astype(np.float64) + float(site.clock_offset_s)
+             + int(site.gps_week_rollover) * GPS_WEEK_ROLLOVER_S)
     exchange = _exchange(site)
     by_number = {number: comp for comp, number in rec.order.items()}
     rows = []

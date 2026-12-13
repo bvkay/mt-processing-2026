@@ -99,6 +99,16 @@ one-line comment: the logger records E1 and E2 with the opposite sign to the
 x-north, y-east frame, and ingest multiplies them by it
 (`mt_workbench.survey.SiteConfig.e_sign`).
 
+--gps-week-rollover 1 declares loggers whose firmware missed the GPS week
+rollover and stamp their files 1024 weeks (7168 days) early (the PR6-24s of
+AusLAMP Queensland 2025-26 name their files 2006-2007): `defaults:` gets
+`gps_week_rollover: 1`, which ingest adds to every time stamp
+(`mt_workbench.survey.SiteConfig.gps_week_rollover`), and every new site's
+start and end are written as its file stamps plus 1024 weeks, in UTC as
+every time in survey.yaml, so the declination epoch filled from them is
+the corrected one. A re-run takes the key of the file's `defaults:` for the
+sites it adds.
+
 --electric-gain names the extra gain of an Earth Data PR6-24 site's electric
 chain between the dipoles and the recorded values, beyond what the reader
 already models (the x10 terminal box). It is hardwired at the field terminal
@@ -142,7 +152,7 @@ afterwards to write reference_edis.yaml, which the View EDIs tab overlays.
 
 Usage (the same command again adds the site folders that have no entry):
     python scripts/new_survey.py <data_root> --name NAME [--dipole-length 50] [--azimuths 0 90]
-        [--instrument auto] [--channels "Ex Ey Bx By"] [--electric-gain 10]
+        [--instrument auto] [--channels "Ex Ey Bx By"] [--electric-gain 10] [--gps-week-rollover 1]
         [--timezone Australia/Adelaide] [--clock-timezone UTC] [--out PATH]
         [--workspace DIR] [--calibration FILE] [--site-table CSV_OR_XLSX]
 
@@ -170,8 +180,8 @@ from mt_workbench import survey_file
 from mt_workbench.ingest import select_files
 from mt_workbench.instruments import INSTRUMENTS, LEMI424_RENAME, header_facts, record_files, span
 from mt_workbench.survey import (
-    CHANNEL_PRESETS, Survey, channels_from_label, check_site_name, check_survey_name, default_preset,
-    merge_table_row, preset_label, read_site_table,
+    CHANNEL_PRESETS, GPS_WEEK_ROLLOVER_S, Survey, channels_from_label, check_site_name, check_survey_name,
+    default_preset, merge_table_row, preset_label, read_site_table,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # scripts/, also when this file is loaded by its path
@@ -249,7 +259,7 @@ defaults:
   # in the survey instrument's names; ingest drops the rest, e.g. the B423 Bz column,
   # an open input with no hz coil. A site on another instrument has its own channels:
   channels: {channels}
-{edl_sensor}{edl_gain}{processing}"""
+{edl_sensor}{edl_gain}{rollover}{processing}"""
 
 # the survey rate from which the processing block is the broadband one
 BROADBAND_MIN_RATE = 100.0
@@ -509,6 +519,21 @@ def site_entry(facts: dict) -> dict:
     if facts["problem"]:
         entry["notes"] = facts["problem"]
     return entry
+
+
+def roll_facts(facts: dict, rollover: int) -> None:
+    """Move each site's start and end by `rollover` x 1024 weeks, onto UTC (`--gps-week-rollover`).
+
+    Args:
+        facts (dict): {site: facts}, as `read_site` returns them; changed in
+            place.
+        rollover (int): The survey's `gps_week_rollover`, 0 or 1.
+    """
+    if not rollover:
+        return
+    step = pd.Timedelta(seconds=int(rollover) * GPS_WEEK_ROLLOVER_S)
+    for f in facts.values():
+        f["start"], f["end"] = f["start"] + step, f["end"] + step
 
 
 def table_timezone(path: Path) -> str | None:
@@ -793,6 +818,9 @@ def ignored_arguments(args, config: dict) -> list[str]:
         asked.append((f"--timezone {args.timezone}", args.timezone, "timezone", False))
     if args.clock_timezone is not None:
         asked.append((f"--clock-timezone {args.clock_timezone}", args.clock_timezone, "clock_timezone", True))
+    if args.gps_week_rollover is not None and args.gps_week_rollover != (defaults.get("gps_week_rollover") or 0):
+        asked.append((f"--gps-week-rollover {args.gps_week_rollover}", args.gps_week_rollover, "gps_week_rollover",
+                      True))
     if args.workspace is not None:
         asked.append((f"--workspace {args.workspace}", Path(args.workspace).resolve().as_posix(), "workspace", False))
     if args.calibration is not None:
@@ -881,6 +909,7 @@ def add_sites(args, data_root: Path, out: Path) -> int:
     recorder = {site: survey.instrument_of(site) for site in new}
     clock_timezone = str(defaults.get("clock_timezone") or "UTC")
     facts = {site: read_site(folder, recorder[site], clock_timezone) for site, folder in new.items()}
+    roll_facts(facts, int(defaults.get("gps_week_rollover") or 0))  # the file's own key, as every new entry's
     sites, own = build_entries(facts, recorder, survey.instrument, survey.sample_rate)
     asked, held = {}, {str(name): entry or {} for name, entry in entries.items()}
     if args.site_table:
@@ -959,6 +988,10 @@ def main(argv=None) -> int:
     parser.add_argument("--electric-gain", type=float, help="extra gain of an EDL (PR6-24) site's electric "
                         "chain beyond the reader's own (the x10 terminal box), declared from the field "
                         "notes, e.g. 10; written as defaults: electric_gain")
+    parser.add_argument("--gps-week-rollover", type=int, choices=(0, 1), help="1: the loggers stamp their files "
+                        "1024 weeks early (a GPS week rollover their firmware missed); written as defaults: "
+                        "gps_week_rollover: 1, and every site's start and end as the stamps plus 1024 weeks "
+                        "(default 0)")
     parser.add_argument("--timezone", help=f"IANA name, for display only (default {DEFAULT_TIMEZONE}, or the "
                         "site table's)")
     parser.add_argument("--clock-timezone", help="Orange Box sites: the IANA name of the zone the loggers' "
@@ -1030,6 +1063,8 @@ def main(argv=None) -> int:
     if args.electric_gain is not None and "edl" not in recorder.values():
         parser.error("--electric-gain is an Earth Data PR6-24 electric-chain setting, and no site here is an EDL")
     facts = {site: read_site(folder, recorder[site], clock_timezone) for site, folder in found.items()}
+    rollover = args.gps_week_rollover or 0
+    roll_facts(facts, rollover)  # start and end in UTC: the stamps plus 1024 weeks
     # the survey's rate: the most common among its own instrument's sites
     rates = Counter(f["sample_rate"] for site, f in facts.items()
                     if f["sample_rate"] and recorder[site] == instrument)
@@ -1075,6 +1110,11 @@ def main(argv=None) -> int:
             "  # what the reader already models (the x10 terminal box): hardwired at the field terminal\n"
             "  # junction box, declared from the field notes (EDL sites only)\n"
             f"  electric_gain: {scalar(args.electric_gain)}\n"),
+        rollover="" if not rollover else (
+            "  # the loggers missed the GPS week rollover and stamp their files 1024 weeks (7168 days) early:\n"
+            "  # ingest adds 1024 weeks to every time stamp, and each site's start and end below are already\n"
+            "  # the stamps plus 1024 weeks (UTC)\n"
+            "  gps_week_rollover: 1\n"),
         processing=processing_block(sample_rate),
     )
     if instrument == "phoenix":
@@ -1115,6 +1155,9 @@ def main(argv=None) -> int:
         print(f"EDL electric chain gain (defaults: electric_gain): {electric_gain:g}" +
               ("" if args.electric_gain is not None else
                " (--electric-gain not given) - check the field notes"))
+    if rollover:
+        print("gps_week_rollover: 1 (defaults): every site's start and end written as its file stamps plus 1024 "
+              "weeks (7168 days), in UTC")
     for site, flags in ini_flags.items():
         print(f"  {site}: recorder.ini sets channel_n_high_gain=1 for {' '.join(flags)}: informational; "
               f"electric_gain {electric_gain:g} is declared from the field notes, not read from recorder.ini")

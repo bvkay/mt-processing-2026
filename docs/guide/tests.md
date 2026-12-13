@@ -83,6 +83,7 @@ QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py
 - `decimate_unit.py`: `decimate_site.py` and the derived 1 Hz site.
 - `dc_level_unit.py`: `dc_level_check.py`: open inputs and saturated channels.
 - `ingest_clock_offset_unit.py`: `clock_offset_s`: the time axes moved by the offset.
+- `gps_week_rollover_unit.py`: `gps_week_rollover`: an EDL record moved by 1024 weeks, a UTC ingest window, the key's refusals, the declination epoch, the GPS leap-second warnings and `new_survey.py --gps-week-rollover`.
 - `ingest_flip_h_unit.py`: `flip_h`: one coil reversed. *external*
 - `ingest_swap_h_unit.py`: `swap_h`: hx and hy exchanged with their calibration.
 - `ingest_swap_h_provenance_unit.py`: `swap_h`: the source each exchanged channel records.
